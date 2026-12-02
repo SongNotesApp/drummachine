@@ -1,6 +1,8 @@
 //! SongNotes drum machine core: everything the app does, with no UI and no platform code.
 //!
-//! This is the P0 skeleton. The model (Project, Instrument, Loop, Timeline, Tempo) arrives in P2.
+//! The model (Project, Instrument, Loop, Timeline, Tempo) arrives in P2. Today it holds the [`hotkeys`] input rules.
+
+pub mod hotkeys;
 
 /// The crate version, for front ends to show.
 pub fn version() -> &'static str {
