@@ -364,6 +364,56 @@ impl Project {
         id
     }
 
+    /// Removes a pass and its place on the timeline; the passes after it move up to close the gap. Returns whether it existed.
+    pub fn delete_pass(&mut self, id: PassId) -> bool {
+        let Some(pass) = self.pass(id) else { return false };
+        let ticks = pass.ticks();
+        let start = self.timeline.passes.iter().find(|pl| pl.pass == id).map(|pl| pl.start);
+        self.passes.retain(|p| p.id != id);
+        self.timeline.passes.retain(|pl| pl.pass != id);
+        if let Some(start) = start {
+            for pl in &mut self.timeline.passes {
+                if pl.start > start {
+                    pl.start -= ticks;
+                }
+            }
+        }
+        true
+    }
+
+    /// Removes the pass that was placed last (undo of a recording). Returns its id.
+    pub fn undo_last_pass(&mut self) -> Option<PassId> {
+        let id = self.timeline.passes.iter().max_by_key(|pl| pl.start)?.pass;
+        self.delete_pass(id);
+        Some(id)
+    }
+
+    /// The pass that plays last on the timeline.
+    pub fn last_pass(&self) -> Option<&Pass> {
+        let id = self.timeline.passes.iter().max_by_key(|pl| pl.start)?.pass;
+        self.pass(id)
+    }
+
+    /// Mutes or unmutes a pass. A muted pass keeps its place and is silent. Returns whether it existed.
+    pub fn set_pass_muted(&mut self, id: PassId, muted: bool) -> bool {
+        self.passes.iter_mut().find(|p| p.id == id).map(|p| p.muted = muted).is_some()
+    }
+
+    /// Makes the snap of every hit in a pass permanent: the raw ticks are dropped and can no longer be re-quantised.
+    pub fn commit_pass(&mut self, id: PassId) -> bool {
+        let Some(p) = self.passes.iter_mut().find(|p| p.id == id) else { return false };
+        p.hits.iter_mut().for_each(|h| h.raw_at = None);
+        true
+    }
+
+    /// Re-snaps a pass's uncommitted hits from their raw ticks under the project's quantize setting. Returns how many moved.
+    pub fn requantize_pass(&mut self, id: PassId) -> Option<usize> {
+        let q = self.quantize;
+        let p = self.passes.iter_mut().find(|p| p.id == id)?;
+        let ticks = p.ticks();
+        Some(crate::record::requantize(&mut p.hits, &q, ticks))
+    }
+
     /// Checks every rule of the model: ids are unique, references exist, hits are inside their loop, values are in range.
     pub fn validate(&self) -> Result<(), CoreError> {
         if self.version == 0 || self.version > PROJECT_VERSION {

@@ -232,21 +232,83 @@ fn hit_events(project: &Project, hits: &[(Tick, Hit)], sound_of: &BTreeMap<KeyId
     events
 }
 
-/// The step loop as a looping scene for the live engine, and which scene sound each key plays (the sound index of a press).
+/// What a live looping scene plays.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LoopSource {
+    /// The step loop.
+    Loop,
+    /// One recorded pass, looped.
+    Pass(PassId),
+    /// The whole timeline (muted passes silent), looped over its length: song mode.
+    Timeline,
+    /// These hits over a loop of `loop_beats` beats: what a recording is built on while it plays.
+    Hits { hits: Vec<Hit>, loop_beats: u16 },
+}
+
+/// A looping scene for the live engine and what a caller needs to place a press in it.
+pub struct LoopingScene {
+    pub scene: Scene,
+    /// Which scene sound each key plays (the sound index of a press).
+    pub sound_of: BTreeMap<KeyId, u32>,
+    /// The loop length in frames.
+    pub loop_frames: u64,
+    /// The loop length in ticks.
+    pub loop_ticks: Tick,
+}
+
+/// A looping scene of `source` for the live engine.
 ///
 /// The loop is a whole number of frames, `round(loop ticks to frames)`: at most half a frame different from the exact length, so the live
 /// tempo is within one part in `2 * loop frames` of the nominal one. Events inside the loop are on their exact frames.
+pub fn looping_scene(
+    project: &Project,
+    store: &dyn ContentStore,
+    registry: &Registry,
+    spec: &RenderSpec,
+    source: &LoopSource,
+) -> Result<LoopingScene, CoreError> {
+    project.validate()?;
+    let (hits, loop_ticks): (Vec<(Tick, Hit)>, Tick) = match source {
+        LoopSource::Loop => {
+            let p = placement(project, &Target::Loop { repeats: 1 })?;
+            (p.hits, p.span_ticks)
+        }
+        LoopSource::Pass(id) => {
+            let p = placement(project, &Target::Pass(*id))?;
+            (p.hits, p.span_ticks)
+        }
+        LoopSource::Timeline => {
+            let p = placement(project, &Target::Timeline)?;
+            if p.span_ticks == 0 {
+                return Err(invalid("the timeline is empty: record a pass first"));
+            }
+            (p.hits, p.span_ticks)
+        }
+        LoopSource::Hits { hits, loop_beats } => {
+            if *loop_beats == 0 {
+                return Err(invalid("a loop has at least one beat"));
+            }
+            let ticks = u64::from(*loop_beats) * u64::from(crate::time::TICKS_PER_BEAT);
+            if let Some(h) = hits.iter().find(|h| h.at >= ticks || project.key(h.key).is_none()) {
+                return Err(invalid(format!("a hit on key {} at tick {} does not fit the loop", h.key.0, h.at)));
+            }
+            (hits.iter().map(|h| (0, *h)).collect(), ticks)
+        }
+    };
+    let (sounds, sound_of) = key_sounds(project, store, registry, spec)?;
+    let events = hit_events(project, &hits, &sound_of, spec.sample_rate);
+    let loop_frames = project.tempo.tick_to_frame(loop_ticks, spec.sample_rate).max(1);
+    let scene = Scene::new(spec.sample_rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(loop_frames)?;
+    Ok(LoopingScene { scene, sound_of, loop_frames, loop_ticks })
+}
+
+/// The step loop as a looping scene for the live engine, and which scene sound each key plays (the sound index of a press).
 pub fn loop_scene(
     project: &Project,
     store: &dyn ContentStore,
     registry: &Registry,
     spec: &RenderSpec,
 ) -> Result<(Scene, BTreeMap<KeyId, u32>), CoreError> {
-    project.validate()?;
-    let (sounds, sound_of) = key_sounds(project, store, registry, spec)?;
-    let hits: Vec<(Tick, Hit)> = project.loop_.hits.iter().map(|h| (0, *h)).collect();
-    let events = hit_events(project, &hits, &sound_of, spec.sample_rate);
-    let frames = project.tempo.tick_to_frame(project.loop_.ticks(), spec.sample_rate).max(1);
-    let scene = Scene::new(spec.sample_rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(frames)?;
-    Ok((scene, sound_of))
+    let l = looping_scene(project, store, registry, spec, &LoopSource::Loop)?;
+    Ok((l.scene, l.sound_of))
 }

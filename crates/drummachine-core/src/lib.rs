@@ -11,19 +11,21 @@
 //! * [`live`]: a project playing through the real-time engine: presses, the transport and scene swaps.
 
 pub mod content;
+pub mod edit;
 pub mod error;
 pub mod file;
 pub mod hotkeys;
 pub mod live;
 pub mod model;
 pub mod quantize;
+pub mod record;
 pub mod render;
 pub mod starter;
 pub mod time;
 
 pub use content::{ContentRef, ContentStore, DirStore, MemoryStore};
 pub use error::CoreError;
-pub use live::{Live, LiveEvent};
+pub use live::{Live, LiveEvent, LoopPosition};
 pub use model::{
     ChainStep, FollowTempo, Hit, Instrument, InstrumentId, KeyId, Loop, Origin, Param, Pass, PassId, PatternKey, Placed, Project, StretchQuality,
     Timeline, Trigger,

@@ -11,7 +11,8 @@ use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
 use crate::hotkeys::{PadEvent, PadId};
 use crate::model::{KeyId, Project, Trigger};
-use crate::render::{RenderSpec, loop_scene};
+use crate::render::{LoopSource, RenderSpec, looping_scene};
+use crate::time::Tick;
 use std::collections::BTreeMap;
 use weirdnet_audio_engine::{Command, Engine, EngineAudio, EngineOptions, Event, SinkConfig, Timing, engine};
 use weirdnet_audio_plugin::Registry;
@@ -34,6 +35,18 @@ pub struct Live {
     pads: Vec<KeyId>,
     sound_of: BTreeMap<KeyId, u32>,
     gate: BTreeMap<KeyId, bool>,
+    loop_frames: u64,
+    loop_ticks: Tick,
+}
+
+/// Where the loop is, as a press sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoopPosition {
+    /// The frame inside the loop.
+    pub frame: u64,
+    /// The same place in ticks, rounded: the loop's ticks spread over its frames.
+    pub tick: Tick,
+    pub playing: bool,
 }
 
 impl Live {
@@ -41,17 +54,26 @@ impl Live {
     pub fn new(config: SinkConfig, options: EngineOptions) -> Result<(Live, EngineAudio), CoreError> {
         let (control, audio) = engine(config, options).map_err(|e| invalid(e.to_string()))?;
         let spec = RenderSpec::new(config.sample_rate, config.channels);
-        Ok((Live { control, spec, pads: Vec::new(), sound_of: BTreeMap::new(), gate: BTreeMap::new() }, audio))
+        Ok((Live { control, spec, pads: Vec::new(), sound_of: BTreeMap::new(), gate: BTreeMap::new(), loop_frames: 0, loop_ticks: 0 }, audio))
     }
 
     pub fn engine(&self) -> &Engine {
         &self.control
     }
 
-    /// Plays `project`'s loop: renders every key's sound, builds the looping scene and swaps it in. Call it again after any change to the
-    /// project. On an error nothing changes.
+    /// Plays `project`'s step loop: see [`Live::set_source`].
     pub fn set_project(&mut self, project: &Project, store: &dyn ContentStore, registry: &Registry) -> Result<(), CoreError> {
-        let (scene, sound_of) = loop_scene(project, store, registry, &self.spec)?;
+        self.set_source(project, store, registry, &LoopSource::Loop)
+    }
+
+    /// Plays `source` of `project` in a loop: renders every key's sound, builds the looping scene and swaps it in. Call it again after any
+    /// change to the project, and to change what plays (the step loop, a pass, the timeline, or the hits a recording builds on). On an
+    /// error nothing changes.
+    pub fn set_source(&mut self, project: &Project, store: &dyn ContentStore, registry: &Registry, source: &LoopSource) -> Result<(), CoreError> {
+        let looped = looping_scene(project, store, registry, &self.spec, source)?;
+        let (scene, sound_of) = (looped.scene, looped.sound_of);
+        self.loop_frames = looped.loop_frames;
+        self.loop_ticks = looped.loop_ticks;
         self.control.send(Command::SetScene(std::sync::Arc::new(scene))).map_err(|_| invalid("the engine's command queue is full"))?;
         self.pads = project.keys.iter().map(|k| k.id).collect();
         self.gate = project.keys.iter().map(|k| (k.id, k.trigger == Trigger::Gate)).collect();
@@ -139,5 +161,31 @@ impl Live {
                 }
             }
         }
+    }
+}
+
+impl Live {
+    /// The loop length in frames and in ticks, as of the last `set_source`.
+    pub fn loop_size(&self) -> (u64, Tick) {
+        (self.loop_frames, self.loop_ticks)
+    }
+
+    /// Where the loop is at engine time `ns` (see `Engine::now_ns`), moved back by `latency_frames` to allow for the delay between a
+    /// key going down and the sound being heard. It reads the clock of the last audio block and counts on from there, so the answer is
+    /// an estimate good to about a block. `None` before a project is set.
+    pub fn position_at(&self, ns: u64, latency_frames: i64) -> Option<LoopPosition> {
+        if self.loop_frames == 0 {
+            return None;
+        }
+        let t = self.control.timing();
+        let ahead = if t.playing { t.output_frame_at(ns) - t.output_frame as i64 } else { 0 };
+        let frame = (t.transport_frame as i64 + ahead.max(0) - latency_frames).rem_euclid(self.loop_frames as i64) as u64;
+        let tick = ((frame as u128 * u128::from(self.loop_ticks) + u128::from(self.loop_frames) / 2) / u128::from(self.loop_frames)) as Tick;
+        Some(LoopPosition { frame, tick: tick.min(self.loop_ticks.saturating_sub(1)), playing: t.playing })
+    }
+
+    /// Whether the key `pad` plays has a sound (a press does something).
+    pub fn pad_sounds(&self, pad: PadId) -> bool {
+        self.key_of(pad).is_some_and(|k| self.sound_of.contains_key(&k))
     }
 }
