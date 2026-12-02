@@ -7,6 +7,7 @@
 //! * [`file`]: the project folder on disk, saved and loaded.
 //! * [`render`]: a project to a waveform with the engine's offline mixer, and WAV export.
 //! * [`hotkeys`]: the input rules for desktop hot keys.
+//! * [`starter`]: the project a new session starts with.
 //! * [`live`]: a project playing through the real-time engine: presses, the transport and scene swaps.
 
 pub mod content;
@@ -17,6 +18,7 @@ pub mod live;
 pub mod model;
 pub mod quantize;
 pub mod render;
+pub mod starter;
 pub mod time;
 
 pub use content::{ContentRef, ContentStore, DirStore, MemoryStore};

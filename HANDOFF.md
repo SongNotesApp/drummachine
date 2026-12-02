@@ -2,6 +2,20 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P3, the live engine and the desktop window
+
+- What changed:
+  - `weirdnet-audio-engine` 0.3.0 (released: tag v0.3.0, crates.io) adds the real-time engine: `engine(config, options)` returns a control `Engine` and an `EngineAudio` for the sink; commands (press, release, play, pause, locate, set scene, gain, panic) go through a bounded lock-free queue and apply at the start of the next block; events (voice started and ended, scene retired, rejected) come back; a scene swap keeps the cursor and lets old voices finish; `Timing` maps output frames to the monotonic clock; a dry bus with an optional tap. No allocation in the callback (tested).
+  - `drummachine-core::live::Live` plays a project through it (`set_project` builds a looping scene; pad press and release; hot key tracker output goes straight in). `starter` is an eight-pad synthesized kit with a 16-step beat.
+  - `drummachine-desktop` is a GPUI window: chromeless, pad grid, hot keys through the tracker, mouse press and release, play and stop, Space and Escape, lit pads from engine events, cpal output (PipeWire selectable). Logic is in a tested library (`Session`, `window`, `layout`, `audio`). See `docs/desktop.md`.
+  - `scripts/virtual/run-app.sh` runs the app in Xvfb with a private PipeWire and drives it with xdotool, listening on the null sink.
+  - CI installs the system packages GPUI and cpal need.
+- Checks: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass. Virtual-display run at device buffers 128, 256 and 1024: all checks passed (hot key, mouse, chord, loop, gate and modifier release, maximize by double click, close); press to block start has a median of 1.2, 3.1 and 10.3 ms (`docs/desktop.md`).
+- Tempo note: a live loop is a whole number of frames, so each pass is off by at most half a frame (about 10 microseconds at 48 kHz) from the exact tempo, and that error repeats every pass, so against an ideal clock it grows (about 1 ms after 100 passes in the worst case). The offline render uses the exact tick arithmetic per event. Anything that needs the loop to sit on an exact tempo (collab beacons, P6e) must count in ticks, not in loop frames.
+- Not tested: real audio hardware and its output latency, a real Wayland compositor and Hyprland, GPUI under a compositor (openbox keeps its own frame), macOS or Windows, loops longer than a few minutes.
+- Left: the full UI (P4), recording, rebinding and configuring pads.
+- Next: P4, recording with snap on commit, versioned overdub passes, the timeline strip and rebinding.
+
 ## 2026-12-02: P2, the model, the offline render and the project file
 
 - What changed:

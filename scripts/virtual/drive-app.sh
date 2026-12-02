@@ -1,0 +1,88 @@
+#!/bin/bash
+# Runs inside the virtual X server (called by run-app.sh). Drives the app with xdotool, listens on the private null sink, writes a log.
+set -uo pipefail
+out=$1 bin=$2
+[ -z "${WAYLAND_DISPLAY:-}" ] || { echo "refusing: WAYLAND_DISPLAY is set" >&2; exit 3; }
+case "${DISPLAY:-}" in :0|:1|"") echo "refusing: DISPLAY=${DISPLAY:-unset} is not a virtual server" >&2; exit 3;; esac
+log=$out/app.log report=$out/report.txt
+: >"$log"; : >"$report"
+fail=0
+say() { echo "## $*" | tee -a "$report"; }
+check() { # check DESCRIPTION CONDITION-COMMAND...
+  local d=$1; shift
+  if "$@"; then say "PASS $d"; else say "FAIL $d"; fail=1; fi
+}
+openbox >"$out/wm.log" 2>&1 & wm=$!
+sleep 1
+DRUMMACHINE_AUDIO=pipewire DRUMMACHINE_BUFFER=${BUFFER:-256} DRUMMACHINE_LATENCY_LOG=1 DRUMMACHINE_EXIT_AFTER_MS=180000 "$bin" >>"$log" 2>&1 &
+pid=$!
+trap 'kill $pid $wm 2>/dev/null' EXIT
+for _ in $(seq 100); do grep -q "window opened" "$log" && break; sleep 0.2; done
+grep -q "window opened" "$log" || { say "window did not open"; cat "$log"; exit 1; }
+sleep 1
+say "audio line: $(grep '^audio:' "$log")"
+say "environment of the app:"
+tr '\0' '\n' </proc/$pid/environ | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|PIPEWIRE_RUNTIME_DIR)=' | tee -a "$report"
+win=$(xdotool search --pid $pid 2>/dev/null | tail -1)
+xdotool windowfocus "$win" 2>/dev/null; sleep 0.3
+eval "$(xdotool getwindowgeometry --shell "$win")"; W=$WIDTH H=$HEIGHT
+say "window $win ${W}x${H} at $X,$Y"
+shot() { import -window root "$out/$1.png" 2>/dev/null && echo "## screenshot $1.png (virtual display)" >>"$report"; }
+shot 01-start
+
+# peak SECONDS COMMAND...: records the null sink for SECONDS while COMMAND runs, prints the peak of the 16-bit samples (0 to 32768).
+peak() {
+  local secs=$1; shift
+  rm -f "$out/cap.raw"
+  pw-record --target dm-null-sink -P stream.capture.sink=true --rate 48000 --channels 2 --format s16 "$out/cap.raw" 2>>"$out/capture.log" &
+  local rec=$!
+  sleep 0.6
+  "$@"
+  sleep "$secs"
+  kill $rec 2>/dev/null; wait $rec 2>/dev/null
+  od -An -v -t d2 -w2 "$out/cap.raw" | awk 'BEGIN{m=0} {v=$1<0?-$1:$1; if(v>m)m=v} END{print m}'
+}
+louder() { [ "$1" -gt "$2" ]; }
+silent() { [ "$1" -eq 0 ]; }
+nothing() { :; }
+
+say "== sound =="
+p=$(peak 1 nothing); say "silence before any press: peak $p"; check "silent before a press" silent "$p"
+p=$(peak 1 xdotool key z); say "tap z: peak $p"; check "a hot key sounds" louder "$p" 200
+p=$(peak 1 xdotool key ctrl+z); say "ctrl+z: peak $p"; check "a shortcut does not play the pad" silent "$p"
+p=$(peak 1 xdotool click --window "$win" 1 2>/dev/null; true)
+col=$((16 + (W - 32) / 8)); row=$((H - 60))
+click_pad() { xdotool mousemove --window "$win" $col $row; sleep 0.2; xdotool click 1; }
+p=$(peak 1 click_pad); say "mouse click on pad 1 at $col,$row: peak $p"; check "a mouse click sounds" louder "$p" 200
+p=$(peak 2 xdotool key space); say "space (play): peak $p"; check "play starts the loop" louder "$p" 200
+shot 02-playing
+xdotool key space; sleep 1.5
+p=$(peak 1 nothing); say "after pause and ringing done: peak $p"; check "pause stops the loop" silent "$p"
+hold_gate() { xdotool keydown v; sleep 0.4; xdotool keyup v; }
+p=$(peak 1.5 hold_gate); say "hold the gate pad v 0.4 s: peak $p"; check "a gate pad sounds" louder "$p" 200
+p=$(peak 1 nothing); say "after release: peak $p"; check "a gate pad is silent after release" silent "$p"
+chord() { xdotool keydown z keydown x keydown c; sleep 0.3; shot 03-chord; xdotool keyup z keyup x keyup c; }
+p=$(peak 1 chord); say "chord z x c: peak $p"; check "a chord sounds" louder "$p" 200
+focus_loss() { xdotool keydown v; sleep 0.3; xdotool key ctrl; sleep 0.2; xdotool keyup v; }
+p=$(peak 0.2 focus_loss); p=$(peak 1.5 nothing); say "gate released by a modifier change, then silence: peak $p"; check "a modifier change releases the held gate pad" silent "$p"
+
+say "== latency: ${TAPS:-30} taps of z, 150 ms apart =="
+for i in $(seq "${TAPS:-30}"); do xdotool key z; sleep 0.15; done
+sleep 0.5
+lines=$(grep -c '^press-to-block' "$log")
+say "press-to-block samples: $lines"
+check "most presses were measured" test "$lines" -ge 20
+grep '^press-to-block' "$log" | sed 's/.*ms=//' | sort -n | awk '{a[NR]=$1} END{p=int(NR*0.9); if(p<1)p=1; if(NR){printf "## press-to-block ms: n=%d min=%s median=%s p90=%s max=%s\n",NR,a[1],a[int((NR+1)/2)],a[p],a[NR]}}' | tee -a "$report"
+say "buffer: ${BUFFER:-256} frames at 48000 Hz = $(awk -v b="${BUFFER:-256}" 'BEGIN{printf "%.2f", b/48}') ms per block"
+
+say "== window =="
+xdotool mousemove --window "$win" 100 16; sleep 0.2; xdotool click --repeat 2 --delay 80 1; sleep 0.8
+eval "$(xdotool getwindowgeometry --shell "$win")"; say "after a double click on the bar: ${WIDTH}x${HEIGHT} (was ${W}x${H})"
+check "a double click on the bar maximizes" test "$WIDTH" -gt "$W"
+shot 04-maximized
+xdotool mousemove --window "$win" 100 16; sleep 0.2; xdotool click --repeat 2 --delay 80 1; sleep 0.8
+xdotool mousemove --window "$win" $((W - 20)) 16; sleep 0.2; xdotool click 1; sleep 1
+if kill -0 $pid 2>/dev/null; then say "close button: process still running"; fail=1; else say "close button: process exited"; fi
+say "panics or audio errors in the app log: $(grep -v MESA "$log" | grep -ci -E "panic|audio error|error:")"
+[ "$fail" = 0 ] && say "ALL PASSED" || say "SOME FAILED"
+exit $fail

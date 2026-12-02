@@ -1,0 +1,70 @@
+# The desktop app
+
+`drummachine-desktop` is the GPUI shell. Everything that is not the window is a plain library, tested without a display.
+
+## Shape
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| `Session` | `session.rs` | A `Live` project, the `HotkeyTracker`, which pads are held (key or mouse) and which are sounding. Key down, key up, modifier change, focus loss, mouse down and up, play, stop, and `poll`. |
+| `audio` | `audio.rs` | Opens the output (`DRUMMACHINE_AUDIO`: unset for the default device, `pipewire`, `none`), reads its format, builds the engine for it, loads the project and starts the stream. |
+| `window` | `window.rs` | Which controls to draw (close only under a tiling manager) and which resize edge a point is on. |
+| `layout` | `layout.rs` | Grid size for N pads, and where pad N sits (pad 1 is the bottom left, like the left-hand keys). |
+| `app` | `app.rs` (binary) | The GPUI view. It forwards events to the session and draws what the session says. A 4 ms task polls the engine's events so a pad lights when its sound starts and goes dark when it ends. |
+
+The window is chromeless (no title bar from the window manager, `WindowDecorations::Client`): it draws its own bar, min, max and close buttons
+and eight resize edges; a drag on the bar moves the window and a double click zooms it. Moves start on the first drag motion, not the press,
+because on X11 the move grabs the pointer and a double click would not arrive. Under a tiling manager only close is drawn.
+
+## Keys and the mouse
+
+- Plain keys play pads (the default layout is `z x c v` for pads 1 to 4, `a s d f` for 5 to 8, and so on, see `hotkeys.rs`). Key repeat does not press again.
+- A held key lights its pad; a one-shot keeps its pad lit while the sound rings, a gate pad plays until the key is up and then fades.
+- Holding a pad and pressing or releasing a modifier releases it (so a pad never sticks). So does losing focus or the window going inactive.
+- Space plays and pauses the loop. Escape is panic: every voice stops. Shortcut keys (control, alt, super) do not play pads.
+- A mouse press on a pad plays it, and a release anywhere releases it.
+
+## Running it
+
+`drummachine-desktop` opens the starter kit (eight synthesized sounds, 100 BPM, a 16-step beat); `drummachine-desktop --project DIR` opens a project folder.
+Master volume starts at 0.8 and the engine does not limit, so a loud project plus many pads can clip.
+
+Variables: `DRUMMACHINE_AUDIO`, `DRUMMACHINE_BUFFER` (preferred device buffer in frames), `DRUMMACHINE_LATENCY_LOG` (one `press-to-block` line per press) and
+`DRUMMACHINE_EXIT_AFTER_MS` (quit after a time, for scripts).
+
+System packages for building (Ubuntu): `libasound2-dev libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libwayland-dev libxkbcommon-dev
+libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libfontconfig-dev libvulkan-dev`.
+
+## Testing it without touching a live session
+
+`scripts/virtual/run-app.sh OUT_DIR` starts a virtual X server (Xvfb) with `env -i`, a private runtime directory, no inherited `DISPLAY` or `WAYLAND_DISPLAY`,
+a private PipeWire with one null sink, openbox, and the app on the PipeWire host. `drive-app.sh` then drives it with `xdotool` and listens on the sink:
+
+- silence before a press; a key, a mouse click, a chord, the loop and a gate pad all sound; a control-modified key does not;
+- the loop stops when paused and the gate pad is silent after its key goes up, also when a modifier change released it;
+- press-to-block time over a run of taps;
+- a double click on the bar maximizes; the close button exits the app.
+
+It writes `report.txt`, the app log and screenshots (of the virtual display only) to `OUT_DIR`, and exits non-zero if a check fails.
+Variables: `BUFFER` (device buffer frames), `TAPS`, `PROFILE=release`, `FAKE_DESKTOP` (set `sway` to see the tiling controls).
+
+## Latency
+
+What is measured: from the key handler in the app to the start of the audio block that applied the press. The session takes the engine clock when it forwards a press
+(`Engine::now_ns`), and the engine records when each callback began (`Timing::callback_ns`). The first block that started after the press is the one that applied it.
+Samples are dropped if that block began more than one and a half periods after the press (a poll that was too slow to tell which block it was).
+
+Run on this machine (Linux, a private PipeWire null sink through cpal's PipeWire host, release build, 48 kHz, xdotool taps 150 ms apart):
+
+| Device buffer | One block | Press to block start: median | p90 | max | Samples |
+| --- | --- | --- | --- | --- | --- |
+| 128 frames | 2.67 ms | 1.25 ms | 2.50 ms | 3.53 ms | 40 |
+| 256 frames | 5.33 ms | 3.05 ms | 6.18 ms | 7.88 ms | 56 |
+| 1024 frames | 21.33 ms | 10.32 ms | 18.60 ms | 20.53 ms | 67 |
+
+So a press waits about half a block on average and under one block at worst, as expected: the engine applies commands at the start of the next block.
+Samples are every press in a run: 60 taps plus about ten presses from the earlier steps (a mouse click, a chord, gate pads). The ones missing were dropped as unmeasurable, so the rows are slightly optimistic about the slowest cases only if slow presses were the ones dropped; nothing says they were.
+
+What this does not include: the device's own output latency after the block starts (a null sink has none; real hardware adds its buffer and its converter), the time
+from the physical key to the app (X server and GPUI), and what the speaker does. Total key-to-ear time on real hardware is this plus the output latency.
+The P0 spike (`docs/spikes/gpui-window.md`) measured the handler side separately. These numbers are from a null sink and say nothing about real devices.
