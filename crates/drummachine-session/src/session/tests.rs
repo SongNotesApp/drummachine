@@ -868,3 +868,32 @@ fn typing_a_tempo_is_not_started_while_a_key_is_being_learned() {
     r.session.begin_bpm_edit();
     assert_eq!(r.session.bpm_editing(), None);
 }
+
+#[test]
+fn several_fingers_hold_different_pads_and_each_lifts_alone() {
+    let mut r = rig(false);
+    r.session.touch_down(0);
+    r.session.touch_down(1);
+    r.session.touch_down(2);
+    assert!(r.session.is_lit(0) && r.session.is_lit(1) && r.session.is_lit(2), "three fingers, three pads");
+    // A second finger on a held pad changes nothing; lifting pad 1 leaves the others held.
+    r.session.touch_down(1);
+    r.session.touch_up(1);
+    assert!(r.session.is_lit(0) && r.session.is_lit(2));
+    r.session.touch_up(5);
+    // Out of range is ignored.
+    r.session.touch_down(99);
+    // Every held finger is let go together when the app is backgrounded.
+    r.session.release_touches();
+    assert!(!(0..8).any(|i| r.session.is_lit(i)), "everything released");
+}
+
+#[test]
+fn touches_sound_and_a_lost_focus_releases_them() {
+    let mut r = rig(false);
+    r.session.touch_down(0);
+    let peak = r.block(2048);
+    assert!(peak > 0.01, "a touched pad is heard, peak {peak}");
+    r.session.focus_lost();
+    assert!(r.session.touched.is_empty(), "no finger is held any more (a one-shot still rings out)");
+}

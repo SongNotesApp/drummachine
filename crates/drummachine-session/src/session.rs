@@ -61,6 +61,8 @@ pub struct Session {
     dirty: bool,
     message: Option<String>,
     mouse_pad: Option<PadId>,
+    /// Pads held by a finger, one entry per pad (several fingers can hold different pads).
+    touched: BTreeSet<PadId>,
     sounding: BTreeSet<KeyId>,
     playing: bool,
     at_start: bool,
@@ -103,6 +105,7 @@ impl Session {
             dirty: false,
             message: None,
             mouse_pad: None,
+            touched: BTreeSet::new(),
             sounding: BTreeSet::new(),
             playing: false,
             at_start: true,
@@ -205,7 +208,10 @@ impl Session {
     /// Whether pad `i` is drawn lit: held down by key or mouse, or its sound is playing.
     pub fn is_lit(&self, i: usize) -> bool {
         let pad = PadId(i as u16);
-        self.tracker.is_held(pad) || self.mouse_pad == Some(pad) || self.live.key_of(pad).is_some_and(|k| self.sounding.contains(&k))
+        self.tracker.is_held(pad)
+            || self.mouse_pad == Some(pad)
+            || self.touched.contains(&pad)
+            || self.live.key_of(pad).is_some_and(|k| self.sounding.contains(&k))
     }
 
     pub fn is_playing(&self) -> bool {
@@ -361,6 +367,7 @@ impl Session {
     pub fn focus_lost(&mut self) {
         self.tracker.focus_lost(&mut self.scratch);
         self.release_mouse();
+        self.release_touches();
         self.dispatch();
     }
 
@@ -373,6 +380,36 @@ impl Session {
         let pad = PadId(i as u16);
         self.mouse_pad = Some(pad);
         self.scratch.push(PadEvent::Press(pad));
+        self.dispatch();
+    }
+
+    /// A finger went down on pad `i`. Each pad holds at most one finger; a second finger on a held pad is ignored, and fingers on different
+    /// pads sound together.
+    pub fn touch_down(&mut self, i: usize) {
+        if i >= self.pad_count() {
+            return;
+        }
+        let pad = PadId(i as u16);
+        if self.touched.insert(pad) {
+            self.scratch.push(PadEvent::Press(pad));
+            self.dispatch();
+        }
+    }
+
+    /// The finger on pad `i` lifted (or the system cancelled the touch): the pad is released, and nothing else is.
+    pub fn touch_up(&mut self, i: usize) {
+        let pad = PadId(i as u16);
+        if self.touched.remove(&pad) {
+            self.scratch.push(PadEvent::Release(pad));
+            self.dispatch();
+        }
+    }
+
+    /// Releases every pad a finger holds (the app went to the background).
+    pub fn release_touches(&mut self) {
+        for pad in std::mem::take(&mut self.touched) {
+            self.scratch.push(PadEvent::Release(pad));
+        }
         self.dispatch();
     }
 
