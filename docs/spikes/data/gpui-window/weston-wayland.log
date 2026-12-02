@@ -1,0 +1,6 @@
+audio: off (no private PipeWire)
+tiling window manager detected: false
+window-state maximized=false bounds=Size { 640px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window opened
+modifiers wall_ns=1796236642893338808 ctrl=false shift=false alt=false
+exit after 5000 ms

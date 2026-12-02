@@ -1,0 +1,16 @@
+# Throwaway spike (P0 spikes 5 and 6). Its own workspace, not a member of the main one.
+[package]
+name = "spike-gpui-window"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+license = "BSD-3-Clause"
+authors = ["Weird Brains LLC"]
+
+[workspace]
+
+[dependencies]
+gpui = "0.2.2"
+cpal = { version = "0.18.2", features = ["pipewire"] }
+anyhow = "1"

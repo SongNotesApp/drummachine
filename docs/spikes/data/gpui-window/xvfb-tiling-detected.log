@@ -1,0 +1,21 @@
+audio: cpal PipeWire private null sink
+tiling window manager detected: true
+window-state maximized=false bounds=Size { 640px × 360px } decorations=server tiling_wm=true
+window opened
+## app pid 973158; environment check:
+PIPEWIRE_RUNTIME_DIR=/tmp/dm-pw.F13dDc
+DISPLAY=:99
+XDG_RUNTIME_DIR=/tmp/dm-pw.F13dDc
+## window id 4194305
+## initial geometry: WINDOW=4194305 X=320 Y=227 WIDTH=640 HEIGHT=360 SCREEN=0 
+## initial state: _NET_WM_STATE(ATOM) =  WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+## screenshot 01-start.png (virtual display)
+## == tiling window manager mode (XDG_CURRENT_DESKTOP=Hyprland) ==
+## screenshot 05-tiling.png (virtual display)
+bar mouse-down click_count=1
+bar mouse-down click_count=1
+## clicks where min and max sit in the normal bar done; control lines so far: 0
+control close
+audio error: Device disconnected
+## close: process exited
+## controls seen: control close 
