@@ -2,6 +2,21 @@
 
 Running notes, newest first.
 
+## 2026-12-02: Michael's decisions applied and phase P1
+
+- What changed:
+  - GPUI is pinned to Zed rev `703b5ac3f4ffe1e87a073123ae56e22f72f095c4` (Morph, Bragi and Cortex's), replacing crates.io 0.2.2 and the libc/mio pins (`spikes/gpui-window`, `docs/spikes/gpui-window.md`).
+  - Relay presence proposal rewritten to the decided option, a `[presence]` module in weirdnet-relay (`docs/proposals/weirdnet-relay-presence.md`). Local only, nothing pushed to a WeirdBrains repo.
+  - Hotkey module with the stuck-key rule (`drummachine-core/src/hotkeys.rs`): release on focus loss and on modifier change, repeat suppression, Escape panic. 25 tests.
+  - Spikes 5 and 6 finished in virtual displays: X11 client-side decorations under xfwm4 (openbox does not advertise `_GTK_FRAME_EXTENTS`), Wayland under headless labwc with lavapipe. Hyprland itself is untested.
+  - P1 as incubating crates in `incubator/` (this repo may not modify or push `weirdnet-*` crates): `weirdnet-dsp`, `weirdnet-waveform` (f32 `Waveform`, ops, mix, `Pcm` and WAV I/O), `weirdnet-audio-plugin` (Plugin trait, typed params, registry, chain, BLAKE3 cache key, gain, levels, frequencies, `examples/apply_chain.rs`), `weirdnet-audio-engine` (`AudioSink`, `ManualSink`, `WaveformPlayer`, `CpalSink` behind the `cpal` feature). Upstream change described in `docs/proposals/weirdnet-media-waveform.md`.
+  - Spike 7 tap pad in the android-bridge app, an arm64 release APK, and phone instructions for spikes 2 and 7 in `docs/spikes/android-bridge-phone.md`.
+- Checks: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass: 144 tests (146 with the cpal feature). Three ignored device tests (`tests/cpal_private.rs`) passed on a private PipeWire with a null sink (`incubator/weirdnet-audio-engine/scripts/private-pipewire.sh`): one second of audio took 996 ms, 47 callbacks, no xruns, through both the ALSA path and cpal's native PipeWire host. A counting-allocator test shows the player's render path does not allocate. The engine crates compile for `x86_64-linux-android` with cpal's AAudio host. The tap path ran 21 of 21 taps on the headless emulator.
+- Incident, 2 Dec: the first headless labwc run inherited `WAYLAND_DISPLAY` and its virtual-pointer helper sent input to the live Hyprland session. Fixed: every GUI and input tool now runs under `env -i` with a private runtime dir, and the helper refuses to run unless `XDG_RUNTIME_DIR` is a private `/tmp/dm-wl.*` directory. Details in `docs/spikes/gpui-window.md`.
+- Not tested: Hyprland, spikes 2 and 7 on a real phone (Michael runs them), `aarch64-linux-android` compile of the engine crates (the NDK clang is not on PATH for that check; the app's own arm64 build does link cpal), latency on the Zed-pinned GPUI (numbers in the spike doc predate the pin), real audio hardware, CI on GitHub.
+- Left: Michael's call on extracting the incubator crates to `weirdnet-*` repos and `Waveform` into weirdnet-media; the Hyprland check; the phone numbers; the stretch WAVs to listen to.
+- Next: P2, the model and offline render (`drummachine-core` Project, Instrument, PatternKey, Loop, Timeline, Tempo; offline renderer on `weirdnet-audio-engine`; WAV export; a golden WAV that is byte-stable).
+
 ## 2026-12-02: repo scaffold and the P0 spikes
 
 - What changed: the repo (private, SongNotesApp/drummachine) with a Cargo workspace (`drummachine-core`, `drummachine-desktop` skeletons), LICENSE (BSD-3-Clause, Weird Brains LLC), AGENTS.md pointer to WeirdBrains/agent-rules, README and a CI skeleton. Spikes live in `spikes/` (each its own workspace, not in the main one) and results in `docs/spikes/`: E presence directory and DM sync, 1 cpal engine, 3 stretch backends, 5 and 6 GPUI hotkeys and chromeless window, 2 Android bridge. One proposal in `docs/proposals/weirdnet-relay-presence.md`.
