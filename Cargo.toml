@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/drummachine-core", "crates/drummachine-desktop"]
+members = [
+    "crates/drummachine-core",
+    "crates/drummachine-desktop",
+    "incubator/weirdnet-dsp",
+    "incubator/weirdnet-waveform",
+    "incubator/weirdnet-audio-plugin",
+    "incubator/weirdnet-audio-engine",
+]
 # Spike code lives in spikes/, each spike is its own workspace and never ships.
 exclude = ["spikes"]
 
@@ -15,3 +22,18 @@ publish = false
 
 [workspace.dependencies]
 drummachine-core = { path = "crates/drummachine-core" }
+# Incubating crates (see incubator/README.md): they move to their own weirdnet-* repositories on Michael's go-ahead.
+weirdnet-dsp = { path = "incubator/weirdnet-dsp" }
+weirdnet-waveform = { path = "incubator/weirdnet-waveform" }
+weirdnet-audio-plugin = { path = "incubator/weirdnet-audio-plugin" }
+weirdnet-audio-engine = { path = "incubator/weirdnet-audio-engine" }
+weirdnet-media = "0.1.0"
+blake3 = "1"
+cpal = { version = "0.18", default-features = false }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

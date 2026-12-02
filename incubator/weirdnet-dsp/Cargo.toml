@@ -1,0 +1,15 @@
+[package]
+name = "weirdnet-dsp"
+description = "Weirdnet DSP building blocks: biquad filters, level helpers and fades. Pure functions over slices, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
