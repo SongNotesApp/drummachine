@@ -172,6 +172,16 @@ impl Session {
         self.project.keys.get(i).is_some_and(|k| k.trigger == drummachine_core::Trigger::Gate)
     }
 
+    /// Whether pad `i`'s sound follows the tempo.
+    pub fn pad_follows(&self, i: usize) -> bool {
+        self.project.keys.get(i).and_then(|k| drummachine_core::edit::follow_tempo_of(&self.project, k.id)).is_some()
+    }
+
+    /// How many stretched sounds are still being made in the background.
+    pub fn stretching(&self) -> usize {
+        self.live.stretch_pending()
+    }
+
     /// Whether pad `i` has a sound.
     pub fn pad_has_sound(&self, i: usize) -> bool {
         self.live.pad_sounds(PadId(i as u16))
@@ -398,6 +408,12 @@ impl Session {
                 LiveEvent::KeyStarted(k) => changed |= self.sounding.insert(*k),
                 LiveEvent::KeyEnded(k) => changed |= self.sounding.remove(k),
                 LiveEvent::Rejected(_) => {}
+            }
+        }
+        if self.live.poll_stretch() {
+            match self.resync() {
+                Ok(()) => changed = true,
+                Err(e) => self.message = Some(e.to_string()),
             }
         }
         let before = (self.rec.is_some(), self.project.passes.len(), self.view);

@@ -2,6 +2,18 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P5, the duration plugin and follow-tempo
+
+- What changed:
+  - Released `weirdnet-dsp` 0.2.0 and 0.2.1 (the `stretch` feature: `time_stretch` to an exact length and `pitch_shift`, over Signalsmith Stretch) and `weirdnet-audio-plugin` 0.2.0 (`weirdnet.duration`: stretch keeps pitch, trim cuts with a fade). Found and fixed on the way: the library returns silence for sounds under about 60 ms, so dsp 0.2.0 must not be used for stretching (0.2.1 pads short sounds).
+  - Core: follow-tempo in the chain (instrument chain, stretch, key chain), `follow_ratio` (half-percent steps, 0.25 to 4), and `SoundBank`: a content-hash cache with an LRU cap and a worker pool, so a tempo change never blocks and a replaced tempo drops its queued stretch. `Live::poll_stretch` tells the caller to rebuild the scene from the cache.
+  - Desktop: a Follow tempo button per column and "stretching N…" in the status line. `docs/core-model.md` and `docs/desktop.md` describe it.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace` (core adds 7 follow-tempo tests: length and pitch at four tempos, no stretch when off, ratio rounding and limits, export length, live never waits and ends equal to the export sample for sample, a dragged tempo drops stale stretches and a known ratio is instant, a broken chain is an error; desktop adds a session test). Virtual-display run (release, null sink): everything from P4 still passes, plus follow on, ten tempo steps queue a background stretch that finishes, a stretched sound plays, follow off. Press to block start at buffer 256: median 2.9 ms, p90 4.4, max 5.3.
+- Not tested: quality by ear (the listening step of the P0 stretch spike still needs Michael), long loops (a 30 s sample), many stretching pads at once on a slow machine, Android (signalsmith-stretch builds C++ with bindgen; the Android build belongs to P7).
+- Left: the pitch plugin (P5b); the waveform preview shows the source, not the stretched sound; `Best` quality equals `Good`.
+- Next: P5b, then P7 (Android).
+
+
 ## 2026-12-02: P4, the full desktop UI and recording
 
 - What changed:

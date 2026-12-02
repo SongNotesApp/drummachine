@@ -99,6 +99,18 @@ xdotool key Escape; check "Escape cancels learning" expect_msg "Rebinding cancel
 shot 08-rebound
 saved=$(grep -c '"m"' "$out/settings.json" 2>/dev/null); say "settings file mentions the new key: $saved"; check "the rebinding was saved" test "${saved:-0}" -ge 1
 
+say "== follow tempo =="
+follow() { xdotool mousemove --window "$win" 78 411; sleep 0.2; xdotool click 1; sleep 0.3; }
+follow; check "the Follow tempo button turns it on" expect_msg "Pad 1 follows the tempo from"
+shot 10-follow-on
+xdotool key --delay 40 Down Down Down Down Down Down Down Down Down Down; sleep 0.3
+check "a tempo change queues a background stretch" grep -q "^stretch pending=[1-9]" "$log"
+for _ in $(seq 100); do [ "$(grep '^stretch pending=' "$log" | tail -1)" = "stretch pending=0" ] && break; sleep 0.2; done
+check "the stretch finishes and the scene is rebuilt (pending back to 0)" test "$(grep '^stretch pending=' "$log" | tail -1)" = "stretch pending=0"
+p=$(peak 1 xdotool key m); say "tap m (pad 1, stretched kick at 90 BPM): peak $p"; check "a stretched sound plays" louder "$p" 200
+shot 11-follow-stretched
+follow; check "turning it off again" expect_msg "Pad 1 keeps its own length"
+
 say "== file dialog (portal) =="
 before=$(xdotool search --onlyvisible --name '.' 2>/dev/null | wc -l)
 xdotool mousemove --window "$win" 690 63; sleep 0.2; xdotool click 1; sleep 4

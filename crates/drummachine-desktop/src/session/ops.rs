@@ -104,6 +104,21 @@ impl Session {
         })
     }
 
+    /// Turns follow-tempo on or off for pad `pad`'s sound (see `edit::set_follow_tempo`).
+    pub fn toggle_follow(&mut self, pad: usize) -> Result<(), CoreError> {
+        let on = !self.pad_follows(pad);
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::set_follow_tempo(&mut s.project, key, on, drummachine_core::model::StretchQuality::Good)
+        })?;
+        self.message = Some(if on {
+            format!("Pad {} follows the tempo from {} BPM", pad + 1, self.project.tempo.bpm)
+        } else {
+            format!("Pad {} keeps its own length", pad + 1)
+        });
+        Ok(())
+    }
+
     pub fn toggle_gate(&mut self, pad: usize) -> Result<(), CoreError> {
         let to = if self.pad_is_gate(pad) { Trigger::OneShot } else { Trigger::Gate };
         self.set_trigger(pad, to)

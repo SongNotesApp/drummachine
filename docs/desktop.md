@@ -25,6 +25,10 @@ because on X11 the move grabs the pointer and a double click would not arrive. U
 - Space plays and pauses the loop. Escape is panic: every voice stops. Shortcut keys (control, alt, super) do not play pads.
 - A mouse press on a pad plays it, and a release anywhere releases it.
 
+## Follow tempo
+
+Each column has a Follow tempo button. On, the sound stretches as the tempo moves away from the tempo it had when you switched it on (a one-bar loop stays one bar long); off, it keeps its length and the clock alone moves the hits. After a tempo change the status line shows "stretching N…" until the new sounds are ready; the old ones play meanwhile and pads never wait.
+
 ## What is on screen
 
 Header (Play/Pause, Stop, Rec, Undo pass, tempo, Open, Save, Export WAV); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (a row per pad, 16 cells, click to toggle a step) with a ruler; the timeline strip; the status line.

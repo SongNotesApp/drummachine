@@ -3,7 +3,7 @@
 
 use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
-use crate::model::{ChainStep, InstrumentId, KeyId, Origin, Param, PatternKey, Project, Trigger};
+use crate::model::{ChainStep, FollowTempo, InstrumentId, KeyId, Origin, Param, PatternKey, Project, StretchQuality, Trigger};
 use crate::render::{RenderSpec, Target, render};
 use weirdnet_audio_plugin::{ParamKind, ParamSpec, ParamValue, Registry};
 use weirdnet_media::waveform::{WavFormat, Waveform};
@@ -55,6 +55,22 @@ pub fn set_label(project: &mut Project, key: KeyId, label: &str) -> Result<(), C
     }
     key_mut(project, key)?.label = label.to_string();
     Ok(())
+}
+
+/// Turns follow-tempo on or off for the instrument `key` plays. Turning it on records the current tempo as the one the sound was made at, so the
+/// sound is unchanged now and stretches as the tempo moves away from it.
+pub fn set_follow_tempo(project: &mut Project, key: KeyId, on: bool, quality: StretchQuality) -> Result<(), CoreError> {
+    let bpm = project.tempo.bpm;
+    let inst = key_mut(project, key)?.instrument.ok_or_else(|| invalid(format!("key {} has no sound", key.0)))?;
+    let inst = project.instruments.iter_mut().find(|i| i.id == inst).ok_or_else(|| invalid(format!("key {} uses a missing instrument", key.0)))?;
+    inst.follow_tempo = on.then_some(FollowTempo { reference_bpm: bpm, quality });
+    Ok(())
+}
+
+/// Whether the sound of `key` follows the tempo, and from which tempo.
+pub fn follow_tempo_of(project: &Project, key: KeyId) -> Option<FollowTempo> {
+    let inst = project.key(key)?.instrument?;
+    project.instrument(inst)?.follow_tempo
 }
 
 pub fn set_trigger(project: &mut Project, key: KeyId, trigger: Trigger) -> Result<(), CoreError> {

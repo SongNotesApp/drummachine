@@ -617,3 +617,28 @@ fn pad_count_changes_rebuild_the_keys() {
     assert!(r.session.project().passes.is_empty());
     let _ = Hit::new(KeyId(0), 0);
 }
+
+#[test]
+fn follow_tempo_toggles_per_pad_and_a_tempo_change_stretches_in_the_background() {
+    let mut r = rig(false);
+    assert!(!r.session.pad_follows(0));
+    r.session.toggle_follow(0).unwrap();
+    assert!(r.session.pad_follows(0));
+    assert!(r.session.message().unwrap().contains("follows the tempo from 100"));
+    assert_eq!(r.session.stretching(), 0, "no stretch at the tempo the sound was made at");
+    r.session.set_bpm(80.0).unwrap();
+    assert_eq!(r.session.stretching(), 1, "the stretch is queued and the call returned");
+    let start = std::time::Instant::now();
+    let mut swapped = false;
+    while start.elapsed() < std::time::Duration::from_secs(20) {
+        if r.session.poll() && r.session.stretching() == 0 {
+            swapped = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(swapped, "the stretched sound arrived and the scene was rebuilt");
+    r.session.toggle_follow(0).unwrap();
+    assert!(!r.session.pad_follows(0));
+    assert!(r.session.toggle_follow(7).is_err() || r.session.pad_count() > 7);
+}

@@ -58,6 +58,7 @@ pub struct DrumMachine {
     bar_pressed: bool,
     panel: Option<Panel>,
     logged: Option<String>,
+    pending_logged: usize,
 }
 
 fn short(plugin: &str) -> &str {
@@ -98,6 +99,7 @@ impl DrumMachine {
             bar_pressed: false,
             panel: None,
             logged: None,
+            pending_logged: 0,
         }
     }
 
@@ -130,6 +132,11 @@ impl DrumMachine {
                         if this.latency_log {
                             for ms in this.session.take_latency_ms() {
                                 println!("press-to-block ms={ms:.3}");
+                            }
+                            let pending = this.session.stretching();
+                            if pending != this.pending_logged {
+                                println!("stretch pending={pending}");
+                                this.pending_logged = pending;
                             }
                             let message = this.session.message().map(str::to_string);
                             if message != this.logged {
@@ -561,6 +568,13 @@ impl DrumMachine {
                             t.session.note(r);
                         })
                         .text_xs(),
+                    )
+                    .child(
+                        self.button(("follow", i), "Follow tempo", self.session.pad_follows(i), BUTTON_ON, cx, move |t, _| {
+                            let r = t.session.toggle_follow(i);
+                            t.session.note(r);
+                        })
+                        .text_xs(),
                     ),
             )
     }
@@ -844,7 +858,13 @@ impl Render for DrumMachine {
         for i in 0..self.session.pad_count() {
             columns = columns.child(self.column(i, cx));
         }
-        let message = self.session.message().map(str::to_string).unwrap_or_default();
+        let stretching = self.session.stretching();
+        let message = match (self.session.message(), stretching) {
+            (Some(m), 0) => m.to_string(),
+            (Some(m), n) => format!("{m}   ·   stretching {n}…"),
+            (None, 0) => String::new(),
+            (None, n) => format!("stretching {n}…"),
+        };
         let mut root = div()
             .id("root")
             .track_focus(&self.focus)
