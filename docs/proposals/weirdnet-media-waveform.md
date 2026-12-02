@@ -1,8 +1,8 @@
 # Proposal: an `f32` `Waveform` in `weirdnet-media`
 
-Status: local proposal. Nothing was pushed to a WeirdBrains repository. The code exists and is tested in this repo as the incubating crate
-[`incubator/weirdnet-waveform`](../../incubator/weirdnet-waveform). This repo may not modify a published `weirdnet-*` crate (AGENTS.md), so the change
-is described here for whoever owns `weirdnet-media`, and moves only on Michael's go-ahead.
+Status: **done, released.** Michael gave the go-ahead on 2 Dec 2026. The `waveform` module is in [weirdnet-media 0.2.0](https://crates.io/crates/weirdnet-media/0.2.0)
+(tag [v0.2.0](https://github.com/WeirdBrains/weirdnet-media/releases/tag/v0.2.0)) and it depends on [weirdnet-dsp](https://crates.io/crates/weirdnet-dsp) (0.1.1).
+The sections below are the original proposal, kept for the reasoning; "What was done" at the end records how it landed.
 
 ## Why
 
@@ -38,13 +38,15 @@ it without pulling anything else in.
 `weirdnet-waveform`: 42 unit tests (incl. all-`i16` round trip, header bytes, extensible and streamed WAVs, truncation and bit-flip fuzz that must never panic,
 and a mix and ops suite). `weirdnet-dsp`: 22 (filter responses against the designed curve, stability across Q, fades, level helpers).
 
-## Open points for the owner
+## Open points, as decided
 
-1. Module in `weirdnet-media` or its own crate (`weirdnet-waveform`)? The code is written to work as either.
-2. 24-bit and float WAV writing: keep it here, or leave file formats to `weirdnet-media`'s ffmpeg path and keep `Waveform` to PCM bytes? WAV is small enough to be worth owning (no ffmpeg needed on Android).
-3. MSRV: the incubating crates use edition 2024 and `slice::as_chunks` (Rust 1.88 or newer).
+1. Module or own crate: a module, `weirdnet_media::waveform`. A separate `weirdnet-waveform` crate was not created.
+2. 24-bit and float WAV writing: kept in `Waveform` (no ffmpeg needed on Android).
+3. MSRV: the new repos use edition 2024 and `rust-version` 1.99, like the other Weirdnet crates.
 
-## What happens on a go-ahead
+## What was done
 
-Copy the two crates into `weirdnet-media` (or new repos), publish `weirdnet-dsp` first, then switch this repo's path dependencies to the published versions.
-Until then the drum machine depends on them by path and nothing outside this repo changes.
+- [weirdnet-dsp](https://github.com/WeirdBrains/weirdnet-dsp) 0.1.0 (a new repository), then 0.1.1 (README fixes).
+- [weirdnet-media](https://github.com/WeirdBrains/weirdnet-media) 0.2.0 adds the `waveform` module (additive: `Pcm`, `encode_wav` and `decode_wav` are untouched) and moves its releases to the vendored Rust `weirdnet-release`.
+- [weirdnet-audio-plugin](https://github.com/WeirdBrains/weirdnet-audio-plugin) 0.1.0 and [weirdnet-audio-engine](https://github.com/WeirdBrains/weirdnet-audio-engine) 0.1.0 (new repositories), both on `weirdnet_media::waveform::Waveform`.
+- This repo depends on the published versions from crates.io and the `incubator/` directory is gone. The tests moved with the code: 22 in dsp, 42 in the waveform module, 36 and 2 in the plugin crate, 16 and 1 in the engine (plus doc examples), and `crates/drummachine-core/tests/weirdnet_audio.rs` checks that the released crates work together from here.

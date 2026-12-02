@@ -2,6 +2,17 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P1 crates released, `incubator/` removed
+
+- What changed (Michael's go-ahead, with the collective rules followed):
+  - `weirdnet-dsp` 0.1.0 and 0.1.1, `weirdnet-audio-plugin` 0.1.0 and `weirdnet-audio-engine` 0.1.0 are public repositories under WeirdBrains, on crates.io; the f32 `Waveform` is `weirdnet_media::waveform` in `weirdnet-media` 0.2.0. Each repo has CI (Linux, macOS, Windows), `HANDOFF.md`, a changelog and the vendored `weirdnet-release`. `weirdnet-media` also moved from the Python release script to the Rust one.
+  - This repo now pins the published versions (`weirdnet-media` 0.2.0, `weirdnet-audio-plugin` 0.1.0, `weirdnet-audio-engine` 0.1.0) and `incubator/` is deleted. `crates/drummachine-core/tests/weirdnet_audio.rs` mixes, runs a plugin chain, plays on a manual sink and reads the WAV back, with the released crates. `docs/proposals/weirdnet-media-waveform.md` is marked done.
+  - GPUI stays on the Zed pin `703b5ac3`.
+- Checks: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass: 26 tests here (25 hotkeys and the integration test). The 144 from before (146 with cpal) moved with the code: 22 + 1 doc (dsp), 42 + 1 doc (media waveform), 36 + 2 + 1 doc (plugin), 16 + 1 + 1 doc, 18 + 1 + 1 doc with `cpal` (engine). The two ignored device tests passed again in the engine repo through its `scripts/private-pipewire.sh` (private PipeWire, null sink). Every repo's CI was green on Linux, macOS and Windows before its release.
+- Not tested: as before (Hyprland, phone spikes 2 and 7, real audio hardware, the Android compile of the engine crates); this repo does not enable the engine's `cpal` feature yet (the desktop crate does not use the engine until P2).
+- Left: the Hyprland check, the phone numbers and the stretch WAVs to listen to.
+- Next: P2, the model and offline render on the released `weirdnet-audio-engine` and `weirdnet-media`.
+
 ## 2026-12-02: Michael's decisions applied and phase P1
 
 - What changed:
