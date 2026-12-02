@@ -1,0 +1,15 @@
+12-02 13:51:15.786  4934  4934 I flutter : SPIKE start (buffer=0): running on "Default Device", took 329 ms
+12-02 13:51:20.452  4934  4934 I flutter : SPIKE stretch: signalsmith 1 s tone, 1.25x and +5 semitones: 93.23 ms per run, output 38400 frames, peak 0.492
+12-02 13:51:21.457  4934  4934 I flutter : SPIKE stats t=1s status="running on "Default Device"" callbacks=232 frames=12..2180 interval mean=25.49 max=67.82 ms playback-latency=135.67 ms xruns=0
+12-02 13:51:22.459  4934  4934 I flutter : SPIKE stats t=2s status="running on "Default Device"" callbacks=271 frames=12..2180 interval mean=25.51 max=67.82 ms playback-latency=138.82 ms xruns=0
+12-02 13:51:23.459  4934  4934 I flutter : SPIKE stats t=3s status="running on "Default Device"" callbacks=312 frames=12..2180 interval mean=25.53 max=67.82 ms playback-latency=127.84 ms xruns=0
+12-02 13:51:24.460  4934  4934 I flutter : SPIKE stats t=4s status="running on "Default Device"" callbacks=351 frames=12..2180 interval mean=25.53 max=67.82 ms playback-latency=137.08 ms xruns=0
+12-02 13:51:25.461  4934  4934 I flutter : SPIKE stats t=5s status="running on "Default Device"" callbacks=390 frames=12..2180 interval mean=25.54 max=67.82 ms playback-latency=163.71 ms xruns=0
+12-02 13:51:26.462  4934  4934 I flutter : SPIKE stats t=6s status="running on "Default Device"" callbacks=428 frames=12..2180 interval mean=25.60 max=67.82 ms playback-latency=133.33 ms xruns=0
+12-02 13:51:27.463  4934  4934 I flutter : SPIKE stats t=7s status="running on "Default Device"" callbacks=469 frames=12..2180 interval mean=25.49 max=67.82 ms playback-latency=134.83 ms xruns=0
+12-02 13:51:28.464  4934  4934 I flutter : SPIKE stats t=8s status="running on "Default Device"" callbacks=504 frames=8..2180 interval mean=25.70 max=67.82 ms playback-latency=135.67 ms xruns=0
+12-02 13:51:29.465  4934  4934 I flutter : SPIKE stats t=9s status="running on "Default Device"" callbacks=543 frames=8..2180 interval mean=25.69 max=67.82 ms playback-latency=135.73 ms xruns=0
+12-02 13:51:30.466  4934  4934 I flutter : SPIKE stats t=10s status="running on "Default Device"" callbacks=582 frames=8..2180 interval mean=25.69 max=67.82 ms playback-latency=135.69 ms xruns=0
+12-02 13:51:31.467  4934  4934 I flutter : SPIKE stats t=11s status="running on "Default Device"" callbacks=621 frames=8..2180 interval mean=25.69 max=67.82 ms playback-latency=146.27 ms xruns=0
+12-02 13:51:32.468  4934  4934 I flutter : SPIKE stats t=12s status="running on "Default Device"" callbacks=660 frames=8..2180 interval mean=25.68 max=67.82 ms playback-latency=170.98 ms xruns=0
+12-02 13:51:32.469  4934  4934 I flutter : SPIKE done
