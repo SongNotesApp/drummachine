@@ -1,0 +1,20 @@
+INFO session open (dial + Noise + yamux + hello): 3.1 ms
+RESULT PASS publish-and-list: 1 listed, signatures verify on the reader
+RESULT PASS bad-signatures-dropped: forged -> bad-signature, tampered -> bad-signature
+RESULT PASS banned-refused-and-removed: republish -> banned
+RESULT PASS rate-limit-per-identity: 10 rapid publishes: 6 accepted, 4 rate-limited
+RESULT PASS withdraw-tombstone-and-replay: lower seq -> stale-seq, withdrawn -> not listed, replay of the old record -> stale-seq
+RESULT PASS time-and-size-limits: future issue -> bad-time, 1 h expiry -> bad-time, 500-byte name -> too-large
+RESULT PASS paging: 27 records in 3 pages of 10, no duplicates
+RESULT PASS load-1000-identities: publish 53611/s over one session (64 in flight), per-call p50 1.1 ms p99 1.9 ms, 0 failed; full list 1000 records in 2 pages: 3 ms, client verification of all signatures 31 ms; avg record 491 bytes (JSON); process RSS 22 -> 27 MB (client and server share the process)
+RESULT PASS refresh-1000-identities: 1000 refreshes at 61928/s; 1000 identities refreshing every 30 s need 33/s, so headroom is x1858
+RESULT PASS load-10000-identities: publish 66787/s over one session (64 in flight), per-call p50 0.9 ms p99 1.7 ms, 0 failed; full list 11000 records in 22 pages: 18 ms, client verification of all signatures 341 ms; avg record 492 bytes (JSON); process RSS 22 -> 44 MB (client and server share the process)
+RESULT PASS refresh-10000-identities: 10000 refreshes at 68423/s; 10000 identities refreshing every 30 s need 333/s, so headroom is x205
+RESULT PASS reach-40-real-nodes: 40 nodes (one weirdnet-net node each, real TCP) published to 2 directories in 0.08 s; directory 1 lists 40, directory 2 lists 40; process threads 32 -> 194
+INFO directory 1 node stopped cleanly: true
+RESULT PASS failover-to-second-directory: directory 1 halted: its session call then failed (unreachable: network: cannot open a stream: Failed to negotiate transport protocol(s): [(/ip4/127.0.0.1/tcp/46555/p2p/12D3KooWS8jqSpLbsEdZwKEiRE5nhTkazdeLGdScax2menMg27mp: : Multiple dial errors occurred:
+ - Connection refused (os error 111): Multiple dial errors occurred:
+ - Connection refused (os error 111): Connection refused (os error 111))]) after 0.10 s; new session to directory 2 and full list (40 records) took 2 ms
+RESULT PASS detail-presence-trusted-only: trusted node: snapshot in 1 ms (includes dial), delta in 0.1 ms; untrusted node refused: 'refused: not-trusted'
+RESULT PASS quiet-node-expires: listed at 55 s: true, listed at 61 s: false (60 s expiry, no goodbye message)
+RESULT PASS dm-sync-pairwise: conversation keyed by a weirdnet-net key exchange (both sides derive the same key, short code match: true, 0.4 ms); online delivery ok; after an offline gap ben's node pulled 3 waiting messages in 1 ms (restart not included) and opened all 4; reply reached anna; anna's delivery cursor = 4; a third node was refused ('refused: not-a-participant'); a message opened in the wrong direction fails: true
