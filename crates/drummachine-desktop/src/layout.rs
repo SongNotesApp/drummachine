@@ -19,6 +19,23 @@ pub fn cell(i: usize, cols: usize, rows: usize) -> (usize, usize) {
     (rows - 1 - (i / cols).min(rows - 1), i % cols)
 }
 
+/// One loop-strip row: 19 px (the label line and the 14 px cells centred in it) and the 2 px gap under it.
+pub const STRIP_ROW_PITCH: f32 = 21.0;
+
+/// The smallest and largest height the user can drag the loop strip rows to.
+pub const STRIP_MIN: f32 = 32.0;
+pub const STRIP_MAX: f32 = 640.0;
+
+/// The loop strip height that shows every one of `pads` rows (up to 400 px; past that the rows scroll).
+pub fn default_strip_height(pads: usize) -> f32 {
+    (pads as f32 * STRIP_ROW_PITCH - 2.0).clamp(STRIP_MIN, 400.0)
+}
+
+/// `h` kept inside the allowed range; a NaN is the minimum.
+pub fn clamp_strip_height(h: f32) -> f32 {
+    if h.is_nan() { STRIP_MIN } else { h.clamp(STRIP_MIN, STRIP_MAX) }
+}
+
 /// The beat ruler labels: a bar number on the first beat of each bar of four, nothing on the others.
 pub fn beat_labels(beats: u32) -> Vec<Option<String>> {
     (0..beats).map(|b| (b % BEATS_PER_BAR == 0).then(|| (b / BEATS_PER_BAR + 1).to_string())).collect()
@@ -46,6 +63,17 @@ mod tests {
         assert_eq!(grid(0), (1, 1));
         assert_eq!(grid(5), (4, 2));
         assert_eq!(grid(64), (8, 8));
+    }
+
+    #[test]
+    fn the_strip_height_fits_every_row_by_default_and_stays_in_range() {
+        assert_eq!(default_strip_height(8), 166.0);
+        assert_eq!(default_strip_height(1), STRIP_MIN);
+        assert_eq!(default_strip_height(64), 400.0);
+        assert_eq!(
+            (clamp_strip_height(1.0), clamp_strip_height(100.0), clamp_strip_height(9e9), clamp_strip_height(f32::NAN)),
+            (STRIP_MIN, 100.0, STRIP_MAX, STRIP_MIN)
+        );
     }
 
     #[test]

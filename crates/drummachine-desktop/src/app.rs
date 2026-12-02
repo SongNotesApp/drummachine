@@ -56,6 +56,8 @@ pub struct DrumMachine {
     status: SharedString,
     latency_log: bool,
     bar_pressed: bool,
+    /// A drag of the loop strip's bottom edge: the pointer y and the rows height where it began.
+    strip_drag: Option<(f32, f32)>,
     panel: Option<Panel>,
     logged: Option<String>,
     pending_logged: usize,
@@ -97,6 +99,7 @@ impl DrumMachine {
             status: status.into(),
             latency_log,
             bar_pressed: false,
+            strip_drag: None,
             panel: None,
             logged: None,
             pending_logged: 0,
@@ -684,7 +687,7 @@ impl DrumMachine {
         let per_beat = u32::from(loop_.subdivision.max(1));
         let beats = u32::from(loop_.beats);
         let playhead = (s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
-        let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().max_h(px(112.0));
+        let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().flex_none().h(px(self.session.loop_strip_height()));
         for i in 0..s.pad_count() {
             let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
             for step in 0..steps {
@@ -712,6 +715,8 @@ impl DrumMachine {
             }
             rows = rows.child(
                 div()
+                    .h(px(drummachine_desktop::layout::STRIP_ROW_PITCH - 2.0))
+                    .flex_none()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -758,6 +763,34 @@ impl DrumMachine {
             .bg(rgb(PANEL))
             .child(div().text_xs().text_color(rgb(DIM)).child("Loop strip"))
             .child(body)
+            .child(self.strip_handle(cx))
+    }
+
+    /// The grip under the loop strip rows: drag it to change their height, double click to show every pad row again.
+    fn strip_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("loop-resize")
+            .flex_none()
+            .h(px(10.0))
+            .mt_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor(CursorStyle::ResizeUpDown)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if ev.click_count >= 2 {
+                        this.session.reset_loop_strip_height();
+                        this.strip_drag = None;
+                    } else {
+                        this.strip_drag = Some((f32::from(ev.position.y), this.session.loop_strip_height()));
+                    }
+                    cx.notify();
+                }),
+            )
+            .child(div().w(px(48.0)).h(px(3.0)).rounded_full().bg(rgb(0x555c6b)))
     }
 
     fn timeline(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -890,12 +923,24 @@ impl Render for DrumMachine {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if this.strip_drag.take().is_some() {
+                        this.session.finish_loop_strip_resize();
+                    }
                     this.session.mouse_up();
                     cx.notify();
                 }),
             )
             // On the root, not the bar: a fast drag leaves the bar before the first motion event arrives.
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, _| {
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                if let Some((y0, h0)) = this.strip_drag {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.session.set_loop_strip_height(h0 + f32::from(ev.position.y) - y0);
+                        cx.notify();
+                    } else {
+                        this.strip_drag = None;
+                        this.session.finish_loop_strip_resize();
+                    }
+                }
                 if this.bar_pressed && ev.pressed_button == Some(MouseButton::Left) {
                     this.bar_pressed = false;
                     window.start_window_move();

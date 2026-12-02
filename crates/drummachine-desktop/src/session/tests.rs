@@ -738,3 +738,41 @@ fn a_real_ffmpeg_writes_a_flac_of_a_pad() {
     assert_eq!(&b[..4], b"fLaC");
     assert!(b.len() > 1_000);
 }
+
+#[test]
+fn the_loop_strip_shows_every_pad_by_default_and_remembers_a_dragged_height() {
+    let dir = temp_dir("stripheight");
+    let file = dir.join("settings.json");
+    let mut r = rig(false);
+    r.session = r.session.with_settings(Settings::default(), Some(file.clone()), None);
+    let all = r.session.loop_strip_height();
+    assert_eq!(all, crate::layout::default_strip_height(r.session.pad_count()));
+    assert!(all >= r.session.pad_count() as f32 * crate::layout::STRIP_ROW_PITCH - 2.0, "every row fits by default");
+    // Dragging changes the height right away but the file is only written when the drag ends.
+    r.session.set_loop_strip_height(200.0);
+    assert_eq!(r.session.loop_strip_height(), 200.0);
+    assert!(!file.exists());
+    r.session.finish_loop_strip_resize();
+    assert_eq!(Settings::load(&file).unwrap().loop_strip_height, Some(200.0));
+    // Out-of-range drags are held to the limits.
+    r.session.set_loop_strip_height(-50.0);
+    assert_eq!(r.session.loop_strip_height(), crate::layout::STRIP_MIN);
+    r.session.set_loop_strip_height(1e9);
+    assert_eq!(r.session.loop_strip_height(), crate::layout::STRIP_MAX);
+    // A new session reading the file starts at the saved height, and a reset goes back to showing every row.
+    r.session.set_loop_strip_height(150.0);
+    r.session.finish_loop_strip_resize();
+    let mut again = rig(false);
+    again.session = again.session.with_settings(Settings::load(&file).unwrap(), Some(file.clone()), None);
+    assert_eq!(again.session.loop_strip_height(), 150.0);
+    again.session.reset_loop_strip_height();
+    assert_eq!(again.session.loop_strip_height(), all);
+    assert_eq!(Settings::load(&file).unwrap().loop_strip_height, None);
+}
+
+#[test]
+fn an_old_settings_file_without_a_strip_height_still_loads() {
+    let s = Settings::from_json(r#"{"version":1}"#).unwrap();
+    assert_eq!(s.loop_strip_height, None);
+    assert!(!s.to_json().unwrap().contains("loop_strip_height"));
+}

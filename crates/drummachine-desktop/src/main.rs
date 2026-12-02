@@ -54,7 +54,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             "--help" | "-h" => {
-                println!("drummachine {}\nusage: drummachine [--project DIR]\n  with no project the starter kit opens; --version and --help print and exit", env!("CARGO_PKG_VERSION"));
+                println!(
+                    "drummachine {}\nusage: drummachine [--project DIR]\n  with no project the starter kit opens; --version and --help print and exit",
+                    env!("CARGO_PKG_VERSION")
+                );
                 return Ok(());
             }
             _ => {}
@@ -92,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.set_message(e);
     }
     gpui_platform::application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1100.0), px(760.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1100.0), px(830.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,

@@ -482,6 +482,28 @@ impl Session {
         self.message = Some(format!("Pad {} plays {}", pad.0 + 1, key.to_uppercase()));
     }
 
+    /// The height of the loop strip rows: what the user dragged it to, else enough for every pad.
+    pub fn loop_strip_height(&self) -> f32 {
+        crate::layout::clamp_strip_height(self.settings.loop_strip_height.unwrap_or_else(|| crate::layout::default_strip_height(self.pad_count())))
+    }
+
+    /// Follows a drag of the strip's bottom edge. Not saved until the drag ends.
+    pub fn set_loop_strip_height(&mut self, h: f32) {
+        self.settings.loop_strip_height = Some(crate::layout::clamp_strip_height(h));
+    }
+
+    /// Ends a drag: writes the height to the settings file.
+    pub fn finish_loop_strip_resize(&mut self) {
+        self.save_settings();
+    }
+
+    /// Back to showing every pad row, saved.
+    pub fn reset_loop_strip_height(&mut self) {
+        self.settings.loop_strip_height = None;
+        self.save_settings();
+        self.message = Some("Loop strip height reset".to_string());
+    }
+
     /// Writes the settings file, if there is one; a failure goes to the message.
     pub(super) fn save_settings(&mut self) {
         let Some(path) = self.settings_path.clone() else { return };

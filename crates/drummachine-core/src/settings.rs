@@ -67,11 +67,20 @@ pub struct Settings {
     pub project_keys: BTreeMap<String, BTreeMap<u32, String>>,
     #[serde(default)]
     pub record: RecordSettings,
+    /// The height in pixels the user dragged the loop strip to; none means "show every pad row".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_strip_height: Option<f32>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { version: SETTINGS_VERSION, profile_keys: BTreeMap::new(), project_keys: BTreeMap::new(), record: RecordSettings::default() }
+        Settings {
+            version: SETTINGS_VERSION,
+            profile_keys: BTreeMap::new(),
+            project_keys: BTreeMap::new(),
+            record: RecordSettings::default(),
+            loop_strip_height: None,
+        }
     }
 }
 

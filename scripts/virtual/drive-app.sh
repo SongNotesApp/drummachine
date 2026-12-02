@@ -111,6 +111,26 @@ p=$(peak 1 xdotool key m); say "tap m (pad 1, stretched kick at 90 BPM): peak $p
 shot 11-follow-stretched
 follow; check "turning it off again" expect_msg "Pad 1 keeps its own length"
 
+say "== loop strip resize =="
+shot 14-strip-default
+strip_h() { sed -n 's/.*"loop_strip_height": *\([0-9.]*\).*/\1/p' "$out/settings.json" 2>/dev/null | head -1; }
+check "no height is saved until the user drags" test -z "$(strip_h)"
+HY=${HANDLE_Y:-661}; HX=550
+drag_strip() { xdotool mousemove --window "$win" $HX "$1"; sleep 0.2; xdotool mousedown 1; sleep 0.2
+  xdotool mousemove_relative --sync 0 $(( $2 / 2 )); sleep 0.1; xdotool mousemove_relative --sync 0 $(( $2 - $2 / 2 )); sleep 0.2; xdotool mouseup 1; sleep 0.5; }
+drag_strip $HY -70
+shot 15-strip-short
+h1=$(strip_h); say "height after dragging up 70 px: ${h1:-none}"
+check "dragging the bottom edge up shrinks the rows and saves the height" test -n "$h1" -a "${h1%.*}" -lt 100 -a "${h1%.*}" -gt 30
+drag_strip $((HY - 70)) 160
+shot 16-strip-tall
+h2=$(strip_h); say "height after dragging down 160 px: ${h2:-none}"
+check "dragging it down grows the rows (they scroll no more)" test -n "$h2" -a "${h2%.*}" -gt "${h1%.*}"
+xdotool mousemove --window "$win" $HX $((HY + 90)); sleep 0.2; xdotool click --repeat 2 --delay 80 1; sleep 0.5
+check "a double click on the grip shows every pad row again" expect_msg "Loop strip height reset"
+check "and the saved height is gone" test -z "$(strip_h)"
+shot 17-strip-reset
+
 say "== file dialog (portal) =="
 before=$(xdotool search --onlyvisible --name '.' 2>/dev/null | wc -l)
 xdotool mousemove --window "$win" 690 63; sleep 0.2; xdotool click 1; sleep 4
