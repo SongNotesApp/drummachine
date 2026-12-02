@@ -29,9 +29,21 @@ because on X11 the move grabs the pointer and a double click would not arrive. U
 
 Each column has a Follow tempo button. On, the sound stretches as the tempo moves away from the tempo it had when you switched it on (a one-bar loop stays one bar long); off, it keeps its length and the clock alone moves the hits. After a tempo change the status line shows "stretching N…" until the new sounds are ready; the old ones play meanwhile and pads never wait.
 
+## Typing a tempo
+
+Click the BPM number in the header and type a tempo (digits and one point); Enter applies it, Escape (or a click anywhere else) cancels. A value outside 20 to 400 is limited to that range and the status line says so; text that is not a number is refused and the field stays open. While the field is open no pad key plays, Space does not start playback and Up and Down do not move the tempo (they type nothing); held pads are released when it opens. The − and + buttons and, with the field closed, the Up and Down keys still move the tempo by one.
+
+## The loop strip height
+
+Drag the grip under the loop strip rows to change their height (the rows scroll when they do not all fit); double click the grip to go back to showing every pad row. The height is saved in the settings file (`loop_strip_height`) when you let go, and it is kept between runs. The default window is 1100 by 830 so the strip, the timeline and the status line all fit with the starter kit's eight pads.
+
+## Export formats
+
+Export (header, or Ctrl+E) writes the format the file name's extension asks for: `.wav` (24-bit, always available), `.flac` (24-bit), `.mp3` (LAME, VBR about 190 kbit/s) and `.opus` (Ogg Opus, 160 kbit/s). The Format chip beside the Export button picks the extension the dialog suggests (WAV, FLAC, MP3, Opus). A pad's Export button works the same way. FLAC, MP3 and Opus run ffmpeg, found through `DRUMMACHINE_FFMPEG`, beside the program, then `PATH`; without it the status line says so and that WAV works, and no file is written. ffmpeg is never bundled. Mobile stays WAV.
+
 ## What is on screen
 
-Header (Play/Pause, Stop, Rec, Undo pass, tempo, Open, Save, Export WAV); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (a row per pad, 16 cells, click to toggle a step) with a ruler; the timeline strip; the status line.
+Header (Play/Pause, Stop, Rec, Undo pass, tempo, Open, Save, Export, Format); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (a row per pad, 16 cells, click to toggle a step) with a ruler; the timeline strip; the status line.
 Shortcuts: Ctrl+R arms recording, Ctrl+Z removes the newest pass, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
 Click a pad's key chip and press a key to rebind it; a key another pad has asks to swap or take it; Escape cancels. Bindings are saved in the local settings.
 
@@ -58,7 +70,9 @@ a private PipeWire with one null sink, openbox, and the app on the PipeWire host
 - press-to-block time over a run of taps;
 - arm recording, play and press pads for a trip, and the pass is made; undo removes it, and with none says so;
 - clicking a key chip, rebinding to a free key (new key plays, old one does not), a taken key reports the conflict, Escape cancels, and the setting is saved;
-- Export WAV through the real file dialog (the portal dialog opens in the virtual display; the script types a path) writes a RIFF file;
+- Export through the real file dialog (the portal dialog opens in the virtual display; the script types a path) writes a RIFF file, and FLAC, MP3 and Opus files (checked with ffprobe), and the Format chip cycles;
+- typing a tempo (a pad key is silent while the field is open, Enter applies, Escape cancels, a high value is limited, clicking away closes it);
+- dragging the loop strip grip changes and saves its height and a double click resets it;
 - a double click on the bar maximizes; the close button exits the app.
 
 It writes `report.txt`, the app log and screenshots (of the virtual display only) to `OUT_DIR`, and exits non-zero if a check fails.

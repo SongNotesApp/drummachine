@@ -44,7 +44,7 @@ To regenerate after a deliberate change: `UPDATE_GOLDEN=1 cargo test -p drummach
 - A trip with no presses makes no pass. A new pass plays from the next trip; the press itself sounds at real time. Latency compensation (`record.latency_ms`, default 0) shifts presses earlier: the app cannot read the device's output latency, so it is manual.
 - A pass can be muted, deleted, or removed (undo). The timeline is the ordered list of passes; the song view plays it (looping the timeline).
 - `Live::set_source(project, store, registry, &LoopSource)` plays the step loop, the newest pass, the timeline, or given hits, keeping the cursor. `Live::position_at(ns, latency_frames)` turns a press time into a loop position.
-- Local settings (`settings.rs`): pad keys per project, hot key preset and recording options, layered under the project and stored per user (`$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
+- Local settings (`settings.rs`): pad keys per project, hot key preset and recording options and the loop strip height, layered under the project and stored per user (`$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
 
 ## Follow-tempo and the sound cache (P5)
 
@@ -53,3 +53,7 @@ To regenerate after a deliberate change: `UPDATE_GOLDEN=1 cargo test -p drummach
 - On a tempo change the clock changes at once (the scene is rebuilt with the new frames), and a follow-tempo instrument whose stretch is not ready plays the last good version of the same audio (the unstretched sound the first time). The stretch is queued; a stretch for a tempo that has been replaced is dropped before it starts. When everything the last request waited for has arrived, `Live::poll_stretch` says so once and the caller builds the scene again from the cache. A press never waits. Nothing here runs on the audio thread. The swap needs no crossfade: the scene swap lets ringing voices finish, so old and new sounds overlap naturally.
 - A stretch that fails is remembered, and the next request for it is an error at once, not an endless retry.
 - Stretching a sound shorter than about 60 ms used to return silence from the library; `weirdnet-dsp` 0.2.1 pads short sounds and cuts the result back.
+
+## Export formats
+
+`export.rs`: `ExportFormat` (WAV, FLAC, MP3, Opus; chosen from a file extension) and `encode`. WAV is written in Rust (24-bit). The others render the mix to float32 WAV and run ffmpeg through the media crate's runner (`weirdnet_media::ffmpeg`), with metadata stripped: FLAC 24-bit, MP3 LAME VBR q2, Opus 160 kbit/s in Ogg. Without an ffmpeg the error names `DRUMMACHINE_FFMPEG` and says WAV works. The output size is bounded and a cut file is an error, never written.
