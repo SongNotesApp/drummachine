@@ -27,3 +27,5 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           DRUMMACHINE_REQUIRE_FFMPEG: "1"
+      - name: Release configuration
+        run: scripts/weirdnet-release/run validate

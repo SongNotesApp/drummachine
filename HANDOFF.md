@@ -2,13 +2,24 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P8, export formats and Linux packaging; typed tempo and loop strip resize (Michael's requests)
+
+- What changed:
+  - Export: `ExportFormat` and `export::encode` in core (WAV in Rust; FLAC 24-bit, MP3 LAME VBR q2, Opus 160 kbit/s through the media crate's ffmpeg runner). The window picks the format from the file name; a Format chip sets the suggested extension; a missing ffmpeg is a message that names `DRUMMACHINE_FFMPEG` and says WAV works. CI installs ffmpeg and sets `DRUMMACHINE_REQUIRE_FFMPEG=1` so the real-ffmpeg tests cannot skip there.
+  - Michael's requests: the loop strip is resizable (drag the grip under it; double click resets; saved as `loop_strip_height` in settings; default shows every pad row, so the default window is now 1100 by 830); the BPM number is typeable (click, digits, Enter applies, Escape or a click elsewhere cancels, limited to 20 to 400, bad text refused; pad keys, Space and the arrows do nothing while it is open; the − and + buttons and Up and Down still work when it is closed).
+  - Packaging (Linux x86_64 only): `scripts/dist-linux.sh` (tar.gz, zip, a user-level `install.sh`, and nfpm deb, rpm and pkg.tar.zst when nfpm exists), `packaging/` (desktop entry, placeholder icon, nfpm configs), `--version` and `--help`, `release.toml` with opt-outs, the vendored `scripts/weirdnet-release` (validated in CI), `docs/packaging.md`.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace`; virtual-display run (release, null sink) all passed, including: FLAC, MP3 and Opus through the real file dialog (ffprobe: flac 48 kHz 2 ch 24 bit, mp3, opus), the Format chip, a pad silent while the tempo is typed, Enter, Escape, a limited tempo, a click away, strip drag up and down with the saved height, the double click reset. The built archive: `--version` runs, `install.sh` installs and removes in a temporary prefix, `desktop-file-validate` is happy, no build path is in the binary.
+- Not verified: the deb, rpm and Arch packages (nfpm is not installed on alien-blue, so the configs are untested copies of Bragi's pattern); aarch64; Nix flake; Arch recipe; signing; real icon artwork. Listed in `docs/packaging.md`. No release was cut: the project is not shareable yet and the plan says not to ship before M1.
+- Decision for Michael: install nfpm (a Go tool, or pinned from its release) on alien-blue so the three package formats get built and tested? And is a first `--pre alpha` release of the desktop app wanted?
+- Next: P7 (Android); P6 and later stop at the collaboration boundary.
+
 ## 2026-12-02: P5b, the pitch plugin
 
 - What changed: released `weirdnet-audio-plugin` 0.3.0 with `weirdnet.pitch` (semitones, cents, preserve_length, quality). The drum machine uses it from the pad plugin panel like any other plugin (the panel lists whatever the registry has, so pitch and duration appear with no UI change). With `preserve_length` on, the length stays and Signalsmith Stretch moves the pitch; off, the sound is resampled (cubic) and the length changes by 1 / ratio.
 - Deviation from the plan: the plan puts pitch in the instrument chain, before the follow-tempo stretch. The window edits the pad's (key) chain, which runs after the stretch, so a pitch change on a follow-tempo pad redoes that pad's stretch jobs. The model already has the instrument chain; showing it in the window is not built. Nothing else depends on this.
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace` (adds a session test: both plugins are offered; pitch keeps the exported length; duration with a ratio above 1 lengthens it). CI below.
 - Not tested: quality by ear; the pitch UI in the virtual display (the session test covers the logic through the same calls as the buttons).
-- Next: P7 (Android) needs the Android toolchain; P8 (MP3, Opus, FLAC export, packaging); P6 and later stop at the collaboration boundary.
+- Next (then): see the P8 entry above.
 
 
 ## 2026-12-02: P5, the duration plugin and follow-tempo

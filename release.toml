@@ -1,0 +1,79 @@
+# SongNotes drum machine release config for weirdnet-release (scripts/weirdnet-release/run). docs/packaging.md has the flow.
+# Nothing has been released yet: the project is pre-shareable (M1). Use `--pre alpha` until then.
+#
+# CARGO_TARGET_DIR is not set here (no host paths in a public repo): export it to a scratch directory outside the
+# checkout before running the release.
+helpers = "0.5.1"
+project = "drummachine"
+require_message = true
+tag_message = "{tag}: {title}"
+next = [
+  "scripts/dist-linux.sh on each Linux builder (needs nfpm for deb, rpm and pkg.tar.zst), upload dist/ to the release",
+  "scripts/weirdnet-release/run github {version}, then scripts/weirdnet-release/run assets {version}",
+]
+
+[[files]]
+kind = "cargo-workspace"
+path = "Cargo.toml"
+primary = true
+
+[[files]]
+kind = "cargo-lock"
+paths = ["Cargo.lock"]
+
+[changelog]
+path = "CHANGELOG.md"
+first_message_is_title = true
+
+[checks]
+commands = [
+  "cargo fmt --all --check",
+  "cargo clippy --locked --workspace --all-targets -- -D warnings",
+  "cargo test -q --locked --workspace",
+]
+
+[crates]
+publish = []                    # drummachine-core and drummachine-desktop are publish = false (app crates)
+
+[github]
+files = [
+  "dist/drummachine-{version}-x86_64-unknown-linux-gnu.tar.gz", "dist/drummachine-{version}-x86_64-unknown-linux-gnu.zip",
+  "dist/drummachine_{debver}-1_amd64.deb", "dist/drummachine-standalone_{debver}-1_amd64.deb",
+  "dist/drummachine-{debver}-1.x86_64.rpm", "dist/drummachine-standalone-{debver}-1.x86_64.rpm",
+  "dist/drummachine-{pkgver}-1-x86_64.pkg.tar.zst", "dist/drummachine-standalone-{pkgver}-1-x86_64.pkg.tar.zst",
+]
+sums = "SHA256SUMS"
+
+[[platforms]]
+os = "linux"
+arch = ["x86_64"]
+arch_note = "aarch64 Linux is not built yet: no arm64 builder (alien-blue is x86_64); no Nix flake or Arch recipe yet either"
+formats = ["tar.gz", "zip", "deb", "rpm", "pkg.tar.zst"]
+channels = ["github"]
+assets = ["drummachine-{version}-x86_64-unknown-linux-gnu.tar.gz", "drummachine-{version}-x86_64-unknown-linux-gnu.zip",
+          "drummachine_*_amd64.deb", "drummachine-standalone_*_amd64.deb", "drummachine-*.x86_64.rpm",
+          "drummachine-standalone-*.x86_64.rpm", "drummachine-*-x86_64.pkg.tar.zst", "drummachine-standalone-*-x86_64.pkg.tar.zst", "SHA256SUMS"]
+
+[[platforms]]
+os = "android"
+opt_out = "in progress (phase P7); not built or released yet"
+
+[[platforms]]
+os = "macos"
+opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+
+[[platforms]]
+os = "windows"
+opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+
+[[platforms]]
+os = "ios"
+opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+
+[[platforms]]
+os = "freebsd"
+opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+
+[[platforms]]
+os = "openbsd"
+opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
