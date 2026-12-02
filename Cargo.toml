@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/drummachine-core", "crates/drummachine-desktop"]
+# Spike code lives in spikes/, each spike is its own workspace and never ships.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99"
+license = "BSD-3-Clause"
+authors = ["Weird Brains LLC"]
+repository = "https://github.com/SongNotesApp/drummachine"
+publish = false
+
+[workspace.dependencies]
+drummachine-core = { path = "crates/drummachine-core" }

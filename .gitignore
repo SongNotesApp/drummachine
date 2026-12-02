@@ -1,0 +1,6 @@
+/target
+/spikes/*/target
+/spikes/**/target
+*.part
+/dist
+/build
