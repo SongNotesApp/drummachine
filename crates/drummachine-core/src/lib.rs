@@ -1,8 +1,30 @@
 //! SongNotes drum machine core: everything the app does, with no UI and no platform code.
 //!
-//! The model (Project, Instrument, Loop, Timeline, Tempo) arrives in P2. Today it holds the [`hotkeys`] input rules.
+//! * [`model`]: [`Project`], [`Instrument`], [`PatternKey`], the [`Loop`], [`Pass`]es and the [`Timeline`], with their rules.
+//! * [`time`]: ticks (960 a beat) and the [`Tempo`] that turns them into frames.
+//! * [`quantize`]: snap to the grid.
+//! * [`content`]: audio kept by hash, in memory or in a folder.
+//! * [`file`]: the project folder on disk, saved and loaded.
+//! * [`render`]: a project to a waveform with the engine's offline mixer, and WAV export.
+//! * [`hotkeys`]: the input rules for desktop hot keys.
 
+pub mod content;
+pub mod error;
+pub mod file;
 pub mod hotkeys;
+pub mod model;
+pub mod quantize;
+pub mod render;
+pub mod time;
+
+pub use content::{ContentRef, ContentStore, DirStore, MemoryStore};
+pub use error::CoreError;
+pub use model::{
+    ChainStep, FollowTempo, Hit, Instrument, InstrumentId, KeyId, Loop, Origin, Param, Pass, PassId, PatternKey, Placed, Project, StretchQuality,
+    Timeline, Trigger,
+};
+pub use quantize::{Grid, Quantize, snap};
+pub use time::{TICKS_PER_BEAT, Tempo, Tick};
 
 /// The crate version, for front ends to show.
 pub fn version() -> &'static str {

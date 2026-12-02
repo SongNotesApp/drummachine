@@ -12,7 +12,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dev-dependencies]
+[dependencies]
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 weirdnet-media.workspace = true
 weirdnet-audio-plugin.workspace = true
 weirdnet-audio-engine.workspace = true

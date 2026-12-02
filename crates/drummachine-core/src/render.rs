@@ -1,0 +1,215 @@
+//! A project to audio, with the engine's offline mixer: the same mixer a device callback uses, so an export is what you hear.
+//!
+//! Each key's sound is its instrument's audio through the instrument's chain and then the key's chain, converted to the render
+//! format. Hits become scene events on exact frames (one tick-to-frame conversion each, so nothing drifts), and the scene is mixed.
+
+use crate::content::ContentStore;
+use crate::error::{CoreError, invalid};
+use crate::model::{ChainStep, Hit, KeyId, Param, PassId, Project, Trigger};
+use crate::time::{Tempo, Tick};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use weirdnet_audio_engine::{Scene, SceneEvent, render_offline, render_to_end};
+use weirdnet_audio_plugin::{ParamValues, PluginInstance, Registry, apply_chain};
+use weirdnet_media::pcm::Pcm;
+use weirdnet_media::waveform::{WavFormat, Waveform};
+
+/// The format to render in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderSpec {
+    pub sample_rate: u32,
+    /// 1 or 2.
+    pub channels: u16,
+    /// How long a gated sound takes to fade out after its key is released, in milliseconds.
+    pub release_ms: u32,
+}
+
+impl RenderSpec {
+    pub const fn new(sample_rate: u32, channels: u16) -> RenderSpec {
+        RenderSpec { sample_rate, channels, release_ms: 5 }
+    }
+
+    fn release_frames(&self) -> u32 {
+        (u64::from(self.sample_rate) * u64::from(self.release_ms) / 1000) as u32
+    }
+}
+
+impl Default for RenderSpec {
+    fn default() -> Self {
+        RenderSpec::new(48_000, 2)
+    }
+}
+
+/// What to render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// The step loop, `repeats` times.
+    Loop { repeats: u32 },
+    /// One recorded pass.
+    Pass(PassId),
+    /// Every pass in its place on the timeline (muted passes are silent but keep their time).
+    Timeline,
+    /// One key's processed sound, as it plays: the per-column export.
+    Key(KeyId),
+}
+
+/// What happens to sounds still ringing when the rendered span ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tail {
+    /// The render ends with the span; a ringing sound is cut.
+    Cut,
+    /// The render runs on until the last sound ends, so it is longer than the span.
+    Keep,
+    /// The render is the span's length, and the tail is mixed onto its start, so it loops without a gap.
+    Wrap,
+}
+
+fn instance(step: &ChainStep) -> PluginInstance {
+    let mut values = ParamValues::new();
+    for (name, value) in &step.params {
+        values = match value {
+            Param::Float(x) => values.with_float(name, *x),
+            Param::Bool(b) => values.with_bool(name, *b),
+            Param::Choice(c) => values.with_choice(name, c),
+        };
+    }
+    PluginInstance { plugin: step.plugin.clone(), values, bypass: step.bypass }
+}
+
+fn chain(steps: &[&[ChainStep]]) -> Vec<PluginInstance> {
+    steps.iter().flat_map(|s| s.iter()).map(instance).collect()
+}
+
+/// The sound a key plays: its instrument's audio in the render format, through the instrument's chain and then the key's.
+/// `None` when the key has no instrument.
+pub fn key_sound(
+    project: &Project,
+    key: KeyId,
+    store: &dyn ContentStore,
+    registry: &Registry,
+    spec: &RenderSpec,
+) -> Result<Option<Waveform>, CoreError> {
+    let key = project.key(key).ok_or_else(|| invalid(format!("there is no key {}", key.0)))?;
+    let Some(inst_id) = key.instrument else { return Ok(None) };
+    let inst = project.instrument(inst_id).ok_or_else(|| invalid(format!("key {} uses a missing instrument", key.id.0)))?;
+    let wave = Waveform::from_wav(&store.get(&inst.source)?)?;
+    let wave = convert(wave, spec)?;
+    Ok(Some(apply_chain(registry, &wave, &chain(&[&inst.chain, &key.chain]))?))
+}
+
+fn convert(wave: Waveform, spec: &RenderSpec) -> Result<Waveform, CoreError> {
+    if spec.channels == 0 || spec.channels > 2 || spec.sample_rate == 0 {
+        return Err(invalid("a render is mono or stereo at a sample rate above zero"));
+    }
+    let wave = if wave.sample_rate() == spec.sample_rate {
+        wave
+    } else {
+        // Sounds at another rate go through the media crate's windowed-sinc resampler, which works in 16 bits.
+        Waveform::from_pcm(&wave.to_pcm().resample(spec.sample_rate))?
+    };
+    if spec.channels == 1 { Ok(wave.to_mono()) } else { Ok(wave.to_stereo()?) }
+}
+
+struct Placement {
+    hits: Vec<(Tick, Hit)>,
+    span_ticks: Tick,
+}
+
+fn placement(project: &Project, target: &Target) -> Result<Placement, CoreError> {
+    match target {
+        Target::Loop { repeats } => {
+            let len = project.loop_.ticks();
+            let hits = (0..u64::from(*repeats)).flat_map(|r| project.loop_.hits.iter().map(move |h| (r * len, *h))).collect();
+            Ok(Placement { hits, span_ticks: len * u64::from(*repeats) })
+        }
+        Target::Pass(id) => {
+            let pass = project.pass(*id).ok_or_else(|| invalid(format!("there is no pass {}", id.0)))?;
+            Ok(Placement { hits: pass.hits.iter().map(|h| (0, *h)).collect(), span_ticks: pass.ticks() })
+        }
+        Target::Timeline => {
+            let mut hits = Vec::new();
+            let mut span = 0;
+            for placed in &project.timeline.passes {
+                let pass = project.pass(placed.pass).ok_or_else(|| invalid(format!("there is no pass {}", placed.pass.0)))?;
+                span = span.max(placed.start + pass.ticks());
+                if !pass.muted {
+                    hits.extend(pass.hits.iter().map(|h| (placed.start, *h)));
+                }
+            }
+            Ok(Placement { hits, span_ticks: span })
+        }
+        Target::Key(_) => Err(invalid("a key has no hits to place")),
+    }
+}
+
+/// Renders `target` in the format `spec`. Keys with no instrument are silent. `registry` supplies the plugins the chains name.
+pub fn render(
+    project: &Project,
+    store: &dyn ContentStore,
+    registry: &Registry,
+    spec: &RenderSpec,
+    target: &Target,
+    tail: Tail,
+) -> Result<Waveform, CoreError> {
+    project.validate()?;
+    if let Target::Key(key) = target {
+        return key_sound(project, *key, store, registry, spec)?.ok_or_else(|| invalid(format!("key {} has no instrument", key.0)));
+    }
+    let placement = placement(project, target)?;
+    let rate = spec.sample_rate;
+    let tempo: Tempo = project.tempo;
+
+    let mut sound_of: BTreeMap<KeyId, u32> = BTreeMap::new();
+    let mut sounds = Vec::new();
+    for key in &project.keys {
+        if let Some(w) = key_sound(project, key.id, store, registry, spec)? {
+            sound_of.insert(key.id, sounds.len() as u32);
+            sounds.push(w);
+        }
+    }
+
+    let mut events = Vec::with_capacity(placement.hits.len());
+    for (offset, hit) in &placement.hits {
+        let Some(&sound) = sound_of.get(&hit.key) else { continue };
+        let key = project.key(hit.key).expect("validated");
+        let start = offset + hit.at;
+        let at = tempo.tick_to_frame(start, rate);
+        let mut ev = SceneEvent::new(at, sound);
+        if key.trigger == Trigger::Gate
+            && let Some(len) = hit.length
+        {
+            ev = ev.with_gate(tempo.tick_to_frame(start + len, rate).saturating_sub(at).max(1));
+        }
+        events.push(ev);
+    }
+
+    let scene = Arc::new(Scene::new(rate, spec.channels, sounds, events, spec.release_frames())?);
+    let span = tempo.tick_to_frame(placement.span_ticks, rate) as usize;
+    Ok(match tail {
+        Tail::Cut => render_offline(&scene, span),
+        Tail::Keep => render_offline(&scene, span.max(scene.end_frame() as usize)),
+        Tail::Wrap => wrap(&render_to_end(&scene), span),
+    })
+}
+
+/// Folds everything past `span` frames back onto the start and keeps `span` frames.
+fn wrap(full: &Waveform, span: usize) -> Waveform {
+    let ch = usize::from(full.channels());
+    let mut out = vec![0.0f32; span * ch];
+    if span > 0 {
+        for (i, s) in full.samples().iter().enumerate() {
+            out[i % (span * ch)] += s;
+        }
+    }
+    Waveform::new(full.sample_rate(), full.channels(), out).expect("whole frames")
+}
+
+/// A waveform as WAV bytes in `format`: 16-bit, 24-bit or 32-bit float.
+pub fn to_wav(wave: &Waveform, format: WavFormat) -> Vec<u8> {
+    wave.to_wav(format)
+}
+
+/// Converts a waveform to the 16-bit PCM type of `weirdnet-media`, for code that works in it.
+pub fn to_pcm(wave: &Waveform) -> Pcm {
+    wave.to_pcm()
+}

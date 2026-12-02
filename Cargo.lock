@@ -59,6 +59,9 @@ dependencies = [
 name = "drummachine-core"
 version = "0.0.1"
 dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
  "weirdnet-audio-engine",
  "weirdnet-audio-plugin",
  "weirdnet-media",
@@ -187,9 +190,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "weirdnet-audio-engine"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fec0e2b4b9e14741ac423eba9753932231117b76397a7a086addc35d3dc1dc38"
+checksum = "982f9b73f6e418d58d7f37bac42aaa8eeee6ff8dfa8b6f04819c7b175bedd0d1"
 dependencies = [
  "weirdnet-media",
 ]

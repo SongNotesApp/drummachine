@@ -1,0 +1,38 @@
+# The core model (P2)
+
+`drummachine-core` holds everything the app does without a UI. This is how it fits together.
+
+## Time
+
+- Positions are **ticks**, 960 to a beat. Every grid the app offers (up to 64 steps per beat, triplets) is a whole number of ticks.
+- A project has one **tempo** in BPM (20 to 400). Frames come from ticks with one f64 rounding per event, `round(tick * 60 * rate / (bpm * 960))`, so a long timeline does not drift.
+- Changing the tempo moves frames, never ticks. A hit stays on its beat.
+
+## What a project is
+
+- **Keys** (pads) and **steps** are independent. `set_pad_count` and `set_loop_shape` change one without touching the other. Removing pads drops their hits, and shortening the loop drops hits past the new end.
+- **Instruments** are a name and a content reference to a WAV, plus a plugin **chain** (the instrument chain). Each key points to an instrument and can have its own chain, which runs after the instrument's. Steps can be bypassed.
+- A key's **trigger** is `OneShot` (plays to its end) or `Gate` (stops when the hit's recorded length ends, with a 5 ms release).
+- The **loop** is a list of hits (key, tick, optional raw tick before snapping, optional length). `toggle_step` adds or removes the hit on a step.
+- A **pass** is a recorded take. The **timeline** places passes one after another. A muted pass is silent but keeps its place.
+- **Quantize** snaps to the nearest grid tick (a tie goes later), with a strength from 0 to 1. A press just before the loop end wraps to tick 0.
+
+## Audio and files
+
+- Audio is stored by **BLAKE3 hash** (`ContentRef`), in memory (`MemoryStore`) or in a folder (`DirStore`). Reading checks the hash, so a tampered file is an error.
+- A project on disk is a folder: `project.json` and `audio/<hex>.wav`. The JSON is written in a fixed order so the same project is always the same bytes. A file with a newer `version` is refused before its shape is read. A file that breaks a model rule is refused with the rule's name. Saving an invalid project, or one whose audio is missing from the store, writes nothing.
+
+## Rendering
+
+`render::render(project, store, registry, spec, target, tail)` returns a `Waveform`:
+
+- `Target::Loop { repeats }`, `Target::Pass(id)`, `Target::Timeline`, or `Target::Key(id)` (the processed sound alone).
+- `Tail::Cut` ends at the loop end, `Tail::Keep` lets the last sounds ring out, `Tail::Wrap` folds the ring-out onto the start so repeats are seamless.
+- Sounds are resampled to the render rate, run through their chains, and handed to `weirdnet-audio-engine`'s `Scene` mixer. The live engine (P3) uses the same mixer, so what you hear is what you export.
+- `render::to_wav` writes 16-bit, 24-bit or float WAV.
+
+## The golden WAV
+
+`tests/golden.rs` renders a small project (kick, snare, hat, a gated pad, one muted pass, a chain) to the timeline and compares it with `tests/golden/timeline.wav` byte for byte, and the saved project with `tests/golden/project.json`. The test sounds are built from additions and multiplications only, and the chain uses gain 0 dB with invert, so the bytes do not depend on a platform's maths library (`sin`, `powf` and the like can differ by a bit). A second test renders on one machine twice and again with other block sizes and demands identical bytes.
+
+To regenerate after a deliberate change: `UPDATE_GOLDEN=1 cargo test -p drummachine-core --test golden`, then review the diff.

@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "name": "Golden",
+  "tempo": {
+    "bpm": 240.0
+  },
+  "keys": [
+    {
+      "id": 0,
+      "label": "Kick",
+      "instrument": 0,
+      "trigger": "OneShot"
+    },
+    {
+      "id": 1,
+      "label": "Snare",
+      "instrument": 1,
+      "chain": [
+        {
+          "plugin": "weirdnet.gain",
+          "params": {
+            "gain_db": 0.0,
+            "invert": true
+          }
+        }
+      ],
+      "trigger": "OneShot"
+    },
+    {
+      "id": 2,
+      "label": "Hat",
+      "instrument": 2,
+      "trigger": "OneShot"
+    },
+    {
+      "id": 3,
+      "label": "Pad",
+      "instrument": 3,
+      "trigger": "Gate"
+    }
+  ],
+  "instruments": [
+    {
+      "id": 0,
+      "name": "kick",
+      "source": "53f49f739f8bc94e20cf342c0476de817a7c63b754dc182cea4f95bd337aace8"
+    },
+    {
+      "id": 1,
+      "name": "snare",
+      "source": "68c02e97e9a017d8c8ad55b0a17135ac3a54c9ba108c8daaef309bbfa7969dd4"
+    },
+    {
+      "id": 2,
+      "name": "hat",
+      "source": "806c9fdcf234a3ab6c71d5b222b07858826c10a6ad5fd50cec754b46d382ab7a"
+    },
+    {
+      "id": 3,
+      "name": "pad",
+      "source": "1816224fc17ccf9e06915ac50235e95838c5b4ae9ba4ccd66ff2d087fa967209"
+    }
+  ],
+  "loop": {
+    "beats": 4,
+    "subdivision": 4,
+    "hits": [
+      {
+        "key": 0,
+        "at": 0
+      },
+      {
+        "key": 2,
+        "at": 0
+      },
+      {
+        "key": 2,
+        "at": 480
+      },
+      {
+        "key": 0,
+        "at": 960
+      },
+      {
+        "key": 1,
+        "at": 960
+      },
+      {
+        "key": 2,
+        "at": 960
+      },
+      {
+        "key": 2,
+        "at": 1440
+      },
+      {
+        "key": 0,
+        "at": 1920
+      },
+      {
+        "key": 2,
+        "at": 1920
+      },
+      {
+        "key": 2,
+        "at": 2400
+      },
+      {
+        "key": 0,
+        "at": 2880
+      },
+      {
+        "key": 1,
+        "at": 2880
+      },
+      {
+        "key": 2,
+        "at": 2880
+      },
+      {
+        "key": 2,
+        "at": 3360
+      }
+    ]
+  },
+  "passes": [
+    {
+      "id": 0,
+      "hits": [
+        {
+          "key": 0,
+          "at": 0
+        },
+        {
+          "key": 2,
+          "at": 0
+        },
+        {
+          "key": 2,
+          "at": 480
+        },
+        {
+          "key": 0,
+          "at": 960
+        },
+        {
+          "key": 1,
+          "at": 960
+        },
+        {
+          "key": 2,
+          "at": 960
+        },
+        {
+          "key": 2,
+          "at": 1440
+        },
+        {
+          "key": 0,
+          "at": 1920
+        },
+        {
+          "key": 2,
+          "at": 1920
+        },
+        {
+          "key": 2,
+          "at": 2400
+        },
+        {
+          "key": 0,
+          "at": 2880
+        },
+        {
+          "key": 1,
+          "at": 2880
+        },
+        {
+          "key": 2,
+          "at": 2880
+        },
+        {
+          "key": 2,
+          "at": 3360
+        }
+      ],
+      "loop_beats": 4
+    },
+    {
+      "id": 1,
+      "hits": [
+        {
+          "key": 0,
+          "at": 0
+        },
+        {
+          "key": 1,
+          "at": 960
+        },
+        {
+          "key": 3,
+          "at": 1920,
+          "raw_at": 1900,
+          "length": 480
+        },
+        {
+          "key": 2,
+          "at": 2880
+        }
+      ],
+      "loop_beats": 4
+    }
+  ],
+  "timeline": {
+    "passes": [
+      {
+        "pass": 0,
+        "start": 0
+      },
+      {
+        "pass": 1,
+        "start": 3840
+      }
+    ]
+  },
+  "quantize": {
+    "enabled": true,
+    "grid": "Sixteenth",
+    "strength": 1.0,
+    "snap_length": false
+  }
+}

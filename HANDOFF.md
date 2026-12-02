@@ -2,6 +2,17 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P2, the model, the offline render and the project file
+
+- What changed:
+  - `weirdnet-audio-engine` 0.2.0 (released from its own repo) adds `Scene` and `SceneRenderer`: one mixer for a device callback and an export.
+  - `drummachine-core` gained `model` (Project, Instrument, PatternKey, Loop, Pass, Timeline), `time` (960 ticks a beat, Tempo), `quantize`, `content` (BLAKE3 store), `file` (a folder with `project.json` and `audio/`) and `render` (loop, pass, timeline or one key, with cut, keep and wrap tails; WAV 16, 24 or float). Pads, steps, tempo and trigger are per project and independent. How it fits: `docs/core-model.md`.
+  - A project renders to a byte-stable golden WAV (`tests/golden/`), and a save and load round trip gives back the same project and audio.
+- Checks: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass: 61 unit tests (25 are the hotkeys), 4 golden, 13 render, 1 integration. The golden WAV does not use `sin` or `powf`, so it should hold on other platforms; it ran on Linux only.
+- Not tested: the golden bytes on macOS or Windows (CI here is Linux), loops longer than a few minutes, and large sounds.
+- Left: live looping, press-to-play and a window (P3).
+- Next: P3, the real-time engine in `weirdnet-audio-engine` (transport, queues, scene swap, monitor bus) and a GPUI window with pads.
+
 ## 2026-12-02: P1 crates released, `incubator/` removed
 
 - What changed (Michael's go-ahead, with the collective rules followed):

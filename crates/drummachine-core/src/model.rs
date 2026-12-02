@@ -1,0 +1,550 @@
+//! The project model: instruments, pattern keys, the loop, passes, the timeline and the tempo. Plain data that serializes to the
+//! project file; behaviour on it lives next to it, and nothing here touches audio or a device.
+
+use crate::content::ContentRef;
+use crate::error::{CoreError, invalid};
+use crate::quantize::Quantize;
+use crate::time::{TICKS_PER_BEAT, Tempo, Tick};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The project file version this build writes and reads.
+pub const PROJECT_VERSION: u32 = 1;
+
+/// The most pad keys a project may have.
+pub const MAX_KEYS: usize = 64;
+
+macro_rules! id {
+    ($(#[$doc:meta])* $name:ident($ty:ty)) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub $ty);
+    };
+}
+
+id!(/// A sound in the project.
+    InstrumentId(u32));
+id!(/// A pad key: a column of the interface.
+    KeyId(u32));
+id!(/// One recorded pass of the loop.
+    PassId(u32));
+
+/// Where a sound came from. Provenance only: the audio is in the content store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Origin {
+    Disk(String),
+    Url(String),
+    Weirdnet(String),
+}
+
+/// A plugin parameter value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Param {
+    Float(f64),
+    Bool(bool),
+    Choice(String),
+}
+
+/// One plugin in a chain, with its parameters (defaults fill the rest).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChainStep {
+    pub plugin: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, Param>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypass: bool,
+}
+
+impl ChainStep {
+    pub fn new(plugin: &str) -> ChainStep {
+        ChainStep { plugin: plugin.to_string(), params: BTreeMap::new(), bypass: false }
+    }
+
+    pub fn float(mut self, name: &str, value: f64) -> ChainStep {
+        self.params.insert(name.to_string(), Param::Float(value));
+        self
+    }
+
+    pub fn flag(mut self, name: &str, value: bool) -> ChainStep {
+        self.params.insert(name.to_string(), Param::Bool(value));
+        self
+    }
+
+    pub fn choice(mut self, name: &str, value: &str) -> ChainStep {
+        self.params.insert(name.to_string(), Param::Choice(value.to_string()));
+        self
+    }
+}
+
+/// How well a follow-tempo instrument is stretched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StretchQuality {
+    Fast,
+    Good,
+    Best,
+}
+
+/// An instrument that follows the tempo: its sound is time-stretched by `reference_bpm / bpm`, pitch preserved.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FollowTempo {
+    pub reference_bpm: f64,
+    pub quality: StretchQuality,
+}
+
+/// A sound: audio in the content store and the chain that travels with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Instrument {
+    pub id: InstrumentId,
+    pub name: String,
+    pub source: ContentRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<ChainStep>,
+    /// `None`: the clock scales and the sound keeps its length and pitch (the default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_tempo: Option<FollowTempo>,
+}
+
+/// What a press does to the sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Trigger {
+    /// Plays the whole sound however long the key is held.
+    #[default]
+    OneShot,
+    /// Plays while the key is held and fades out on release.
+    Gate,
+}
+
+/// A pad key: one column, playing an instrument through its own chain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternKey {
+    pub id: KeyId,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<InstrumentId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<ChainStep>,
+    /// The author's suggested key; the player's own bindings live in the local hotkey map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<String>,
+    #[serde(default)]
+    pub trigger: Trigger,
+}
+
+/// A key struck at a tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hit {
+    pub key: KeyId,
+    /// The tick it plays on (snapped).
+    pub at: Tick,
+    /// As pressed, kept until the pass is committed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_at: Option<Tick>,
+    /// A gate key's held length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<Tick>,
+}
+
+impl Hit {
+    pub fn new(key: KeyId, at: Tick) -> Hit {
+        Hit { key, at, raw_at: None, length: None }
+    }
+}
+
+/// The step loop: `beats` beats, each cut into `subdivision` steps (default 4 beats of 4, so 16 steps).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Loop {
+    pub beats: u16,
+    pub subdivision: u8,
+    pub hits: Vec<Hit>,
+}
+
+impl Loop {
+    pub const MAX_BEATS: u16 = 64;
+    /// A step is `960 / subdivision` ticks, so the subdivision must divide 960.
+    pub const MAX_SUBDIVISION: u8 = 48;
+
+    pub fn steps(&self) -> u32 {
+        u32::from(self.beats) * u32::from(self.subdivision)
+    }
+
+    pub fn ticks(&self) -> Tick {
+        u64::from(self.beats) * u64::from(TICKS_PER_BEAT)
+    }
+
+    pub fn ticks_per_step(&self) -> Tick {
+        u64::from(TICKS_PER_BEAT / u32::from(self.subdivision.max(1)))
+    }
+
+    pub(crate) fn check_shape(beats: u16, subdivision: u8) -> Result<(), CoreError> {
+        if beats == 0 || beats > Self::MAX_BEATS {
+            return Err(invalid(format!("a loop has 1 to {} beats, not {beats}", Self::MAX_BEATS)));
+        }
+        if subdivision == 0 || subdivision > Self::MAX_SUBDIVISION || !TICKS_PER_BEAT.is_multiple_of(u32::from(subdivision)) {
+            return Err(invalid(format!(
+                "a beat's subdivision must divide {TICKS_PER_BEAT} and be at most {}, not {subdivision}",
+                Self::MAX_SUBDIVISION
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// One recorded iteration of the loop. Editing a pass edits events, never audio.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pass {
+    pub id: PassId,
+    pub hits: Vec<Hit>,
+    pub loop_beats: u16,
+    /// A muted pass keeps its place on the timeline and is silent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+}
+
+impl Pass {
+    pub fn ticks(&self) -> Tick {
+        u64::from(self.loop_beats) * u64::from(TICKS_PER_BEAT)
+    }
+}
+
+/// A pass placed on the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Placed {
+    pub pass: PassId,
+    pub start: Tick,
+}
+
+/// The passes played in order over time.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timeline {
+    pub passes: Vec<Placed>,
+}
+
+/// A whole project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub version: u32,
+    pub name: String,
+    pub tempo: Tempo,
+    /// The pads, independent of the number of steps.
+    pub keys: Vec<PatternKey>,
+    pub instruments: Vec<Instrument>,
+    #[serde(rename = "loop")]
+    pub loop_: Loop,
+    pub passes: Vec<Pass>,
+    pub timeline: Timeline,
+    pub quantize: Quantize,
+}
+
+impl Project {
+    /// An empty project: 120 BPM, 8 pads with no sound yet, a 4-beat loop of 16 steps, snap on at 1/16.
+    pub fn new(name: &str) -> Project {
+        let mut p = Project {
+            version: PROJECT_VERSION,
+            name: name.to_string(),
+            tempo: Tempo::default(),
+            keys: Vec::new(),
+            instruments: Vec::new(),
+            loop_: Loop { beats: 4, subdivision: 4, hits: Vec::new() },
+            passes: Vec::new(),
+            timeline: Timeline::default(),
+            quantize: Quantize::default(),
+        };
+        p.set_pad_count(8).expect("8 pads is within the limit");
+        p
+    }
+
+    pub fn key(&self, id: KeyId) -> Option<&PatternKey> {
+        self.keys.iter().find(|k| k.id == id)
+    }
+
+    pub fn key_mut(&mut self, id: KeyId) -> Option<&mut PatternKey> {
+        self.keys.iter_mut().find(|k| k.id == id)
+    }
+
+    pub fn instrument(&self, id: InstrumentId) -> Option<&Instrument> {
+        self.instruments.iter().find(|i| i.id == id)
+    }
+
+    pub fn pass(&self, id: PassId) -> Option<&Pass> {
+        self.passes.iter().find(|p| p.id == id)
+    }
+
+    /// Sets the number of pads. New pads are labelled with their number; removed pads take their hits (in the loop and in passes) with
+    /// them. The number of steps is not touched.
+    pub fn set_pad_count(&mut self, count: usize) -> Result<(), CoreError> {
+        if count == 0 || count > MAX_KEYS {
+            return Err(invalid(format!("a project has 1 to {MAX_KEYS} pads, not {count}")));
+        }
+        if self.keys.len() > count {
+            let gone: BTreeSet<KeyId> = self.keys.drain(count..).map(|k| k.id).collect();
+            self.loop_.hits.retain(|h| !gone.contains(&h.key));
+            for pass in &mut self.passes {
+                pass.hits.retain(|h| !gone.contains(&h.key));
+            }
+        }
+        let mut next = self.keys.iter().map(|k| k.id.0 + 1).max().unwrap_or(0);
+        while self.keys.len() < count {
+            self.keys.push(PatternKey {
+                id: KeyId(next),
+                label: (self.keys.len() + 1).to_string(),
+                instrument: None,
+                chain: Vec::new(),
+                hotkey: None,
+                trigger: Trigger::OneShot,
+            });
+            next += 1;
+        }
+        Ok(())
+    }
+
+    /// Sets the loop's length in beats and the steps per beat. Hits are stored in ticks, so they stay where they are; hits at or past
+    /// a shorter loop's end are dropped.
+    pub fn set_loop_shape(&mut self, beats: u16, subdivision: u8) -> Result<(), CoreError> {
+        Loop::check_shape(beats, subdivision)?;
+        self.loop_.beats = beats;
+        self.loop_.subdivision = subdivision;
+        let end = self.loop_.ticks();
+        self.loop_.hits.retain(|h| h.at < end);
+        Ok(())
+    }
+
+    pub fn set_tempo(&mut self, bpm: f64) -> Result<(), CoreError> {
+        self.tempo = Tempo::new(bpm)?;
+        Ok(())
+    }
+
+    /// Whether `key` has a hit on loop step `step` (counted from zero).
+    pub fn step_is_on(&self, key: KeyId, step: u32) -> bool {
+        let at = u64::from(step) * self.loop_.ticks_per_step();
+        self.loop_.hits.iter().any(|h| h.key == key && h.at == at)
+    }
+
+    /// Switches a step on or off and returns whether it is now on.
+    pub fn toggle_step(&mut self, key: KeyId, step: u32) -> Result<bool, CoreError> {
+        if self.key(key).is_none() {
+            return Err(invalid(format!("there is no key {}", key.0)));
+        }
+        if step >= self.loop_.steps() {
+            return Err(invalid(format!("step {step} is outside a loop of {} steps", self.loop_.steps())));
+        }
+        let at = u64::from(step) * self.loop_.ticks_per_step();
+        let before = self.loop_.hits.len();
+        self.loop_.hits.retain(|h| !(h.key == key && h.at == at));
+        if self.loop_.hits.len() == before {
+            self.loop_.hits.push(Hit::new(key, at));
+            self.loop_.hits.sort_by_key(|h| (h.at, h.key));
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Adds an instrument and returns its id.
+    pub fn add_instrument(&mut self, name: &str, source: ContentRef) -> InstrumentId {
+        let id = InstrumentId(self.instruments.iter().map(|i| i.id.0 + 1).max().unwrap_or(0));
+        self.instruments.push(Instrument { id, name: name.to_string(), source, origin: None, chain: Vec::new(), follow_tempo: None });
+        id
+    }
+
+    /// Puts a new pass (a copy of `hits`) at the end of the timeline and returns its id.
+    pub fn append_pass(&mut self, hits: Vec<Hit>, loop_beats: u16) -> PassId {
+        let id = PassId(self.passes.iter().map(|p| p.id.0 + 1).max().unwrap_or(0));
+        let start = self.timeline.passes.iter().filter_map(|pl| self.pass(pl.pass).map(|p| pl.start + p.ticks())).max().unwrap_or(0);
+        self.passes.push(Pass { id, hits, loop_beats, muted: false });
+        self.timeline.passes.push(Placed { pass: id, start });
+        id
+    }
+
+    /// Checks every rule of the model: ids are unique, references exist, hits are inside their loop, values are in range.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if self.version == 0 || self.version > PROJECT_VERSION {
+            return Err(CoreError::TooNew { found: self.version, supported: PROJECT_VERSION });
+        }
+        self.tempo.check()?;
+        if !self.quantize.is_valid() {
+            return Err(invalid("the quantize strength must be between 0 and 1"));
+        }
+        Loop::check_shape(self.loop_.beats, self.loop_.subdivision)?;
+        if self.keys.is_empty() || self.keys.len() > MAX_KEYS {
+            return Err(invalid(format!("a project has 1 to {MAX_KEYS} pads, not {}", self.keys.len())));
+        }
+        unique("key", self.keys.iter().map(|k| k.id.0))?;
+        unique("instrument", self.instruments.iter().map(|i| i.id.0))?;
+        unique("pass", self.passes.iter().map(|p| p.id.0))?;
+        for k in &self.keys {
+            if let Some(i) = k.instrument
+                && self.instrument(i).is_none()
+            {
+                return Err(invalid(format!("key {} uses instrument {} which does not exist", k.id.0, i.0)));
+            }
+        }
+        for i in &self.instruments {
+            if let Some(f) = i.follow_tempo
+                && (!f.reference_bpm.is_finite() || f.reference_bpm < Tempo::MIN_BPM || f.reference_bpm > Tempo::MAX_BPM)
+            {
+                return Err(invalid(format!("instrument {} has a follow-tempo reference outside the tempo range", i.id.0)));
+            }
+        }
+        self.check_hits("the loop", &self.loop_.hits, self.loop_.ticks())?;
+        for p in &self.passes {
+            if p.loop_beats == 0 || p.loop_beats > Loop::MAX_BEATS {
+                return Err(invalid(format!("pass {} has {} beats", p.id.0, p.loop_beats)));
+            }
+            self.check_hits(&format!("pass {}", p.id.0), &p.hits, p.ticks())?;
+        }
+        for placed in &self.timeline.passes {
+            if self.pass(placed.pass).is_none() {
+                return Err(invalid(format!("the timeline places pass {} which does not exist", placed.pass.0)));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_hits(&self, place: &str, hits: &[Hit], end: Tick) -> Result<(), CoreError> {
+        for h in hits {
+            if self.key(h.key).is_none() {
+                return Err(invalid(format!("{place} has a hit on key {} which does not exist", h.key.0)));
+            }
+            if h.at >= end {
+                return Err(invalid(format!("{place} has a hit at tick {} past its end at {end}", h.at)));
+            }
+            if h.length == Some(0) {
+                return Err(invalid(format!("{place} has a hit with zero length")));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn unique(what: &str, ids: impl Iterator<Item = u32>) -> Result<(), CoreError> {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(invalid(format!("two {what}s have the id {id}")));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project() -> Project {
+        let mut p = Project::new("t");
+        let inst = p.add_instrument("kick", ContentRef::of(b"kick"));
+        p.keys[0].instrument = Some(inst);
+        p
+    }
+
+    #[test]
+    fn a_new_project_has_the_defaults() {
+        let p = Project::new("Beat");
+        assert_eq!((p.keys.len(), p.loop_.steps(), p.tempo.bpm), (8, 16, 120.0));
+        assert_eq!(p.keys[7].label, "8");
+        assert!(p.quantize.enabled);
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn pads_and_steps_are_independent_and_configurable() {
+        let mut p = project();
+        p.set_pad_count(32).unwrap();
+        p.set_loop_shape(8, 3).unwrap();
+        assert_eq!((p.keys.len(), p.loop_.steps()), (32, 24));
+        p.validate().unwrap();
+        assert!(p.set_pad_count(0).is_err() && p.set_pad_count(MAX_KEYS + 1).is_err());
+        assert!(p.set_loop_shape(0, 4).is_err() && p.set_loop_shape(4, 0).is_err() && p.set_loop_shape(4, 7).is_err());
+        assert_eq!(p.loop_.steps(), 24, "a refused change leaves the loop alone");
+    }
+
+    #[test]
+    fn removing_pads_removes_their_hits_everywhere() {
+        let mut p = project();
+        let last = p.keys[7].id;
+        p.toggle_step(last, 3).unwrap();
+        p.toggle_step(p.keys[0].id, 0).unwrap();
+        p.append_pass(vec![Hit::new(last, 10), Hit::new(p.keys[0].id, 20)], 4);
+        p.set_pad_count(4).unwrap();
+        assert_eq!(p.loop_.hits.len(), 1);
+        assert_eq!(p.passes[0].hits.len(), 1);
+        p.validate().unwrap();
+        p.set_pad_count(6).unwrap();
+        assert_eq!(p.keys.iter().map(|k| k.id.0).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5], "new keys continue after the highest remaining id");
+    }
+
+    #[test]
+    fn shortening_the_loop_drops_hits_past_the_end_and_changing_steps_moves_nothing() {
+        let mut p = project();
+        let k = p.keys[0].id;
+        p.toggle_step(k, 0).unwrap();
+        p.toggle_step(k, 12).unwrap(); // tick 2880, in beat 4
+        p.set_loop_shape(4, 8).unwrap();
+        assert_eq!(p.loop_.hits.iter().map(|h| h.at).collect::<Vec<_>>(), vec![0, 2880]);
+        p.set_loop_shape(2, 4).unwrap();
+        assert_eq!(p.loop_.hits.iter().map(|h| h.at).collect::<Vec<_>>(), vec![0]);
+    }
+
+    #[test]
+    fn toggling_a_step_adds_and_removes_one_hit_on_the_step_tick() {
+        let mut p = project();
+        let k = p.keys[0].id;
+        assert!(p.toggle_step(k, 5).unwrap());
+        assert!(p.step_is_on(k, 5));
+        assert_eq!(p.loop_.hits[0].at, 5 * 240);
+        assert!(!p.toggle_step(k, 5).unwrap());
+        assert!(p.loop_.hits.is_empty());
+        assert!(p.toggle_step(k, 16).is_err());
+        assert!(p.toggle_step(KeyId(99), 0).is_err());
+    }
+
+    #[test]
+    fn append_pass_places_it_after_the_last_one() {
+        let mut p = project();
+        let a = p.append_pass(vec![], 4);
+        let b = p.append_pass(vec![], 2);
+        let c = p.append_pass(vec![], 4);
+        let starts: Vec<(PassId, Tick)> = p.timeline.passes.iter().map(|x| (x.pass, x.start)).collect();
+        assert_eq!(starts, vec![(a, 0), (b, 3840), (c, 3840 + 1920)]);
+    }
+
+    #[test]
+    fn validation_names_the_broken_rule() {
+        let mut p = project();
+        p.loop_.hits.push(Hit::new(KeyId(0), 3840));
+        assert!(p.validate().unwrap_err().to_string().contains("past its end"));
+        p.loop_.hits.clear();
+        p.keys[1].id = KeyId(0);
+        assert!(p.validate().unwrap_err().to_string().contains("two keys"));
+        let mut p = project();
+        p.keys[0].instrument = Some(InstrumentId(9));
+        assert!(p.validate().unwrap_err().to_string().contains("does not exist"));
+        let mut p = project();
+        p.loop_.hits.push(Hit::new(KeyId(77), 0));
+        assert!(p.validate().is_err());
+        let mut p = project();
+        p.timeline.passes.push(Placed { pass: PassId(3), start: 0 });
+        assert!(p.validate().is_err());
+        let mut p = project();
+        p.tempo.bpm = 5.0;
+        assert!(p.validate().is_err());
+        let mut p = project();
+        p.version = 99;
+        assert!(matches!(p.validate(), Err(CoreError::TooNew { found: 99, .. })));
+        let mut p = project();
+        p.loop_.hits.push(Hit { key: KeyId(0), at: 0, raw_at: None, length: Some(0) });
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn the_default_trigger_is_one_shot_and_chain_steps_build_fluently() {
+        let p = project();
+        assert_eq!(p.keys[0].trigger, Trigger::OneShot);
+        let step = ChainStep::new("weirdnet.gain").float("gain_db", -6.0).flag("invert", true);
+        assert_eq!(step.params.len(), 2);
+        assert_eq!(step.params["gain_db"], Param::Float(-6.0));
+    }
+}
