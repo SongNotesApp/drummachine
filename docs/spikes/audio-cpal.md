@@ -37,7 +37,7 @@ How to read it:
   device adds its own latency on top, which this spike cannot see.
 - cpal's own timestamps (`playback` and `capture`) gave a round trip of 0.00 ms for every size, because on this null-sink loop both
   come from the same graph cycle. They are not usable as a loopback measure here; the clock-based figure is.
-- Sample format f32, 2 channels, 48 kHz only was offered by the device in this setup (the config list includes integer formats too).
+- The spike used f32, 2 channels, 48 kHz. The device config list also offers integer formats; I measured f32 only.
 - Two "Device disconnected" messages came at the end of each run when the streams were dropped. They did not occur during the run.
 
 ## Findings
