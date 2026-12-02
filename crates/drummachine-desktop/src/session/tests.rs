@@ -776,3 +776,95 @@ fn an_old_settings_file_without_a_strip_height_still_loads() {
     assert_eq!(s.loop_strip_height, None);
     assert!(!s.to_json().unwrap().contains("loop_strip_height"));
 }
+
+fn type_keys(r: &mut Rig, keys: &[&str]) {
+    for k in keys {
+        r.session.key_down(k, NONE, false);
+        r.session.key_up(k, NONE);
+    }
+}
+
+#[test]
+fn a_typed_tempo_applies_on_enter_and_escape_cancels() {
+    let mut r = rig(false);
+    let before = r.session.bpm();
+    r.session.begin_bpm_edit();
+    assert_eq!(r.session.bpm_editing(), Some(before.to_string().as_str()));
+    // Backspace clears the old number, then digits type.
+    type_keys(&mut r, &["backspace", "backspace", "backspace", "backspace", "9", "6"]);
+    assert_eq!(r.session.bpm_editing(), Some("96"));
+    assert_eq!(r.session.bpm(), before, "nothing changes while typing");
+    type_keys(&mut r, &["enter"]);
+    assert_eq!((r.session.bpm_editing(), r.session.bpm()), (None, 96.0));
+    // A decimal is kept; a second point and letters are ignored.
+    r.session.begin_bpm_edit();
+    type_keys(&mut r, &["backspace", "backspace", "9", "2", ".", ".", "5", "x"]);
+    assert_eq!(r.session.bpm_editing(), Some("92.5"));
+    type_keys(&mut r, &["enter"]);
+    assert_eq!(r.session.bpm(), 92.5);
+    // Escape leaves the tempo alone.
+    r.session.begin_bpm_edit();
+    type_keys(&mut r, &["backspace", "backspace", "backspace", "backspace", "1", "5", "0"]);
+    type_keys(&mut r, &["escape"]);
+    assert_eq!((r.session.bpm_editing(), r.session.bpm()), (None, 92.5));
+    assert!(r.session.message().unwrap().contains("unchanged"));
+}
+
+#[test]
+fn a_typed_tempo_outside_the_range_is_limited_and_bad_text_is_refused() {
+    let mut r = rig(false);
+    r.session.begin_bpm_edit();
+    type_keys(&mut r, &["backspace", "backspace", "backspace", "backspace", "9", "9", "9", "enter"]);
+    assert_eq!(r.session.bpm(), 400.0);
+    assert!(r.session.message().unwrap().contains("limited to 400"), "{:?}", r.session.message());
+    r.session.begin_bpm_edit();
+    type_keys(&mut r, &["backspace", "backspace", "backspace", "backspace", "3", "enter"]);
+    assert_eq!(r.session.bpm(), 20.0);
+    // A lone point is not a number: refused with a message, and the field stays open to fix it.
+    r.session.begin_bpm_edit();
+    type_keys(&mut r, &["backspace", "backspace", "backspace", "backspace", ".", "enter"]);
+    assert!(r.session.bpm_editing().is_some());
+    assert!(r.session.message().unwrap().contains("not a tempo"), "{:?}", r.session.message());
+    type_keys(&mut r, &["backspace", "8", "0", "enter"]);
+    assert_eq!((r.session.bpm_editing(), r.session.bpm()), (None, 80.0));
+    // Empty means no change.
+    r.session.begin_bpm_edit();
+    type_keys(&mut r, &["backspace", "backspace", "backspace", "backspace", "enter"]);
+    assert_eq!((r.session.bpm_editing(), r.session.bpm()), (None, 80.0));
+}
+
+#[test]
+fn pad_keys_space_and_arrows_do_nothing_while_the_tempo_is_being_typed() {
+    let mut r = rig(false);
+    // A held pad is released when typing starts.
+    r.session.key_down("z", NONE, false);
+    assert!(r.session.is_lit(0));
+    r.session.begin_bpm_edit();
+    assert!(!r.session.is_lit(0), "held pads let go");
+    let bpm = r.session.bpm();
+    for k in ["z", "x", "c", "m", "space", "up", "down"] {
+        r.session.key_down(k, NONE, false);
+    }
+    assert!(!(0..4).any(|i| r.session.is_lit(i)), "no pad plays");
+    assert!(!r.session.is_playing(), "space does not start playback");
+    assert_eq!(r.session.bpm(), bpm, "the arrows do not nudge the tempo while typing");
+    assert_eq!(r.session.bpm_editing().map(str::len), Some(bpm.to_string().len()), "and nothing typed into the field");
+    // Back to normal afterwards: pads play and the arrows nudge.
+    type_keys(&mut r, &["escape"]);
+    r.session.key_down("z", NONE, false);
+    assert!(r.session.is_lit(0));
+    r.session.key_up("z", NONE);
+    r.session.key_down("up", NONE, false);
+    assert_eq!(r.session.bpm(), bpm + 1.0);
+    let r2 = r.session.nudge_bpm(-1);
+    assert!(r2.is_ok());
+    assert_eq!(r.session.bpm(), bpm);
+}
+
+#[test]
+fn typing_a_tempo_is_not_started_while_a_key_is_being_learned() {
+    let mut r = rig(false);
+    r.session.begin_learn(0);
+    r.session.begin_bpm_edit();
+    assert_eq!(r.session.bpm_editing(), None);
+}

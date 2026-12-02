@@ -111,6 +111,24 @@ p=$(peak 1 xdotool key m); say "tap m (pad 1, stretched kick at 90 BPM): peak $p
 shot 11-follow-stretched
 follow; check "turning it off again" expect_msg "Pad 1 keeps its own length"
 
+say "== typed tempo =="
+bpm_field() { xdotool mousemove --window "$win" 360 63; sleep 0.2; xdotool click 1; sleep 0.3; }
+bpm_clear() { xdotool key --delay 40 BackSpace BackSpace BackSpace BackSpace; }
+bpm_field; check "clicking the tempo opens the field" expect_msg "Type a tempo"
+shot 18-bpm-editing
+p=$(peak 1 xdotool key m); say "pad key m while typing a tempo: peak $p"; check "a pad key is silent while the tempo is typed" silent "$p"
+bpm_clear; xdotool key --delay 40 1 2 0; sleep 0.3
+shot 19-bpm-typed
+xdotool key Return; check "Enter applies the typed tempo" expect_msg "Tempo 120 BPM"
+p=$(peak 1 xdotool key m); say "tap m after Enter: peak $p"; check "pads play again after Enter" louder "$p" 200
+bpm_field; xdotool key --delay 40 5; xdotool key Escape; check "Escape cancels" expect_msg "Tempo unchanged"
+p=$(peak 1 xdotool key m); say "tap m after Escape: peak $p"; check "pads play again after Escape" louder "$p" 200
+bpm_field; bpm_clear; xdotool key --delay 40 9 9 9 Return; check "a tempo above the range is limited" expect_msg "Tempo limited to 400"
+shot 20-bpm-limited
+bpm_field; bpm_clear; xdotool key --delay 40 9 1 Return; check "and 91 puts it back" expect_msg "Tempo 91 BPM"
+bpm_field; xdotool mousemove --window "$win" 1000 63; xdotool click 1; sleep 0.3
+p=$(peak 1 xdotool key m); say "tap m after clicking away: peak $p"; check "clicking elsewhere closes the field and pads play" louder "$p" 200
+
 say "== loop strip resize =="
 shot 14-strip-default
 strip_h() { sed -n 's/.*"loop_strip_height": *\([0-9.]*\).*/\1/p' "$out/settings.json" 2>/dev/null | head -1; }

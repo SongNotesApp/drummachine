@@ -71,6 +71,8 @@ pub struct Session {
     ffmpeg: Option<Box<dyn Exec>>,
     ffmpeg_looked: bool,
     export_format: ExportFormat,
+    /// The text being typed into the tempo field, while it is being edited.
+    bpm_edit: Option<String>,
     learn: Option<PadId>,
     conflict: Option<Conflict>,
     scratch: Vec<PadEvent>,
@@ -111,6 +113,7 @@ impl Session {
             ffmpeg: None,
             ffmpeg_looked: false,
             export_format: ExportFormat::Wav,
+            bpm_edit: None,
             learn: None,
             conflict: None,
             scratch: Vec::new(),
@@ -286,6 +289,10 @@ impl Session {
     /// A key went down. `is_held` is the platform's repeat flag (X11 never sets it; the tracker handles repeats itself). Returns a
     /// command that needs a dialog, for the window to carry out.
     pub fn key_down(&mut self, key: &str, mods: Modifiers, is_held: bool) -> Option<Command> {
+        if self.bpm_edit.is_some() {
+            self.bpm_key(key, mods);
+            return None;
+        }
         if self.conflict.is_some() && key == "escape" {
             self.cancel_learn();
             self.message = Some("Rebinding cancelled".into());
@@ -337,6 +344,9 @@ impl Session {
     }
 
     pub fn key_up(&mut self, key: &str, mods: Modifiers) {
+        if self.bpm_edit.is_some() {
+            return;
+        }
         self.tracker.key_up(key, mods, &mut self.scratch);
         self.dispatch();
     }

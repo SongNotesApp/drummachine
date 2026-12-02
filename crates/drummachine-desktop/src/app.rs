@@ -409,7 +409,7 @@ impl DrumMachine {
                 t.session.note(r);
             })
             .into_any_element(),
-            div().text_color(rgb(TEXT)).child(format!("{:.0} BPM", s.bpm())).into_any_element(),
+            self.bpm_field(cx).into_any_element(),
             self.button("bpm+", "+", false, BUTTON_ON, cx, |t, _| {
                 let r = t.session.nudge_bpm(1);
                 t.session.note(r);
@@ -766,6 +766,39 @@ impl DrumMachine {
             .child(self.strip_handle(cx))
     }
 
+    /// The tempo: click the number to type one (Enter applies, Escape cancels).
+    fn bpm_field(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let editing = self.session.bpm_editing();
+        let label = match editing {
+            Some(text) => format!("{text}\u{258f}"),
+            None => format!("{:.0}", self.session.bpm()),
+        };
+        let mut field = div()
+            .id("bpm-field")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .rounded_md()
+            .cursor(CursorStyle::IBeam)
+            .text_color(rgb(TEXT))
+            .child(div().min_w(px(34.0)).flex().justify_end().child(label))
+            .child(div().text_color(rgb(DIM)).child("BPM"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.session.begin_bpm_edit();
+                    cx.notify();
+                }),
+            );
+        if editing.is_some() {
+            field = field.bg(rgb(0x1d2430)).border_1().border_color(rgb(0x3d6fb6));
+        }
+        field
+    }
+
     /// The grip under the loop strip rows: drag it to change their height, double click to show every pad row again.
     fn strip_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -920,6 +953,13 @@ impl Render for DrumMachine {
                 this.session.modifiers_changed(Self::mods(&ev.modifiers));
                 cx.notify();
             }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.session.cancel_bpm_edit();
+                    cx.notify();
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {

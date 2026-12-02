@@ -56,6 +56,71 @@ impl Session {
         })
     }
 
+    /// The tempo field text while it is being edited (None when it is not).
+    pub fn bpm_editing(&self) -> Option<&str> {
+        self.bpm_edit.as_deref()
+    }
+
+    /// Starts typing a tempo: the field holds the current BPM, held pads are released, and no pad key plays until Enter or Escape.
+    pub fn begin_bpm_edit(&mut self) {
+        if self.learn.is_some() || self.conflict.is_some() {
+            return;
+        }
+        self.tracker.focus_lost(&mut self.scratch);
+        self.dispatch();
+        let bpm = self.project.tempo.bpm;
+        self.bpm_edit = Some(if bpm.fract() == 0.0 { format!("{bpm:.0}") } else { format!("{bpm}") });
+        self.message = Some("Type a tempo, Enter to apply, Escape to cancel".into());
+    }
+
+    /// Leaves the tempo field without changing the tempo.
+    pub fn cancel_bpm_edit(&mut self) {
+        if self.bpm_edit.take().is_some() {
+            self.message = Some("Tempo unchanged".into());
+        }
+    }
+
+    /// A key while the tempo field is open: digits and one point type, Backspace deletes, Enter applies, Escape cancels, the rest is ignored (so no pad plays).
+    pub(super) fn bpm_key(&mut self, key: &str, mods: Modifiers) {
+        let Some(text) = self.bpm_edit.as_mut() else { return };
+        if mods.control || mods.platform || mods.alt {
+            return;
+        }
+        match key {
+            "escape" => self.cancel_bpm_edit(),
+            "enter" => self.commit_bpm_edit(),
+            "backspace" => {
+                text.pop();
+            }
+            "." if !text.contains('.') && text.len() < 7 => text.push('.'),
+            k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() && text.len() < 7 => text.push_str(k),
+            _ => {}
+        }
+    }
+
+    /// Applies the typed tempo: held to the allowed range (with a message saying so); text that is not a number is refused and the field stays open.
+    fn commit_bpm_edit(&mut self) {
+        let Some(text) = self.bpm_edit.clone() else { return };
+        let typed = text.trim();
+        if typed.is_empty() {
+            self.bpm_edit = None;
+            self.message = Some("Tempo unchanged".into());
+            return;
+        }
+        let Some(value) = typed.parse::<f64>().ok().filter(|v| v.is_finite()) else {
+            self.message = Some(format!("'{typed}' is not a tempo; type a number such as 96 or 92.5"));
+            return;
+        };
+        use drummachine_core::time::Tempo;
+        let bpm = value.clamp(Tempo::MIN_BPM, Tempo::MAX_BPM);
+        self.bpm_edit = None;
+        match self.set_bpm(bpm) {
+            Ok(()) if bpm != value => self.message = Some(format!("Tempo limited to {bpm} BPM (allowed {} to {})", Tempo::MIN_BPM, Tempo::MAX_BPM)),
+            Ok(()) => self.message = Some(format!("Tempo {bpm} BPM")),
+            Err(_) => {}
+        }
+    }
+
     /// Moves the tempo by whole BPM.
     pub fn nudge_bpm(&mut self, by: i32) -> Result<(), CoreError> {
         let bpm = (self.project.tempo.bpm + f64::from(by)).clamp(drummachine_core::time::Tempo::MIN_BPM, drummachine_core::time::Tempo::MAX_BPM);
