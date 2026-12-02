@@ -1,0 +1,619 @@
+use super::*;
+use drummachine_core::hotkeys::Modifiers;
+use drummachine_core::model::Param;
+use drummachine_core::quantize::Grid;
+use drummachine_core::record::RecordMode;
+use drummachine_core::starter::starter_project;
+use drummachine_core::{Hit, MemoryStore};
+use weirdnet_audio_engine::{AudioSink, EngineOptions, ManualSink, SinkConfig, SinkHandle};
+use weirdnet_audio_plugin::Registry;
+
+const NONE: Modifiers = Modifiers::NONE;
+const CTRL: Modifiers = Modifiers { control: true, shift: false, alt: false, platform: false };
+const LOOP_FRAMES: usize = 115_200; // 4 beats at 100 BPM and 48 kHz
+
+struct Rig {
+    session: Session,
+    sink: ManualSink,
+    _running: SinkHandle,
+}
+
+fn rig_with(probe: bool, stepped_clock: bool) -> Rig {
+    let mut store = MemoryStore::new();
+    let project = starter_project(&mut store).unwrap();
+    let config = SinkConfig::new(48_000, 2);
+    let (mut live, audio) = Live::new(config, EngineOptions::default()).unwrap();
+    live.set_project(&project, &store, &Registry::with_builtins()).unwrap();
+    let mut sink = ManualSink::new();
+    let running = sink.start(config, audio.into_render()).unwrap();
+    let mut session = Session::new(live, project, Box::new(store), probe);
+    if stepped_clock {
+        // Presses happen at the start of the last block that was rendered: no wall-clock time in the test.
+        session = session.with_clock(|live| live.timing().callback_ns);
+    }
+    Rig { session, sink, _running: running }
+}
+
+fn rig(probe: bool) -> Rig {
+    rig_with(probe, false)
+}
+
+impl Rig {
+    fn block(&mut self, frames: usize) -> f32 {
+        let b = self.sink.render_block(frames).unwrap().to_vec();
+        self.session.poll();
+        b.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+    }
+
+    /// Renders `frames` in blocks of 1000, polling after each.
+    fn run(&mut self, frames: usize) {
+        let mut left = frames;
+        while left > 0 {
+            let n = left.min(1000);
+            self.block(n);
+            left -= n;
+        }
+    }
+
+    fn tap(&mut self, key: &str) {
+        self.session.key_down(key, NONE, false);
+        self.session.key_up(key, NONE);
+    }
+}
+
+#[test]
+fn the_starter_has_eight_pads_with_keys_and_labels() {
+    let r = rig(false);
+    assert_eq!(r.session.pad_count(), 8);
+    assert_eq!(r.session.pad_key(0), Some("z"));
+    assert!(!r.session.pad_label(0).is_empty());
+    assert!(r.session.pad_is_gate(3));
+    assert!(!r.session.pad_is_gate(0));
+    assert!(r.session.pad_has_sound(0));
+    assert_eq!(r.session.bpm(), 100.0);
+}
+
+#[test]
+fn a_hot_key_press_sounds_in_the_next_block_and_lights_the_pad_until_it_ends() {
+    let mut r = rig(false);
+    assert_eq!(r.block(256), 0.0, "stopped and silent");
+    r.session.key_down("z", NONE, false);
+    assert!(r.session.is_lit(0), "held keys light the pad at once");
+    assert!(r.block(256) > 0.0, "the press sounds in the next block");
+    r.session.key_up("z", NONE);
+    assert!(r.session.is_lit(0), "a one-shot keeps ringing after the key is up");
+    for _ in 0..200 {
+        r.block(1024);
+    }
+    assert!(!r.session.is_lit(0), "the pad goes dark when its sound has run out");
+}
+
+#[test]
+fn a_gate_pad_plays_while_held_and_fades_when_released() {
+    let mut r = rig(false);
+    r.session.key_down("v", NONE, false);
+    for _ in 0..2 {
+        assert!(r.block(1024) > 0.0, "a held gate pad keeps sounding while its sample lasts");
+    }
+    r.session.key_up("v", NONE);
+    for _ in 0..4 {
+        r.block(1024);
+    }
+    assert_eq!(r.block(1024), 0.0);
+    assert!(!r.session.is_lit(3));
+}
+
+#[test]
+fn mouse_down_presses_and_mouse_up_releases_even_off_the_pad() {
+    let mut r = rig(false);
+    r.session.mouse_down(3);
+    assert!(r.session.is_lit(3));
+    assert!(r.block(1024) > 0.0);
+    r.session.mouse_up();
+    for _ in 0..8 {
+        r.block(1024);
+    }
+    assert_eq!(r.block(1024), 0.0, "the gate released");
+    assert!(!r.session.is_lit(3));
+    r.session.mouse_down(99);
+    r.session.mouse_up();
+}
+
+#[test]
+fn focus_loss_and_modifier_changes_release_held_pads() {
+    let mut r = rig(false);
+    r.session.key_down("v", NONE, false);
+    r.block(1024);
+    r.session.focus_lost();
+    for _ in 0..8 {
+        r.block(1024);
+    }
+    assert_eq!(r.block(1024), 0.0, "focus loss released the gate");
+    r.session.key_down("v", NONE, false);
+    r.block(1024);
+    r.session.modifiers_changed(Modifiers { control: true, ..NONE });
+    for _ in 0..8 {
+        r.block(1024);
+    }
+    assert_eq!(r.block(1024), 0.0, "a modifier change released the gate");
+}
+
+#[test]
+fn a_key_repeat_does_not_press_again() {
+    let mut r = rig(false);
+    r.session.key_down("z", NONE, false);
+    r.session.key_down("z", NONE, false);
+    r.session.key_down("z", NONE, true);
+    r.block(256);
+    let mut ev = Vec::new();
+    r.session.live().poll(&mut ev);
+    assert!(ev.is_empty(), "one press, one voice, already reported by poll");
+}
+
+#[test]
+fn space_toggles_the_loop_and_escape_is_panic() {
+    let mut r = rig(false);
+    assert!(!r.session.is_playing());
+    r.session.key_down("space", NONE, false);
+    assert!(r.session.is_playing());
+    assert!(r.block(4096) > 0.0, "the loop plays");
+    r.session.key_down("space", NONE, true);
+    assert!(r.session.is_playing(), "a repeat of space does not toggle again");
+    r.session.key_down("escape", NONE, false);
+    assert_eq!(r.block(64), 0.0, "panic silences everything");
+    r.session.key_down("space", NONE, false);
+    assert!(!r.session.is_playing());
+    r.session.stop();
+    assert!(!r.session.is_playing());
+}
+
+#[test]
+fn the_probe_measures_press_to_block_times() {
+    let mut r = rig(true);
+    for _ in 0..5 {
+        r.tap("z");
+        r.block(256);
+        r.block(256);
+    }
+    let ms = r.session.take_latency_ms();
+    assert!(!ms.is_empty(), "samples were taken");
+    assert!(ms.iter().all(|m| *m >= 0.0 && *m < 1000.0), "{ms:?}");
+    assert!(r.session.take_latency_ms().is_empty(), "taken once");
+}
+
+// ---- recording ----------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_recorded_pass_snaps_the_press_keeps_the_raw_tick_and_builds_on_the_loop() {
+    let mut r = rig_with(false, true);
+    assert_eq!(r.session.rec_state(), RecState::Off);
+    r.session.toggle_arm();
+    assert_eq!(r.session.rec_state(), RecState::Armed);
+    r.session.toggle_play();
+    assert_eq!(r.session.rec_state(), RecState::Recording, "play from the start while armed records that bar");
+    r.run(29_000 + 1000); // the last block started at frame 29000
+    r.tap("a"); // pad 5, Clap: the loop has no hits on it
+    assert_eq!(r.session.project().passes.len(), 0, "nothing is a pass until the trip ends");
+    r.run(LOOP_FRAMES - 30_000 + 2_000);
+    let p = r.session.project();
+    assert_eq!(p.passes.len(), 1);
+    assert_eq!(r.session.view(), View::Pass, "the new pass plays now");
+    let pass = &p.passes[0];
+    let clap = pass.hits.iter().find(|h| h.key == KeyId(4)).expect("the clap was recorded");
+    assert_eq!(clap.raw_at, Some(967), "29000 frames of 115200 in 3840 ticks");
+    assert_eq!(clap.at, 960, "snapped to the 1/16 grid");
+    assert_eq!(pass.hits.len(), 15, "the loop's 14 hits and the new one");
+    assert_eq!(pass.loop_beats, 4);
+    assert_eq!(r.session.rec_state(), RecState::Recording, "still armed: the next pass has begun");
+    assert!(r.session.message().unwrap().contains("Recorded pass 1"));
+}
+
+#[test]
+fn a_second_pass_builds_on_the_first_and_an_empty_trip_makes_none() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES - 10_000 + 2_000); // wrapped: pass 1 exists, pass 2 is recording
+    assert_eq!(r.session.project().passes.len(), 1);
+    r.run(10_000);
+    r.tap("s"); // pad 6, Tom
+    r.run(LOOP_FRAMES + 2_000);
+    let p = r.session.project();
+    assert_eq!(p.passes.len(), 2);
+    let second = &p.passes[1];
+    assert!(second.hits.iter().any(|h| h.key == KeyId(4)), "the first pass's clap is in the second");
+    assert!(second.hits.iter().any(|h| h.key == KeyId(5)), "and the new tom");
+    assert_eq!(second.hits.len(), 16);
+    // Disarm, then a whole trip with no presses: the pass in progress ends at the loop's end and is dropped.
+    r.session.toggle_arm();
+    assert_eq!(r.session.rec_state(), RecState::Finishing);
+    r.run(LOOP_FRAMES + 2_000);
+    assert_eq!(r.session.rec_state(), RecState::Off);
+    assert_eq!(r.session.project().passes.len(), 2, "an empty trip is not a pass");
+    assert_eq!(r.session.project().timeline.passes.len(), 2);
+}
+
+#[test]
+fn stop_ends_a_recording_and_keeps_what_was_played() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap("a");
+    r.session.stop();
+    assert_eq!(r.session.project().passes.len(), 1);
+    assert!(!r.session.is_playing());
+    assert_eq!(r.session.rec_state(), RecState::Armed, "still armed for the next play");
+    r.session.toggle_play();
+    assert_eq!(r.session.rec_state(), RecState::Recording, "from the start again");
+}
+
+#[test]
+fn presses_when_not_recording_record_nothing() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    assert!(r.session.project().passes.is_empty());
+}
+
+#[test]
+fn a_gate_pad_records_its_held_length() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(20_000);
+    r.session.key_down("v", NONE, false);
+    r.run(11_520); // 0.24 s: 384 ticks at 100 BPM
+    r.session.key_up("v", NONE);
+    r.run(LOOP_FRAMES + 2_000);
+    let hit = r.session.project().passes[0].hits.iter().find(|h| h.key == KeyId(3) && h.raw_at.is_some()).copied().expect("the gate hit");
+    let len = hit.length.expect("a gate hit has a length");
+    assert!((380..=420).contains(&len), "length {len}: the test clock only moves by whole blocks");
+}
+
+#[test]
+fn replace_clears_the_pressed_pads_own_hits() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_record_mode();
+    assert_eq!(r.session.settings().record.mode, RecordMode::Replace);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("z"); // the kick: the loop has four kicks
+    r.run(LOOP_FRAMES + 2_000);
+    let kicks = r.session.project().passes[0].hits.iter().filter(|h| h.key == KeyId(0)).count();
+    assert_eq!(kicks, 1, "the loop's four kicks were replaced by the one played");
+    assert!(r.session.project().passes[0].hits.iter().any(|h| h.key == KeyId(1)), "the snare is untouched");
+}
+
+#[test]
+fn latency_compensation_moves_a_press_earlier() {
+    let mut r = rig_with(false, true);
+    r.session.set_latency_ms(100.0); // 4800 frames = 160 ticks
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(30_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    let clap = r.session.project().passes[0].hits.iter().find(|h| h.key == KeyId(4)).copied().unwrap();
+    assert_eq!(clap.raw_at, Some(967 - 160));
+}
+
+#[test]
+fn shortcuts_arm_and_undo_and_ask_for_dialogs() {
+    let mut r = rig_with(false, true);
+    assert_eq!(r.session.key_down("r", CTRL, false), None);
+    assert!(r.session.is_armed());
+    assert_eq!(r.session.key_down("s", CTRL, false), Some(Command::Save));
+    assert_eq!(r.session.key_down("o", CTRL, false), Some(Command::Open));
+    assert_eq!(r.session.key_down("e", CTRL, false), Some(Command::Export));
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    assert_eq!(r.session.project().passes.len(), 1);
+    r.session.key_down("z", CTRL, false);
+    assert_eq!(r.session.project().passes.len(), 0, "ctrl+z undoes the newest pass");
+    assert_eq!(r.session.view(), View::Loop);
+    assert!(!r.session.undo_pass(), "nothing left to undo");
+    // A shortcut never plays the pad.
+    assert_eq!(r.session.key_down("z", CTRL, false), None);
+    assert!(!r.session.is_lit(0));
+}
+
+#[test]
+fn the_song_view_plays_the_timeline_and_muting_a_pass_silences_it() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    for _ in 0..2 {
+        r.run(10_000);
+        r.tap("a");
+        r.run(LOOP_FRAMES - 10_000 + 2_000);
+    }
+    r.session.toggle_arm();
+    assert_eq!(r.session.project().passes.len(), 2);
+    r.session.set_view(View::Song).unwrap();
+    assert_eq!(r.session.play_beats(), 8.0, "two passes of four beats");
+    let blocks = r.session.timeline_blocks();
+    assert_eq!(blocks.iter().map(|b| (b.start, b.beats)).collect::<Vec<_>>(), vec![(0.0, 4.0), (4.0, 4.0)]);
+    let id = blocks[1].id;
+    assert!(r.session.toggle_pass_muted(id));
+    assert!(r.session.timeline_blocks()[1].muted);
+    assert!(r.session.toggle_pass_muted(id));
+    assert!(!r.session.timeline_blocks()[1].muted);
+    r.session.set_view(View::Loop).unwrap();
+    assert_eq!(r.session.play_beats(), 4.0);
+    assert!(r.session.delete_pass(id));
+    assert_eq!(r.session.timeline_blocks().len(), 1);
+}
+
+#[test]
+fn snap_settings_and_requantising_the_newest_pass() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(30_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES - 30_000 + 2_000);
+    r.session.toggle_arm();
+    r.session.set_grid(Grid::Quarter);
+    assert!(r.session.requantize_last_pass());
+    let clap = r.session.project().passes[0].hits.iter().find(|h| h.key == KeyId(4)).copied().unwrap();
+    assert_eq!(clap.at, 960, "967 is nearest to the beat");
+    r.session.set_snap(false);
+    r.session.requantize_last_pass();
+    let clap = r.session.project().passes[0].hits.iter().find(|h| h.key == KeyId(4)).copied().unwrap();
+    assert_eq!(clap.at, 967, "snap off gives the raw tick back");
+    assert!(r.session.commit_last_pass());
+    let clap = r.session.project().passes[0].hits.iter().find(|h| h.key == KeyId(4)).copied().unwrap();
+    assert_eq!(clap.raw_at, None);
+}
+
+// ---- editing ------------------------------------------------------------------------------------------------------------------
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("dm-session-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn tempo_changes_the_loop_and_the_arrows_nudge_it() {
+    let mut r = rig(false);
+    let before = r.session.live().loop_size().0;
+    r.session.key_down("up", NONE, false);
+    assert_eq!(r.session.bpm(), 101.0);
+    assert!(r.session.live().loop_size().0 < before, "a faster tempo is a shorter loop");
+    r.session.key_down("down", NONE, false);
+    r.session.key_down("down", NONE, false);
+    assert_eq!(r.session.bpm(), 99.0);
+    assert!(r.session.set_bpm(5.0).is_err());
+    assert_eq!(r.session.bpm(), 99.0, "a refused tempo changes nothing");
+    assert!(r.session.message().is_some());
+    r.session.set_bpm(400.0).unwrap();
+    r.session.nudge_bpm(1).unwrap();
+    assert_eq!(r.session.bpm(), 400.0, "the tempo stops at its limit");
+}
+
+#[test]
+fn a_tempo_change_while_recording_discards_the_recording() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap("a");
+    r.session.set_bpm(120.0).unwrap();
+    assert_eq!(r.session.rec_state(), RecState::Off);
+    r.run(LOOP_FRAMES + 2_000);
+    assert!(r.session.project().passes.is_empty());
+}
+
+#[test]
+fn steps_toggle_and_change_what_the_loop_plays() {
+    let mut r = rig(false);
+    r.session.toggle_play();
+    assert!(r.session.step_is_on(0, 0));
+    assert!(r.session.toggle_step(0, 0).is_ok());
+    assert!(!r.session.step_is_on(0, 0));
+    assert!(r.session.toggle_step(0, 99).is_err());
+    assert!(r.session.toggle_step(99, 0).is_err());
+    assert!(r.session.is_dirty());
+    assert!(r.block(2048) >= 0.0);
+}
+
+#[test]
+fn a_sound_is_loaded_from_a_wav_file_and_a_bad_file_changes_nothing() {
+    let dir = temp_dir("load");
+    let mut r = rig(false);
+    let before = r.session.project().clone();
+    let bad = dir.join("bad.wav");
+    std::fs::write(&bad, b"nope").unwrap();
+    assert!(r.session.load_sound_file(5, &bad).is_err());
+    assert!(r.session.load_sound_file(5, &dir.join("missing.wav")).is_err());
+    assert_eq!(r.session.project(), &before);
+    // A WAV from a pad's own export is a real WAV.
+    let wav = dir.join("kick-export.wav");
+    r.session.export_pad(0, &wav).unwrap();
+    r.session.load_sound_file(5, &wav).unwrap();
+    assert_eq!(r.session.pad_label(5), "Tom", "a named pad keeps its name");
+    assert!(r.session.message().unwrap().contains("kick-export"));
+    r.session.rename_pad(5, "Kick 2").unwrap();
+    assert_eq!(r.session.pad_label(5), "Kick 2");
+    assert!(r.session.peaks(5, 16).iter().any(|p| *p > 0.1));
+    assert!(r.session.peaks(99, 16).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn plugins_are_added_tuned_bypassed_moved_and_removed_and_change_the_export() {
+    let dir = temp_dir("chain");
+    let mut r = rig(false);
+    let plain = dir.join("plain.wav");
+    r.session.export_pad(0, &plain).unwrap();
+    assert_eq!(r.session.add_plugin(0, "weirdnet.gain").unwrap(), 0);
+    assert!(r.session.add_plugin(0, "nope").is_err());
+    let Param::Float(db) = r.session.nudge_param(0, 0, "gain_db", -1).unwrap() else { panic!() };
+    assert!(db < 0.0);
+    let quiet = dir.join("quiet.wav");
+    r.session.export_pad(0, &quiet).unwrap();
+    let peak = |p: &std::path::Path| weirdnet_media::waveform::Waveform::from_wav(&std::fs::read(p).unwrap()).unwrap().peak();
+    assert!(peak(&quiet) < peak(&plain), "the plugin changed the sound that is exported");
+    assert!(r.session.toggle_bypass(0, 0).unwrap());
+    let bypassed = dir.join("bypassed.wav");
+    r.session.export_pad(0, &bypassed).unwrap();
+    assert!((peak(&bypassed) - peak(&plain)).abs() < 1e-3, "a bypassed plugin does nothing");
+    r.session.add_plugin(0, "weirdnet.levels").unwrap();
+    r.session.move_plugin(0, 0, 1).unwrap();
+    assert_eq!(r.session.project().keys[0].chain[1].plugin, "weirdnet.gain");
+    r.session.remove_plugin(0, 0).unwrap();
+    assert_eq!(r.session.project().keys[0].chain.len(), 1);
+    assert!(r.session.remove_plugin(0, 9).is_err());
+    assert_eq!(r.session.params_of(0, 0).unwrap().iter().filter(|p| p.name == "gain_db").count(), 1);
+    r.session.toggle_gate(0).unwrap();
+    assert!(r.session.pad_is_gate(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_project_saves_to_a_folder_and_opens_again_with_its_passes() {
+    let dir = temp_dir("save");
+    let target = dir.join("beat");
+    let mut r = rig_with(false, true);
+    assert!(r.session.save().is_err(), "no folder yet");
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    r.session.toggle_arm();
+    assert!(r.session.is_dirty());
+    r.session.save_as(&target).unwrap();
+    assert!(!r.session.is_dirty());
+    assert_eq!(r.session.folder(), Some(target.as_path()));
+    assert!(target.join("project.json").exists());
+    r.session.save().unwrap();
+    // A fresh session opens it.
+    let mut other = rig(false);
+    other.session.open(&target).unwrap();
+    assert_eq!(other.session.project().passes.len(), 1);
+    assert_eq!(other.session.project().passes[0].hits, r.session.project().passes[0].hits);
+    assert_eq!(other.session.view(), View::Loop);
+    assert!(!other.session.is_dirty());
+    assert!(other.session.pad_has_sound(0), "the audio came with it");
+    // A folder that is not a project is refused and the open project stays.
+    let before = other.session.project().clone();
+    assert!(other.session.open(&dir).is_err());
+    assert_eq!(other.session.project(), &before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_mix_exports_as_a_wav_the_loop_before_any_pass_and_the_song_after() {
+    let dir = temp_dir("export");
+    let mut r = rig_with(false, true);
+    let loop_wav = dir.join("loop.wav");
+    r.session.export_mix(&loop_wav).unwrap();
+    let w = weirdnet_media::waveform::Waveform::from_wav(&std::fs::read(&loop_wav).unwrap()).unwrap();
+    assert_eq!((w.sample_rate(), w.channels(), w.samples().len()), (48_000, 2, LOOP_FRAMES * 2), "one loop, folded so it repeats cleanly");
+    assert!(w.peak() > 0.1 && w.peak() < 1.0);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    for _ in 0..2 {
+        r.run(5_000);
+        r.tap("a");
+        r.run(LOOP_FRAMES - 5_000 + 2_000);
+    }
+    r.session.toggle_arm();
+    let song = dir.join("song.wav");
+    r.session.export_mix(&song).unwrap();
+    let s = weirdnet_media::waveform::Waveform::from_wav(&std::fs::read(&song).unwrap()).unwrap();
+    assert!(s.samples().len() >= LOOP_FRAMES * 2 * 2, "two passes of four beats");
+    assert!(r.session.export_pad(7, &dir.join("cowbell.wav")).is_ok());
+    assert!(r.session.export_pad(99, &dir.join("x.wav")).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- pad keys -----------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn rebinding_a_pad_to_a_free_key_works_and_is_saved_for_this_user() {
+    let dir = temp_dir("keys");
+    let path = dir.join("settings.json");
+    let mut r = rig(false);
+    r.session = r.session.with_settings(Settings::default(), Some(path.clone()), None);
+    r.session.begin_learn(0);
+    assert_eq!(r.session.learning(), Some(0));
+    r.session.key_down("m", NONE, false);
+    assert_eq!(r.session.learning(), None);
+    assert_eq!(r.session.pad_key(0), Some("m"));
+    r.session.key_down("m", NONE, false);
+    assert!(r.session.is_lit(0), "the new key plays the pad");
+    r.session.key_up("m", NONE);
+    r.session.key_down("z", NONE, false);
+    assert!(!r.session.is_lit(0), "the old key does not");
+    let saved = Settings::load(&path).unwrap();
+    assert_eq!(saved.project_keys.values().next().unwrap().get(&0).map(String::as_str), Some("m"));
+    // A new session with those settings starts with the key.
+    let again = rig(false).session.with_settings(saved, None, None);
+    assert_eq!(again.pad_key(0), Some("m"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_key_another_pad_has_asks_swap_or_take() {
+    let mut r = rig(false);
+    r.session.begin_learn(0);
+    r.session.key_down("x", NONE, false); // pad 1's key
+    let c = r.session.conflict().cloned().expect("a conflict");
+    assert_eq!((c.key.as_str(), c.pad, c.other), ("x", PadId(0), PadId(1)));
+    assert_eq!(r.session.pad_key(0), Some("z"), "nothing changed yet");
+    // Escape drops the question without a change.
+    r.session.key_down("escape", NONE, false);
+    assert!(r.session.conflict().is_none());
+    assert_eq!(r.session.pad_key(0), Some("z"));
+    r.session.begin_learn(0);
+    r.session.key_down("x", NONE, false);
+    r.session.resolve_conflict(true);
+    assert_eq!((r.session.pad_key(0), r.session.pad_key(1)), (Some("x"), Some("z")), "swapped");
+    r.session.begin_learn(2);
+    r.session.key_down("x", NONE, false);
+    r.session.resolve_conflict(false);
+    assert_eq!(r.session.pad_key(2), Some("x"));
+    assert_eq!(r.session.pad_key(0), None, "taking the key leaves the other pad without one");
+}
+
+#[test]
+fn reserved_keys_are_refused_escape_cancels_and_modifiers_wait() {
+    let mut r = rig(false);
+    r.session.begin_learn(0);
+    r.session.key_down("shift", NONE, false);
+    assert_eq!(r.session.learning(), Some(0), "a modifier alone is not a key");
+    r.session.key_down("tab", NONE, false);
+    assert_eq!(r.session.learning(), Some(0), "a reserved key is refused and learning goes on");
+    assert!(r.session.message().unwrap().contains("reserved"));
+    assert_eq!(r.session.key_down("escape", NONE, false), None);
+    assert_eq!(r.session.learning(), None);
+    assert_eq!(r.session.pad_key(0), Some("z"));
+    r.session.key_down("z", NONE, false);
+    assert!(r.session.is_lit(0), "keys play pads again after learning ends");
+}
+
+#[test]
+fn pad_count_changes_rebuild_the_keys() {
+    let mut r = rig(false);
+    r.session.set_pad_count(12).unwrap();
+    assert_eq!(r.session.pad_count(), 12);
+    assert_eq!(r.session.pad_key(11), Some("r"));
+    r.session.set_pad_count(4).unwrap();
+    assert_eq!(r.session.pad_key(4), None);
+    assert!(r.session.set_pad_count(0).is_err());
+    assert_eq!(r.session.pad_count(), 4);
+    assert!(r.session.project().passes.is_empty());
+    let _ = Hit::new(KeyId(0), 0);
+}

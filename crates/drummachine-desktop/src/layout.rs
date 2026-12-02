@@ -19,6 +19,19 @@ pub fn cell(i: usize, cols: usize, rows: usize) -> (usize, usize) {
     (rows - 1 - (i / cols).min(rows - 1), i % cols)
 }
 
+/// The beat ruler labels: a bar number on the first beat of each bar of four, nothing on the others.
+pub fn beat_labels(beats: u32) -> Vec<Option<String>> {
+    (0..beats).map(|b| (b % BEATS_PER_BAR == 0).then(|| (b / BEATS_PER_BAR + 1).to_string())).collect()
+}
+
+/// The beats in a bar the ruler draws.
+pub const BEATS_PER_BAR: u32 = 4;
+
+/// The bar (from 0) a position in beats falls in.
+pub fn bar_of_beat(beat: f64) -> u32 {
+    (beat.max(0.0) / f64::from(BEATS_PER_BAR)).floor() as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +54,13 @@ mod tests {
         assert_eq!(cell(3, 4, 2), (1, 3));
         assert_eq!(cell(4, 4, 2), (0, 0));
         assert_eq!(cell(7, 4, 2), (0, 3));
+    }
+
+    #[test]
+    fn the_ruler_numbers_each_bar() {
+        let l = beat_labels(9);
+        assert_eq!(l.iter().map(|x| x.as_deref()).collect::<Vec<_>>(), vec![Some("1"), None, None, None, Some("2"), None, None, None, Some("3")]);
+        assert_eq!((bar_of_beat(0.0), bar_of_beat(3.99), bar_of_beat(4.0), bar_of_beat(-1.0)), (0, 0, 1, 0));
     }
 
     #[test]

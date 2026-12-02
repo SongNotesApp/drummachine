@@ -18,3 +18,4 @@ weirdnet-audio-engine = { workspace = true, features = ["cpal", "pipewire"] }
 weirdnet-audio-plugin.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+weirdnet-media.workspace = true

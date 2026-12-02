@@ -1,10 +1,12 @@
 //! SongNotes drum machine, desktop. `drummachine [--project DIR]`; with no project it opens the starter kit.
 //!
 //! Environment: `DRUMMACHINE_AUDIO` is `pipewire`, `none` or unset (the default device); `DRUMMACHINE_BUFFER` is a preferred device
-//! buffer in frames; `DRUMMACHINE_LATENCY_LOG` prints one press-to-block line per press; `DRUMMACHINE_EXIT_AFTER_MS` quits (for scripts).
+//! buffer in frames; `DRUMMACHINE_LOG` (or `DRUMMACHINE_LATENCY_LOG`) prints one press-to-block line per press and each message the window shows; `DRUMMACHINE_EXIT_AFTER_MS` quits (for scripts);
+//! `DRUMMACHINE_CONFIG` is the settings file (default `$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
 
 mod app;
 
+use drummachine_core::settings::Settings;
 use drummachine_core::{ContentStore, MemoryStore, Project, file, starter};
 use drummachine_desktop::audio::{self, Output};
 use drummachine_desktop::session::Session;
@@ -16,27 +18,39 @@ use std::time::Duration;
 /// Master volume at start: a loop and a few pads together stay near full scale (the engine does not limit).
 const MASTER_GAIN: f32 = 0.8;
 
-fn load(args: &[String]) -> Result<(Project, Box<dyn ContentStore>), Box<dyn std::error::Error>> {
+type Loaded = (Project, Box<dyn ContentStore>, Option<PathBuf>);
+
+fn load(args: &[String]) -> Result<Loaded, Box<dyn std::error::Error>> {
     match args {
         [] => {
             let mut store = MemoryStore::new();
             let project = starter::starter_project(&mut store)?;
-            Ok((project, Box::new(store)))
+            Ok((project, Box::new(store), None))
         }
         [flag, dir] if flag == "--project" => {
-            let (project, store) = file::load(&PathBuf::from(dir))?;
-            Ok((project, Box::new(store)))
+            let dir = PathBuf::from(dir);
+            let (project, store) = file::load(&dir)?;
+            Ok((project, Box::new(store), Some(dir)))
         }
         _ => Err("usage: drummachine [--project DIR]".into()),
     }
 }
 
+fn settings_path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("DRUMMACHINE_CONFIG") {
+        return Some(PathBuf::from(p));
+    }
+    let base =
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("songnotes").join("drummachine").join("settings.json"))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (project, store) = load(&args)?;
+    let (project, store, folder) = load(&args)?;
     let output = Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref());
     let buffer = std::env::var("DRUMMACHINE_BUFFER").ok().and_then(|s| s.parse().ok());
-    let latency_log = std::env::var_os("DRUMMACHINE_LATENCY_LOG").is_some();
+    let latency_log = std::env::var_os("DRUMMACHINE_LATENCY_LOG").is_some() || std::env::var_os("DRUMMACHINE_LOG").is_some();
     let (live, audio) = audio::start(output, buffer, &project, store.as_ref())?;
     let status = format!(
         "{} at {} Hz{}",
@@ -54,14 +68,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let tiling = tiling_detected(|k| std::env::var(k).ok());
     live.set_gain(MASTER_GAIN);
-    let session = Session::new(live, project, latency_log);
+    let path = settings_path();
+    let (settings, settings_error) = match path.as_deref().map(Settings::load) {
+        Some(Ok(s)) => (s, None),
+        Some(Err(e)) => (Settings::default(), Some(format!("Settings not read ({e}); using the defaults"))),
+        None => (Settings::default(), None),
+    };
+    let mut session = Session::new(live, project, store, latency_log).with_settings(settings, path, folder);
+    if let Some(e) = settings_error {
+        session.set_message(e);
+    }
     gpui_platform::application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(640.0), px(400.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1100.0), px(720.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,
             window_decorations: Some(WindowDecorations::Client),
-            window_min_size: Some(size(px(360.0), px(240.0))),
+            window_min_size: Some(size(px(760.0), px(520.0))),
             app_id: Some("org.songnotes.drummachine".into()),
             ..Default::default()
         };

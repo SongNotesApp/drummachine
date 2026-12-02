@@ -1321,6 +1321,7 @@ dependencies = [
  "gpui_platform",
  "weirdnet-audio-engine",
  "weirdnet-audio-plugin",
+ "weirdnet-media",
 ]
 
 [[package]]

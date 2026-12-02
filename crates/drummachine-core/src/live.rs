@@ -57,6 +57,11 @@ impl Live {
         Ok((Live { control, spec, pads: Vec::new(), sound_of: BTreeMap::new(), gate: BTreeMap::new(), loop_frames: 0, loop_ticks: 0 }, audio))
     }
 
+    /// The format the engine renders in.
+    pub fn spec(&self) -> RenderSpec {
+        self.spec
+    }
+
     pub fn engine(&self) -> &Engine {
         &self.control
     }

@@ -1,0 +1,456 @@
+//! Editing the project from the interface: sounds, chains, steps, tempo, passes, files and pad keys. Each edit that changes what plays
+//! rebuilds the scene (off the audio thread) and swaps it in; a failed edit leaves the project as it was and sets the message.
+
+use super::{Session, View};
+use drummachine_core::edit;
+use drummachine_core::file;
+use drummachine_core::hotkeys::{BindError, Modifiers, PadId};
+use drummachine_core::model::{Origin, Param, PassId};
+use drummachine_core::quantize::Grid;
+use drummachine_core::render::{RenderSpec, Tail, Target, render};
+use drummachine_core::{CoreError, KeyId, Trigger};
+use std::path::Path;
+use weirdnet_media::waveform::WavFormat;
+
+/// A key the user asked for that another pad already has, waiting for the answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conflict {
+    pub key: String,
+    pub pad: PadId,
+    pub other: PadId,
+}
+
+/// Exports are stereo at 48 kHz in 24 bits.
+const EXPORT: RenderSpec = RenderSpec::new(48_000, 2);
+
+fn key_id(s: &Session, pad: usize) -> Result<KeyId, CoreError> {
+    s.key_at(pad).ok_or_else(|| CoreError::Invalid(format!("there is no pad {}", pad + 1)))
+}
+
+impl Session {
+    /// Runs an edit that changes the project, then rebuilds what plays. The project is put back if the edit or the rebuild fails.
+    fn edit<T>(&mut self, f: impl FnOnce(&mut Session) -> Result<T, CoreError>) -> Result<T, CoreError> {
+        let before = self.project.clone();
+        let result = f(self).and_then(|v| self.resync().map(|()| v));
+        match result {
+            Ok(v) => {
+                self.dirty = true;
+                Ok(v)
+            }
+            Err(e) => {
+                self.project = before;
+                let _ = self.resync();
+                self.message = Some(e.to_string());
+                Err(e)
+            }
+        }
+    }
+
+    // ---- tempo, loop, pads -------------------------------------------------------------------------------------------------
+
+    /// Sets the tempo. A recording in progress is discarded: its ticks would not match the new loop length.
+    pub fn set_bpm(&mut self, bpm: f64) -> Result<(), CoreError> {
+        self.edit(|s| {
+            s.discard_recording();
+            s.project.set_tempo(bpm)
+        })
+    }
+
+    /// Moves the tempo by whole BPM.
+    pub fn nudge_bpm(&mut self, by: i32) -> Result<(), CoreError> {
+        let bpm = (self.project.tempo.bpm + f64::from(by)).clamp(drummachine_core::time::Tempo::MIN_BPM, drummachine_core::time::Tempo::MAX_BPM);
+        self.set_bpm(bpm)
+    }
+
+    pub fn set_pad_count(&mut self, count: usize) -> Result<(), CoreError> {
+        let r = self.edit(|s| {
+            s.discard_recording();
+            s.project.set_pad_count(count)
+        });
+        self.rebuild_keys();
+        r
+    }
+
+    pub fn set_loop_shape(&mut self, beats: u16, subdivision: u8) -> Result<(), CoreError> {
+        self.edit(|s| {
+            s.discard_recording();
+            s.project.set_loop_shape(beats, subdivision)
+        })
+    }
+
+    /// Switches loop step `step` of pad `pad` on or off and returns whether it is on.
+    pub fn toggle_step(&mut self, pad: usize, step: u32) -> Result<bool, CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            s.project.toggle_step(key, step)
+        })
+    }
+
+    pub fn step_is_on(&self, pad: usize, step: u32) -> bool {
+        self.key_at(pad).is_some_and(|k| self.project.step_is_on(k, step))
+    }
+
+    pub fn rename_pad(&mut self, pad: usize, label: &str) -> Result<(), CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::set_label(&mut s.project, key, label)
+        })
+    }
+
+    pub fn set_trigger(&mut self, pad: usize, trigger: Trigger) -> Result<(), CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::set_trigger(&mut s.project, key, trigger)
+        })
+    }
+
+    pub fn toggle_gate(&mut self, pad: usize) -> Result<(), CoreError> {
+        let to = if self.pad_is_gate(pad) { Trigger::OneShot } else { Trigger::Gate };
+        self.set_trigger(pad, to)
+    }
+
+    // ---- sounds and chains -------------------------------------------------------------------------------------------------
+
+    /// Loads the WAV at `path` as the sound of pad `pad`.
+    pub fn load_sound_file(&mut self, pad: usize, path: &Path) -> Result<(), CoreError> {
+        let bytes = std::fs::read(path)?;
+        let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Sound").to_string();
+        let origin = Origin::Disk(path.display().to_string());
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::load_sound(&mut s.project, s.store.as_mut(), key, &name, &bytes, Some(origin)).map(|_| ())
+        })?;
+        self.message = Some(format!("Loaded {name} on pad {}", pad + 1));
+        Ok(())
+    }
+
+    pub fn clear_sound(&mut self, pad: usize) -> Result<(), CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::clear_sound(&mut s.project, key)
+        })
+    }
+
+    /// Adds the plugin `plugin` to the end of pad `pad`'s chain.
+    pub fn add_plugin(&mut self, pad: usize, plugin: &str) -> Result<usize, CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::add_plugin(&mut s.project, &s.registry, key, plugin)
+        })
+    }
+
+    pub fn remove_plugin(&mut self, pad: usize, index: usize) -> Result<(), CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::remove_plugin(&mut s.project, key, index)
+        })
+    }
+
+    pub fn move_plugin(&mut self, pad: usize, from: usize, to: usize) -> Result<(), CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::move_plugin(&mut s.project, key, from, to)
+        })
+    }
+
+    pub fn toggle_bypass(&mut self, pad: usize, index: usize) -> Result<bool, CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::toggle_bypass(&mut s.project, key, index)
+        })
+    }
+
+    pub fn nudge_param(&mut self, pad: usize, index: usize, name: &str, direction: i32) -> Result<Param, CoreError> {
+        self.edit(|s| {
+            let key = key_id(s, pad)?;
+            edit::nudge_param(&mut s.project, &s.registry, key, index, name, direction)
+        })
+    }
+
+    /// The parameters of the plugin at `index` on pad `pad`, with values, for the panel.
+    pub fn params_of(&self, pad: usize, index: usize) -> Result<Vec<edit::ParamView>, CoreError> {
+        edit::params_of(&self.project, &self.registry, key_id(self, pad)?, index)
+    }
+
+    /// Peaks of pad `pad`'s sound for a preview (empty when the pad has no sound).
+    pub fn peaks(&self, pad: usize, buckets: usize) -> Vec<f32> {
+        let Some(key) = self.key_at(pad) else { return Vec::new() };
+        edit::key_peaks(&self.project, self.store.as_ref(), key, buckets).ok().flatten().unwrap_or_default()
+    }
+
+    // ---- recording settings and passes -------------------------------------------------------------------------------------
+
+    /// Turns snap on or off for recording and for re-quantising.
+    pub fn set_snap(&mut self, on: bool) {
+        self.project.quantize.enabled = on;
+        self.dirty = true;
+    }
+
+    pub fn set_grid(&mut self, grid: Grid) {
+        self.project.quantize.grid = grid;
+        self.dirty = true;
+    }
+
+    /// Switches overdub and replace for the next recordings.
+    pub fn toggle_record_mode(&mut self) {
+        use drummachine_core::record::RecordMode::{Overdub, Replace};
+        let r = &mut self.settings.record;
+        r.mode = if r.mode == Overdub { Replace } else { Overdub };
+        self.save_settings();
+    }
+
+    pub fn set_latency_ms(&mut self, ms: f64) {
+        self.settings.record.latency_ms = ms.clamp(0.0, 500.0);
+        self.save_settings();
+    }
+
+    /// Plays the step loop, the newest pass, or the song.
+    pub fn set_view(&mut self, view: View) -> Result<(), CoreError> {
+        let old = self.view;
+        self.view = view;
+        if self.view != old && self.rec.is_some() {
+            self.discard_recording();
+        }
+        self.resync().inspect_err(|e| {
+            self.view = old;
+            self.message = Some(e.to_string());
+        })
+    }
+
+    /// Removes the newest pass (undo of a recording).
+    pub fn undo_pass(&mut self) -> bool {
+        if self.project.undo_last_pass().is_none() {
+            self.message = Some("No pass to undo".into());
+            return false;
+        }
+        self.after_pass_change("Removed the newest pass");
+        true
+    }
+
+    pub fn delete_pass(&mut self, id: PassId) -> bool {
+        if !self.project.delete_pass(id) {
+            return false;
+        }
+        self.after_pass_change("Removed the pass");
+        true
+    }
+
+    pub fn toggle_pass_muted(&mut self, id: PassId) -> bool {
+        let Some(now) = self.project.pass(id).map(|p| !p.muted) else { return false };
+        self.project.set_pass_muted(id, now);
+        self.after_pass_change(if now { "Muted the pass" } else { "Unmuted the pass" });
+        true
+    }
+
+    /// Re-snaps the newest pass from its raw presses under the current grid and strength.
+    pub fn requantize_last_pass(&mut self) -> bool {
+        let Some(id) = self.project.last_pass().map(|p| p.id) else { return false };
+        let moved = self.project.requantize_pass(id).unwrap_or(0);
+        self.after_pass_change(&format!("Snapped again: {moved} hits moved"));
+        true
+    }
+
+    /// Makes the snap of the newest pass permanent.
+    pub fn commit_last_pass(&mut self) -> bool {
+        let Some(id) = self.project.last_pass().map(|p| p.id) else { return false };
+        self.project.commit_pass(id);
+        self.after_pass_change("The newest pass is committed");
+        true
+    }
+
+    fn after_pass_change(&mut self, message: &str) {
+        self.dirty = true;
+        if self.project.timeline.passes.is_empty() && self.view != View::Loop {
+            self.view = View::Loop;
+        }
+        let r = self.resync();
+        if !self.note(r) {
+            return;
+        }
+        self.message = Some(message.to_string());
+    }
+
+    /// The passes on the timeline in order, for the strip: id, start and length in beats, whether muted, and the number of hits.
+    pub fn timeline_blocks(&self) -> Vec<Block> {
+        let tpb = f64::from(drummachine_core::time::TICKS_PER_BEAT);
+        self.project
+            .timeline
+            .passes
+            .iter()
+            .filter_map(|pl| {
+                let p = self.project.pass(pl.pass)?;
+                Some(Block { id: p.id, start: pl.start as f64 / tpb, beats: f64::from(p.loop_beats), muted: p.muted, hits: p.hits.len() })
+            })
+            .collect()
+    }
+
+    /// The length of what plays, in beats (the loop, or the song).
+    pub fn play_beats(&self) -> f64 {
+        self.live.loop_size().1 as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT)
+    }
+
+    // ---- files -------------------------------------------------------------------------------------------------------------
+
+    /// Saves the project to the folder it has (see [`Session::save_as`]).
+    pub fn save(&mut self) -> Result<(), CoreError> {
+        let Some(dir) = self.folder.clone() else {
+            return Err(CoreError::Invalid("the project has no folder yet: use Save as".into()));
+        };
+        self.save_as(&dir)
+    }
+
+    /// Saves the project as a folder (`project.json` and `audio/`) and keeps working from there.
+    pub fn save_as(&mut self, dir: &Path) -> Result<(), CoreError> {
+        let r = file::save(dir, &self.project, self.store.as_ref());
+        if !self.note(r) {
+            return Err(CoreError::Invalid(self.message.clone().unwrap_or_default()));
+        }
+        // From here the project lives in the folder: its pad keys move with it.
+        let old_id = std::mem::replace(&mut self.project_id, dir.display().to_string());
+        if old_id != self.project_id
+            && let Some(keys) = self.settings.project_keys.get(&old_id).cloned()
+        {
+            self.settings.project_keys.insert(self.project_id.clone(), keys);
+            self.save_settings();
+        }
+        self.folder = Some(dir.to_path_buf());
+        self.dirty = false;
+        self.message = Some(format!("Saved to {}", dir.display()));
+        Ok(())
+    }
+
+    /// Opens the project in `dir`. The current one is replaced; nothing changes if it cannot be opened.
+    pub fn open(&mut self, dir: &Path) -> Result<(), CoreError> {
+        let (project, store) = file::load(dir).inspect_err(|e| self.message = Some(e.to_string()))?;
+        // Check it plays before letting go of the old one.
+        let looped =
+            drummachine_core::render::looping_scene(&project, &store, &self.registry, &self.live.spec(), &drummachine_core::render::LoopSource::Loop);
+        if let Err(e) = looped {
+            self.message = Some(e.to_string());
+            return Err(e);
+        }
+        self.stop();
+        self.discard_recording();
+        self.project = project;
+        self.store = Box::new(store);
+        self.folder = Some(dir.to_path_buf());
+        self.project_id = dir.display().to_string();
+        self.view = View::Loop;
+        self.dirty = false;
+        self.sounding.clear();
+        let r = self.resync();
+        self.note(r);
+        self.rebuild_keys();
+        self.message = Some(format!("Opened {}", dir.display()));
+        Ok(())
+    }
+
+    /// Exports what the project plays as a WAV: the song if there are passes, else the loop (with its ring-out folded onto the start so it repeats cleanly).
+    pub fn export_mix(&mut self, path: &Path) -> Result<(), CoreError> {
+        let target = if self.project.timeline.passes.is_empty() { Target::Loop { repeats: 1 } } else { Target::Timeline };
+        let tail = if matches!(target, Target::Timeline) { Tail::Keep } else { Tail::Wrap };
+        let wave =
+            render(&self.project, self.store.as_ref(), &self.registry, &EXPORT, &target, tail).inspect_err(|e| self.message = Some(e.to_string()))?;
+        std::fs::write(path, wave.to_wav(WavFormat::Pcm24)).inspect_err(|e| self.message = Some(e.to_string()))?;
+        self.message = Some(format!("Exported {}", path.display()));
+        Ok(())
+    }
+
+    /// Exports pad `pad`'s processed sound (what the pad plays, through its chain) as a WAV.
+    pub fn export_pad(&mut self, pad: usize, path: &Path) -> Result<(), CoreError> {
+        let key = key_id(self, pad)?;
+        let bytes = edit::export_key(&self.project, self.store.as_ref(), &self.registry, key, &EXPORT, WavFormat::Pcm24)
+            .inspect_err(|e| self.message = Some(e.to_string()))?;
+        std::fs::write(path, bytes).inspect_err(|e| self.message = Some(e.to_string()))?;
+        self.message = Some(format!("Exported pad {} to {}", pad + 1, path.display()));
+        Ok(())
+    }
+
+    // ---- pad keys ----------------------------------------------------------------------------------------------------------
+
+    /// Starts rebinding pad `pad`: the next key pressed becomes its key (Escape cancels).
+    pub fn begin_learn(&mut self, pad: usize) {
+        if pad < self.pad_count() {
+            self.learn = Some(PadId(pad as u16));
+            self.conflict = None;
+            self.message = Some(format!("Press the key for pad {} (Escape cancels)", pad + 1));
+        }
+    }
+
+    pub fn learning(&self) -> Option<usize> {
+        self.learn.map(|p| usize::from(p.0))
+    }
+
+    pub fn conflict(&self) -> Option<&Conflict> {
+        self.conflict.as_ref()
+    }
+
+    pub fn cancel_learn(&mut self) {
+        self.learn = None;
+        self.conflict = None;
+    }
+
+    pub(super) fn learn_key(&mut self, key: &str, _mods: Modifiers) {
+        let Some(pad) = self.learn else { return };
+        if key == "escape" {
+            self.cancel_learn();
+            self.message = Some("Rebinding cancelled".into());
+            return;
+        }
+        if matches!(key, "shift" | "control" | "ctrl" | "alt" | "platform" | "cmd" | "super") {
+            return; // a modifier alone is not a key to bind; wait for the real one
+        }
+        let mut map = self.tracker.map().clone();
+        match map.bind(key, pad) {
+            Ok(()) => self.apply_keys(map, pad, key),
+            Err(BindError::InUse(other)) => {
+                self.conflict = Some(Conflict { key: key.to_lowercase(), pad, other });
+                self.learn = None;
+                self.message = Some(format!("{} already plays pad {}: swap them, or take the key", key.to_uppercase(), other.0 + 1));
+            }
+            Err(e) => {
+                self.message = Some(format!("{e}: press another key (Escape cancels)"));
+            }
+        }
+    }
+
+    /// Answers a [`Conflict`]: `swap` hands the pad's old key to the other pad, otherwise the other pad is left without a key.
+    pub fn resolve_conflict(&mut self, swap: bool) {
+        let Some(c) = self.conflict.take() else { return };
+        let mut map = self.tracker.map().clone();
+        if swap {
+            let _ = map.bind_swapping(&c.key, c.pad);
+        } else {
+            map.unbind(c.other);
+            let _ = map.bind(&c.key, c.pad);
+        }
+        self.apply_keys(map, c.pad, &c.key);
+    }
+
+    fn apply_keys(&mut self, map: drummachine_core::hotkeys::HotkeyMap, pad: PadId, key: &str) {
+        self.tracker.set_map(map.clone(), &mut self.scratch);
+        self.dispatch();
+        self.settings.remember_project(&self.project_id, &self.project, &map);
+        self.save_settings();
+        self.learn = None;
+        self.message = Some(format!("Pad {} plays {}", pad.0 + 1, key.to_uppercase()));
+    }
+
+    /// Writes the settings file, if there is one; a failure goes to the message.
+    pub(super) fn save_settings(&mut self) {
+        let Some(path) = self.settings_path.clone() else { return };
+        if let Err(e) = self.settings.save(&path) {
+            self.message = Some(format!("Could not save settings: {e}"));
+        }
+    }
+}
+
+/// One pass on the timeline strip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub id: PassId,
+    pub start: f64,
+    pub beats: f64,
+    pub muted: bool,
+    pub hits: usize,
+}

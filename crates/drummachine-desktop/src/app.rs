@@ -1,28 +1,51 @@
-//! The GPUI view: a chromeless window with a title bar, a transport row and the pad grid. It forwards events to the [`Session`] and
-//! draws what the session says; the rules it follows are in the library and tested there.
+//! The GPUI view: a chromeless window with a header, the pad columns, the loop strip, the timeline and a status line. It forwards events
+//! to the [`Session`] and draws what the session says; the rules it follows are in the library and tested there.
 
 use drummachine_core::hotkeys::Modifiers;
+use drummachine_core::model::Param;
+use drummachine_core::quantize::Grid;
+use drummachine_core::record::RecordMode;
 use drummachine_desktop::audio::Audio;
-use drummachine_desktop::layout::{cell, grid};
-use drummachine_desktop::session::Session;
+use drummachine_desktop::layout::{bar_of_beat, beat_labels};
+use drummachine_desktop::session::{Command, RecState, Session, View};
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
-    App, Context, CursorStyle, Decorations, FocusHandle, Focusable, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString, Styled, Window, div, prelude::*, px, rgb,
+    App, Context, CursorStyle, Decorations, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, SharedString, Stateful, Styled, Window, div,
+    prelude::*, px, relative, rgb,
 };
+use std::path::PathBuf;
 use std::time::Duration;
 
 const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
 const CORNER: f32 = 12.0;
+const COLUMN: f32 = 132.0;
 
 const BG: u32 = 0x16181d;
 const BAR_BG: u32 = 0x20232a;
+const PANEL: u32 = 0x1c1f26;
 const PAD: u32 = 0x2b303b;
 const PAD_LIT: u32 = 0xe0a030;
 const PAD_GATE: u32 = 0x2f3a4a;
+const BUTTON: u32 = 0x2b303b;
+const BUTTON_ON: u32 = 0x3d6fb6;
+const REC: u32 = 0xd04040;
 const TEXT: u32 = 0xffffff;
 const DIM: u32 = 0x9aa3b2;
+const LINE: u32 = 0x333843;
+const STEP_ON: u32 = 0xe0a030;
+const STEP_OFF: u32 = 0x262a33;
+const PLAYHEAD: u32 = 0x58c4dd;
+
+/// What the open parameter panel is about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    /// The parameters of plugin `index` on pad `pad`.
+    Plugin { pad: usize, index: usize },
+    /// The list of plugins to add to pad `pad`.
+    Add { pad: usize },
+}
 
 pub struct DrumMachine {
     session: Session,
@@ -33,11 +56,49 @@ pub struct DrumMachine {
     status: SharedString,
     latency_log: bool,
     bar_pressed: bool,
+    panel: Option<Panel>,
+    logged: Option<String>,
+}
+
+fn short(plugin: &str) -> &str {
+    plugin.rsplit('.').next().unwrap_or(plugin)
+}
+
+fn grid_name(g: Grid) -> &'static str {
+    match g {
+        Grid::Quarter => "1/4",
+        Grid::Eighth => "1/8",
+        Grid::Sixteenth => "1/16",
+        Grid::ThirtySecond => "1/32",
+        Grid::EighthTriplet => "1/8T",
+        Grid::SixteenthTriplet => "1/16T",
+    }
+}
+
+fn next_grid(g: Grid) -> Grid {
+    match g {
+        Grid::Quarter => Grid::Eighth,
+        Grid::Eighth => Grid::Sixteenth,
+        Grid::Sixteenth => Grid::ThirtySecond,
+        Grid::ThirtySecond => Grid::EighthTriplet,
+        Grid::EighthTriplet => Grid::SixteenthTriplet,
+        Grid::SixteenthTriplet => Grid::Quarter,
+    }
 }
 
 impl DrumMachine {
     pub fn new(session: Session, audio: Audio, status: String, tiling: bool, latency_log: bool, cx: &mut Context<Self>) -> Self {
-        DrumMachine { session, _audio: audio, focus: cx.focus_handle(), tiling, status: status.into(), latency_log, bar_pressed: false }
+        DrumMachine {
+            session,
+            _audio: audio,
+            focus: cx.focus_handle(),
+            tiling,
+            status: status.into(),
+            latency_log,
+            bar_pressed: false,
+            panel: None,
+            logged: None,
+        }
     }
 
     /// Starts the poll of what the audio thread reported, and the blur handlers. Call once after the window exists.
@@ -56,16 +117,26 @@ impl DrumMachine {
         })
         .detach();
         cx.spawn(async move |this, cx| {
+            let mut n = 0u32;
             loop {
                 cx.background_executor().timer(Duration::from_millis(4)).await;
+                n = n.wrapping_add(1);
                 let alive = this
                     .update(cx, |this, cx| {
-                        if this.session.poll() {
+                        // The playhead is redrawn about thirty times a second while the loop plays; other changes at once.
+                        if this.session.poll() || (n.is_multiple_of(8) && this.session.is_playing()) {
                             cx.notify();
                         }
                         if this.latency_log {
                             for ms in this.session.take_latency_ms() {
                                 println!("press-to-block ms={ms:.3}");
+                            }
+                            let message = this.session.message().map(str::to_string);
+                            if message != this.logged {
+                                if let Some(m) = &message {
+                                    println!("message: {m}");
+                                }
+                                this.logged = message;
                             }
                         }
                     })
@@ -81,6 +152,105 @@ impl DrumMachine {
     fn mods(m: &gpui::Modifiers) -> Modifiers {
         Modifiers { control: m.control, shift: m.shift, alt: m.alt, platform: m.platform }
     }
+
+    // ---- dialogs -----------------------------------------------------------------------------------------------------------
+
+    fn start_dir(&self) -> PathBuf {
+        self.session
+            .folder()
+            .and_then(|f| f.parent())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("/"))
+    }
+
+    fn pick_paths(
+        &mut self,
+        files: bool,
+        prompt: &'static str,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
+    ) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files, directories: !files, multiple: false, prompt: Some(prompt.into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| {
+                    then(this, path, cx);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn pick_new_path(&mut self, name: &str, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static) {
+        let rx = cx.prompt_for_new_path(&self.start_dir(), Some(name));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                this.update(cx, |this, cx| {
+                    then(this, path, cx);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn open_project(&mut self, cx: &mut Context<Self>) {
+        self.pick_paths(false, "Open a project folder", cx, |this, path, _| {
+            let r = this.session.open(&path);
+            this.session.note(r);
+            this.panel = None;
+        });
+    }
+
+    fn save_project(&mut self, cx: &mut Context<Self>) {
+        if self.session.folder().is_some() {
+            let r = self.session.save();
+            self.session.note(r);
+        } else {
+            self.pick_new_path("beat", cx, |this, path, _| {
+                let r = this.session.save_as(&path);
+                this.session.note(r);
+            });
+        }
+    }
+
+    fn export_mix(&mut self, cx: &mut Context<Self>) {
+        self.pick_new_path("mix.wav", cx, |this, path, _| {
+            let r = this.session.export_mix(&path);
+            this.session.note(r);
+        });
+    }
+
+    fn load_sound(&mut self, pad: usize, cx: &mut Context<Self>) {
+        self.pick_paths(true, "Load a WAV sound", cx, move |this, path, _| {
+            let r = this.session.load_sound_file(pad, &path);
+            this.session.note(r);
+        });
+    }
+
+    fn export_pad(&mut self, pad: usize, cx: &mut Context<Self>) {
+        let name = format!("{}.wav", self.session.pad_label(pad));
+        self.pick_new_path(&name, cx, move |this, path, _| {
+            let r = this.session.export_pad(pad, &path);
+            this.session.note(r);
+        });
+    }
+
+    fn run(&mut self, command: Command, cx: &mut Context<Self>) {
+        match command {
+            Command::Save => self.save_project(cx),
+            Command::Open => self.open_project(cx),
+            Command::Export => self.export_mix(cx),
+        }
+    }
+
+    // ---- small parts -------------------------------------------------------------------------------------------------------
 
     fn control(&self, label: &'static str, cx: &mut Context<Self>, act: fn(&mut Window, &mut App)) -> impl IntoElement {
         div()
@@ -103,24 +273,35 @@ impl DrumMachine {
             .child(label)
     }
 
-    fn button(&self, label: &'static str, cx: &mut Context<Self>, act: fn(&mut Session)) -> impl IntoElement {
+    /// A text button. `on` draws it as switched on; `color` overrides the on colour.
+    fn button(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<SharedString>,
+        on: bool,
+        color: u32,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
         div()
-            .id(label)
-            .px_3()
-            .py_1()
+            .id(id)
+            .px_2()
+            .py(px(3.0))
             .rounded_md()
-            .bg(rgb(PAD))
+            .text_sm()
+            .bg(rgb(if on { color } else { BUTTON }))
             .text_color(rgb(TEXT))
-            .hover(|s| s.bg(rgb(0x3a3f4b)))
+            .hover(|s| s.opacity(0.85))
             .cursor(CursorStyle::PointingHand)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    act(&mut this.session);
+                    cx.stop_propagation();
+                    act(this, cx);
                     cx.notify();
                 }),
             )
-            .child(label)
+            .child(label.into())
     }
 
     fn edge(&self, e: Edge, cx: &mut Context<Self>) -> impl IntoElement {
@@ -143,21 +324,17 @@ impl DrumMachine {
             }),
         )
     }
-}
 
-impl Focusable for DrumMachine {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
+    // ---- the sections ------------------------------------------------------------------------------------------------------
 
-impl Render for DrumMachine {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = controls_for(self.tiling);
+        let title = format!("SongNotes drum machine · {}{}", self.session.project().name, if self.session.is_dirty() { " •" } else { "" });
         let mut bar = div()
             .id("bar")
             .w_full()
             .h(px(BAR))
+            .flex_none()
             .flex()
             .flex_row()
             .items_center()
@@ -176,7 +353,7 @@ impl Render for DrumMachine {
                 }),
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.bar_pressed = false))
-            .child(div().flex_1().pl(px(12.0)).text_color(rgb(DIM)).child("SongNotes drum machine"));
+            .child(div().flex_1().pl(px(12.0)).text_color(rgb(DIM)).child(title));
         if controls.minimize {
             bar = bar.child(self.control("–", cx, |w, _| w.minimize_window()));
         }
@@ -186,68 +363,496 @@ impl Render for DrumMachine {
         if controls.close {
             bar = bar.child(self.control("×", cx, |_, cx| cx.quit()));
         }
+        bar
+    }
 
-        let play_label = if self.session.is_playing() { "Pause" } else { "Play" };
-        let transport = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_3()
-            .px_4()
-            .py_2()
-            .child(self.button(play_label, cx, |s| s.toggle_play()))
-            .child(self.button("Stop", cx, |s| s.stop()))
-            .child(div().text_color(rgb(DIM)).child(format!("{:.0} BPM", self.session.bpm())));
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = &self.session;
+        let playing = s.is_playing();
+        let rec = s.rec_state();
+        let (rec_label, rec_on) = match rec {
+            RecState::Off => ("● Rec", false),
+            RecState::Armed => ("● Armed", true),
+            RecState::Recording => ("● Recording", true),
+            RecState::Finishing => ("● Ending", true),
+        };
+        let q = s.project().quantize;
+        let mode = s.settings().record.mode;
+        let pos = s
+            .playhead_beats()
+            .map(|b| format!("bar {} · beat {}", bar_of_beat(b) + 1, (b.floor() as u32) % 4 + 1))
+            .unwrap_or_else(|| "stopped".into());
+        let view = s.view();
+        let row = |children: Vec<gpui::AnyElement>| div().flex().flex_row().flex_wrap().items_center().gap_2().children(children);
+        let r1 = row(vec![
+            self.button("play", if playing { "Pause" } else { "Play" }, playing, BUTTON_ON, cx, |t, _| t.session.toggle_play()).into_any_element(),
+            self.button("stop", "Stop", false, BUTTON_ON, cx, |t, _| t.session.stop()).into_any_element(),
+            self.button("rec", rec_label, rec_on, REC, cx, |t, _| t.session.toggle_arm()).into_any_element(),
+            self.button("undo", "Undo pass", false, BUTTON_ON, cx, |t, _| {
+                t.session.undo_pass();
+            })
+            .into_any_element(),
+            div().w(px(8.0)).into_any_element(),
+            self.button("bpm-", "−", false, BUTTON_ON, cx, |t, _| {
+                let r = t.session.nudge_bpm(-1);
+                t.session.note(r);
+            })
+            .into_any_element(),
+            div().text_color(rgb(TEXT)).child(format!("{:.0} BPM", s.bpm())).into_any_element(),
+            self.button("bpm+", "+", false, BUTTON_ON, cx, |t, _| {
+                let r = t.session.nudge_bpm(1);
+                t.session.note(r);
+            })
+            .into_any_element(),
+            div().text_color(rgb(DIM)).child(pos).into_any_element(),
+            div().w(px(8.0)).into_any_element(),
+            self.button("file-open", "Open", false, BUTTON_ON, cx, |t, cx| t.open_project(cx)).into_any_element(),
+            self.button("file-save", "Save", false, BUTTON_ON, cx, |t, cx| t.save_project(cx)).into_any_element(),
+            self.button("file-export", "Export WAV", false, BUTTON_ON, cx, |t, cx| t.export_mix(cx)).into_any_element(),
+        ]);
+        let r2 = row(vec![
+            div().text_color(rgb(DIM)).text_sm().child("Plays").into_any_element(),
+            self.button("view-loop", "Loop", view == View::Loop, BUTTON_ON, cx, |t, _| {
+                let r = t.session.set_view(View::Loop);
+                t.session.note(r);
+            })
+            .into_any_element(),
+            self.button("view-pass", "Newest pass", view == View::Pass, BUTTON_ON, cx, |t, _| {
+                let r = t.session.set_view(View::Pass);
+                t.session.note(r);
+            })
+            .into_any_element(),
+            self.button("view-song", "Song", view == View::Song, BUTTON_ON, cx, |t, _| {
+                let r = t.session.set_view(View::Song);
+                t.session.note(r);
+            })
+            .into_any_element(),
+            div().w(px(8.0)).into_any_element(),
+            div().text_color(rgb(DIM)).text_sm().child("Snap").into_any_element(),
+            self.button("snap", if q.enabled { "On" } else { "Off" }, q.enabled, BUTTON_ON, cx, move |t, _| t.session.set_snap(!q.enabled))
+                .into_any_element(),
+            self.button("grid", grid_name(q.grid), false, BUTTON_ON, cx, move |t, _| t.session.set_grid(next_grid(q.grid))).into_any_element(),
+            self.button("resnap", "Snap again", false, BUTTON_ON, cx, |t, _| {
+                t.session.requantize_last_pass();
+            })
+            .into_any_element(),
+            self.button("commit", "Commit", false, BUTTON_ON, cx, |t, _| {
+                t.session.commit_last_pass();
+            })
+            .into_any_element(),
+            div().w(px(8.0)).into_any_element(),
+            self.button("mode", if mode == RecordMode::Overdub { "Overdub" } else { "Replace" }, false, BUTTON_ON, cx, |t, _| {
+                t.session.toggle_record_mode()
+            })
+            .into_any_element(),
+            div().text_color(rgb(DIM)).text_sm().child(format!("delay {:.0} ms", s.settings().record.latency_ms)).into_any_element(),
+            self.button("lat-", "−", false, BUTTON_ON, cx, |t, _| {
+                let ms = t.session.settings().record.latency_ms - 5.0;
+                t.session.set_latency_ms(ms);
+            })
+            .into_any_element(),
+            self.button("lat+", "+", false, BUTTON_ON, cx, |t, _| {
+                let ms = t.session.settings().record.latency_ms + 5.0;
+                t.session.set_latency_ms(ms);
+            })
+            .into_any_element(),
+        ]);
+        div().flex_none().flex().flex_col().gap_2().px_3().py_2().child(r1).child(r2)
+    }
 
-        let n = self.session.pad_count();
-        let (cols, rows) = grid(n);
-        let mut grid_rows: Vec<Vec<Option<usize>>> = vec![vec![None; cols]; rows];
-        for i in 0..n {
-            let (r, c) = cell(i, cols, rows);
-            grid_rows[r][c] = Some(i);
+    fn column(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = &self.session;
+        let lit = s.is_lit(i);
+        let gate = s.pad_is_gate(i);
+        let learning = s.learning() == Some(i);
+        let key_text = if learning { "press a key…".to_string() } else { s.pad_key(i).map_or("no key".to_string(), str::to_uppercase) };
+        let mut peaks = s.peaks(i, 24);
+        let top = peaks.iter().copied().fold(0.0f32, f32::max);
+        if top > 0.0 {
+            peaks.iter_mut().for_each(|p| *p /= top);
         }
-        let mut pads = div().flex_1().flex().flex_col().gap_2().p_4();
-        for row in grid_rows {
-            let mut line = div().flex_1().flex().flex_row().gap_2();
-            for slot in row {
-                let Some(i) = slot else {
-                    line = line.child(div().flex_1());
-                    continue;
-                };
-                let lit = self.session.is_lit(i);
-                let base = if self.session.pad_is_gate(i) { PAD_GATE } else { PAD };
-                line = line.child(
+        let mut wave = div().h(px(26.0)).w_full().flex().flex_row().items_center().gap(px(1.0));
+        for p in &peaks {
+            wave = wave.child(div().flex_1().h(px((p * 24.0).max(1.0))).bg(rgb(0x5a6372)));
+        }
+        if peaks.is_empty() {
+            wave = wave.child(div().text_xs().text_color(rgb(DIM)).child("no sound"));
+        }
+        let mut chips = div().flex().flex_row().flex_wrap().gap_1();
+        let chain = &s.project().keys[i].chain;
+        for (ci, step) in chain.iter().enumerate() {
+            let open = self.panel == Some(Panel::Plugin { pad: i, index: ci });
+            chips = chips.child(
+                self.button(("chip", i * 100 + ci), short(&step.plugin).to_string(), open, BUTTON_ON, cx, move |t, _| {
+                    t.panel = if t.panel == Some(Panel::Plugin { pad: i, index: ci }) { None } else { Some(Panel::Plugin { pad: i, index: ci }) };
+                })
+                .text_xs()
+                .opacity(if step.bypass { 0.45 } else { 1.0 }),
+            );
+        }
+        chips = chips.child(
+            self.button(("add", i), "+", self.panel == Some(Panel::Add { pad: i }), BUTTON_ON, cx, move |t, _| {
+                t.panel = if t.panel == Some(Panel::Add { pad: i }) { None } else { Some(Panel::Add { pad: i }) };
+            })
+            .text_xs(),
+        );
+        div()
+            .id(("column", i))
+            .w(px(COLUMN))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .child(div().text_sm().text_color(rgb(TEXT)).whitespace_nowrap().text_ellipsis().child(s.pad_label(i).to_string()))
+            .child(wave)
+            .child(
+                div()
+                    .id(("pad", i))
+                    .h(px(64.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .bg(rgb(if lit {
+                        PAD_LIT
+                    } else if gate {
+                        PAD_GATE
+                    } else {
+                        PAD
+                    }))
+                    .text_color(rgb(if lit { 0x16181d } else { TEXT }))
+                    .cursor(CursorStyle::PointingHand)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            this.session.mouse_down(i);
+                            cx.notify();
+                        }),
+                    )
+                    .child(div().text_lg().child(s.pad_key(i).map_or(String::new(), str::to_uppercase)))
+                    .child(div().text_xs().opacity(0.7).child(if gate { "gate" } else { "one-shot" })),
+            )
+            .child(
+                self.button(("key", i), format!("Key: {key_text}"), learning, BUTTON_ON, cx, move |t, _| {
+                    if t.session.learning() == Some(i) {
+                        t.session.cancel_learn();
+                    } else {
+                        t.session.begin_learn(i);
+                    }
+                })
+                .text_xs(),
+            )
+            .child(chips)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(self.button(("load", i), "Load", false, BUTTON_ON, cx, move |t, cx| t.load_sound(i, cx)).text_xs())
+                    .child(self.button(("export", i), "Export", false, BUTTON_ON, cx, move |t, cx| t.export_pad(i, cx)).text_xs())
+                    .child(
+                        self.button(("gate", i), "G", gate, BUTTON_ON, cx, move |t, _| {
+                            let r = t.session.toggle_gate(i);
+                            t.session.note(r);
+                        })
+                        .text_xs(),
+                    ),
+            )
+    }
+
+    fn panel_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let panel = self.panel?;
+        let s = &self.session;
+        let mut p = div().flex_none().flex().flex_row().flex_wrap().items_center().gap_2().mx_3().p_2().rounded_md().bg(rgb(PANEL));
+        match panel {
+            Panel::Add { pad } => {
+                p = p.child(div().text_sm().text_color(rgb(DIM)).child(format!("Add a plugin to {}:", s.pad_label(pad))));
+                let mut ids: Vec<&'static str> = s.registry().ids().collect();
+                ids.sort_unstable();
+                for (n, id) in ids.into_iter().enumerate() {
+                    p = p.child(self.button(
+                        ("plug", n),
+                        short(id).to_string(),
+                        false,
+                        BUTTON_ON,
+                        cx,
+                        move |t, _| match t.session.add_plugin(pad, id) {
+                            Ok(index) => t.panel = Some(Panel::Plugin { pad, index }),
+                            Err(e) => t.session.set_message(e.to_string()),
+                        },
+                    ));
+                }
+            }
+            Panel::Plugin { pad, index } => {
+                let Ok(params) = s.params_of(pad, index) else { return None };
+                let step = &s.project().keys[pad].chain[index];
+                p = p.child(div().text_sm().text_color(rgb(TEXT)).child(format!("{} on {}", short(&step.plugin), s.pad_label(pad))));
+                for (n, v) in params.into_iter().enumerate() {
+                    let name = v.name;
+                    let shown = match &v.value {
+                        Param::Float(x) => format!("{x:.1}{}", if v.unit.is_empty() { String::new() } else { format!(" {}", v.unit) }),
+                        Param::Bool(b) => (if *b { "on" } else { "off" }).to_string(),
+                        Param::Choice(c) => c.clone(),
+                    };
+                    p = p.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(div().text_sm().text_color(rgb(DIM)).child(name))
+                            .child(self.button(("pm", n), "−", false, BUTTON_ON, cx, move |t, _| {
+                                let r = t.session.nudge_param(pad, index, name, -1);
+                                t.session.note(r);
+                            }))
+                            .child(div().min_w(px(64.0)).text_sm().text_color(rgb(TEXT)).child(shown))
+                            .child(self.button(("pp", n), "+", false, BUTTON_ON, cx, move |t, _| {
+                                let r = t.session.nudge_param(pad, index, name, 1);
+                                t.session.note(r);
+                            })),
+                    );
+                }
+                let last = s.project().keys[pad].chain.len().saturating_sub(1);
+                p = p
+                    .child(self.button("bypass", if step.bypass { "Bypassed" } else { "Bypass" }, step.bypass, BUTTON_ON, cx, move |t, _| {
+                        let r = t.session.toggle_bypass(pad, index);
+                        t.session.note(r);
+                    }))
+                    .child(self.button("left", "◀", false, BUTTON_ON, cx, move |t, _| {
+                        if index > 0 && t.session.move_plugin(pad, index, index - 1).is_ok() {
+                            t.panel = Some(Panel::Plugin { pad, index: index - 1 });
+                        }
+                    }))
+                    .child(self.button("right", "▶", false, BUTTON_ON, cx, move |t, _| {
+                        if index < last && t.session.move_plugin(pad, index, index + 1).is_ok() {
+                            t.panel = Some(Panel::Plugin { pad, index: index + 1 });
+                        }
+                    }))
+                    .child(self.button("remove", "Remove", false, BUTTON_ON, cx, move |t, _| {
+                        if t.session.remove_plugin(pad, index).is_ok() {
+                            t.panel = None;
+                        }
+                    }));
+            }
+        }
+        Some(p.child(self.button("panel-close", "Close", false, BUTTON_ON, cx, |t, _| t.panel = None)).into_any_element())
+    }
+
+    /// The beat ruler: one cell per beat, the first beat of each bar numbered.
+    fn ruler(&self, beats: u32) -> impl IntoElement {
+        let mut r = div().flex().flex_row().w_full().h(px(16.0)).text_xs().text_color(rgb(DIM));
+        for (b, label) in beat_labels(beats).into_iter().enumerate() {
+            r = r.child(
+                div()
+                    .id(("beat", b))
+                    .flex_1()
+                    .border_l_1()
+                    .border_color(rgb(if label.is_some() { 0x555c6b } else { LINE }))
+                    .pl(px(2.0))
+                    .children(label),
+            );
+        }
+        r
+    }
+
+    fn loop_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = &self.session;
+        let loop_ = &s.project().loop_;
+        let steps = loop_.steps();
+        let per_beat = u32::from(loop_.subdivision.max(1));
+        let beats = u32::from(loop_.beats);
+        let playhead = (s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
+        let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().max_h(px(112.0));
+        for i in 0..s.pad_count() {
+            let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
+            for step in 0..steps {
+                let on = s.step_is_on(i, step);
+                cells = cells.child(
                     div()
-                        .id(("pad", i))
+                        .id(("step", i * 1000 + step as usize))
                         .flex_1()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .rounded_md()
-                        .bg(rgb(if lit { PAD_LIT } else { base }))
-                        .text_color(rgb(if lit { 0x16181d } else { TEXT }))
+                        .h(px(14.0))
+                        .rounded_sm()
+                        .bg(rgb(if on { STEP_ON } else { STEP_OFF }))
+                        .border_l_1()
+                        .border_color(rgb(if step % per_beat == 0 { 0x555c6b } else { STEP_OFF }))
                         .cursor(CursorStyle::PointingHand)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                this.session.mouse_down(i);
+                                cx.stop_propagation();
+                                let r = this.session.toggle_step(i, step);
+                                this.session.note(r);
                                 cx.notify();
                             }),
-                        )
-                        .child(div().child(self.session.pad_label(i).to_string()))
-                        .child(div().text_sm().opacity(0.6).child(self.session.pad_key(i).unwrap_or("").to_uppercase())),
+                        ),
                 );
             }
-            pads = pads.child(line);
+            rows = rows.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(px(84.0))
+                            .flex_none()
+                            .text_xs()
+                            .text_color(rgb(DIM))
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(s.pad_label(i).to_string()),
+                    )
+                    .child(cells),
+            );
         }
+        let mut body = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .child(div().flex().flex_row().gap_2().child(div().w(px(84.0)).flex_none()).child(div().flex_1().child(self.ruler(beats))));
+        body = body.child(rows);
+        if let Some(f) = playhead {
+            // The playhead line sits over the cells, to the right of the label column.
+            body = body.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(92.0))
+                    .right_0()
+                    .child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD))),
+            );
+        }
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .mx_3()
+            .p_2()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .child(div().text_xs().text_color(rgb(DIM)).child("Loop strip"))
+            .child(body)
+    }
 
+    fn timeline(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = &self.session;
+        let blocks = s.timeline_blocks();
+        let end = blocks.iter().map(|b| b.start + b.beats).fold(f64::from(s.project().loop_.beats), f64::max);
+        let total = end.ceil().max(1.0);
+        let playhead = (s.view() == View::Song).then(|| s.playhead_beats()).flatten().map(|b| (b / total) as f32);
+        let mut lane = div().relative().h(px(34.0)).w_full().rounded_sm().bg(rgb(STEP_OFF));
+        for (n, b) in blocks.iter().enumerate() {
+            let id = b.id;
+            lane = lane.child(
+                div()
+                    .id(("pass", n))
+                    .absolute()
+                    .top(px(2.0))
+                    .bottom(px(2.0))
+                    .left(relative((b.start / total) as f32))
+                    .w(relative((b.beats / total) as f32))
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgb(0x14161a))
+                    .bg(rgb(if b.muted { 0x3a3f4b } else { 0x3d6fb6 }))
+                    .opacity(if b.muted { 0.6 } else { 1.0 })
+                    .overflow_hidden()
+                    .px_1()
+                    .text_xs()
+                    .text_color(rgb(TEXT))
+                    .cursor(CursorStyle::PointingHand)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.session.toggle_pass_muted(id);
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.session.delete_pass(id);
+                            cx.notify();
+                        }),
+                    )
+                    .child(format!("Pass {}{} · {} hits", n + 1, if b.muted { " (muted)" } else { "" }, b.hits)),
+            );
+        }
+        if let Some(f) = playhead {
+            lane = lane.child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD)));
+        }
+        let hint = if blocks.is_empty() {
+            "Timeline: arm Record (Ctrl+R) and play to record a pass"
+        } else {
+            "Timeline: click a pass to mute it, right-click to remove it"
+        };
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .mx_3()
+            .p_2()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .child(div().text_xs().text_color(rgb(DIM)).child(hint))
+            .child(self.ruler(total as u32))
+            .child(lane)
+    }
+
+    fn conflict_bar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let c = self.session.conflict()?;
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .mx_3()
+                .p_2()
+                .rounded_md()
+                .bg(rgb(0x4a3a1a))
+                .child(div().text_sm().text_color(rgb(TEXT)).child(format!("{} already plays pad {}.", c.key.to_uppercase(), c.other.0 + 1)))
+                .child(self.button("swap", "Swap keys", false, BUTTON_ON, cx, |t, _| t.session.resolve_conflict(true)))
+                .child(self.button("take", "Take the key", false, BUTTON_ON, cx, |t, _| t.session.resolve_conflict(false)))
+                .child(self.button("cancel-learn", "Cancel", false, BUTTON_ON, cx, |t, _| t.session.cancel_learn()))
+                .into_any_element(),
+        )
+    }
+}
+
+impl Focusable for DrumMachine {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for DrumMachine {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut columns = div().id("columns").flex().flex_row().gap_2().overflow_x_scroll().flex_none();
+        for i in 0..self.session.pad_count() {
+            columns = columns.child(self.column(i, cx));
+        }
+        let message = self.session.message().map(str::to_string).unwrap_or_default();
         let mut root = div()
             .id("root")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
-                this.session.key_down(&k.key, Self::mods(&k.modifiers), ev.is_held);
+                if let Some(command) = this.session.key_down(&k.key, Self::mods(&k.modifiers), ev.is_held) {
+                    this.run(command, cx);
+                }
                 cx.notify();
             }))
             .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, cx| {
@@ -276,11 +881,20 @@ impl Render for DrumMachine {
             .size_full()
             .flex()
             .flex_col()
+            .gap_2()
             .bg(rgb(BG))
-            .child(bar)
-            .child(transport)
-            .child(pads)
-            .child(div().px_4().pb_2().text_sm().text_color(rgb(DIM)).child(self.status.clone()));
+            .child(self.title_bar(cx))
+            .child(self.header(cx))
+            .child(div().flex_none().px_3().child(columns))
+            .children(self.conflict_bar(cx))
+            .children(self.panel_view(cx))
+            .child(self.loop_strip(cx))
+            .child(self.timeline(cx))
+            .child(div().flex_none().px_3().pb_2().text_sm().text_color(rgb(DIM)).child(if message.is_empty() {
+                self.status.to_string()
+            } else {
+                format!("{message}   ·   {}", self.status)
+            }));
         if !window.is_maximized() && matches!(window.window_decorations(), Decorations::Client { .. }) {
             for e in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right, Edge::TopLeft, Edge::TopRight, Edge::BottomLeft, Edge::BottomRight] {
                 root = root.child(self.edge(e, cx));

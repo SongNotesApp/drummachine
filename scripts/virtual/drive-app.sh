@@ -14,7 +14,7 @@ check() { # check DESCRIPTION CONDITION-COMMAND...
 }
 openbox >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
-DRUMMACHINE_AUDIO=pipewire DRUMMACHINE_BUFFER=${BUFFER:-256} DRUMMACHINE_LATENCY_LOG=1 DRUMMACHINE_EXIT_AFTER_MS=180000 "$bin" >>"$log" 2>&1 &
+DRUMMACHINE_AUDIO=pipewire DRUMMACHINE_BUFFER=${BUFFER:-256} DRUMMACHINE_LOG=1 DRUMMACHINE_CONFIG="$out/settings.json" DRUMMACHINE_EXIT_AFTER_MS=180000 "$bin" >>"$log" 2>&1 &
 pid=$!
 trap 'kill $pid $wm 2>/dev/null' EXIT
 for _ in $(seq 100); do grep -q "window opened" "$log" && break; sleep 0.2; done
@@ -50,8 +50,8 @@ say "== sound =="
 p=$(peak 1 nothing); say "silence before any press: peak $p"; check "silent before a press" silent "$p"
 p=$(peak 1 xdotool key z); say "tap z: peak $p"; check "a hot key sounds" louder "$p" 200
 p=$(peak 1 xdotool key ctrl+z); say "ctrl+z: peak $p"; check "a shortcut does not play the pad" silent "$p"
-p=$(peak 1 xdotool click --window "$win" 1 2>/dev/null; true)
-col=$((16 + (W - 32) / 8)); row=$((H - 60))
+
+col=78; row=240  # first pad button, from the 01-start screenshot (client area)
 click_pad() { xdotool mousemove --window "$win" $col $row; sleep 0.2; xdotool click 1; }
 p=$(peak 1 click_pad); say "mouse click on pad 1 at $col,$row: peak $p"; check "a mouse click sounds" louder "$p" 200
 p=$(peak 2 xdotool key space); say "space (play): peak $p"; check "play starts the loop" louder "$p" 200
@@ -74,6 +74,30 @@ say "press-to-block samples: $lines"
 check "most presses were measured" test "$lines" -ge 20
 grep '^press-to-block' "$log" | sed 's/.*ms=//' | sort -n | awk '{a[NR]=$1} END{p=int(NR*0.9); if(p<1)p=1; if(NR){printf "## press-to-block ms: n=%d min=%s median=%s p90=%s max=%s\n",NR,a[1],a[int((NR+1)/2)],a[p],a[NR]}}' | tee -a "$report"
 say "buffer: ${BUFFER:-256} frames at 48000 Hz = $(awk -v b="${BUFFER:-256}" 'BEGIN{printf "%.2f", b/48}') ms per block"
+
+say "== recording and editing =="
+expect_msg() { for _ in $(seq 40); do grep -q "^message: $1" "$log" && return 0; sleep 0.2; done; return 1; }
+xdotool key ctrl+r; check "Ctrl+R arms recording" expect_msg "Recording starts"
+xdotool key space; sleep 0.5; xdotool key a; sleep 0.3; xdotool key s
+for _ in $(seq 40); do grep -q "^message: Recorded pass 1" "$log" && break; sleep 0.2; done
+check "a pass is recorded after one trip of the loop" grep -q "^message: Recorded pass 1" "$log"
+shot 05-recorded
+xdotool key ctrl+r; check "Ctrl+R disarms" expect_msg "Record off"
+xdotool key space; sleep 0.4
+undo() { xdotool mousemove --window "$win" 229 63; sleep 0.2; xdotool click 1; }
+undo; check "the Undo pass button removes the pass" expect_msg "Removed the newest pass"
+undo; check "undo with no pass says so" expect_msg "No pass to undo"
+xdotool key Up; sleep 0.3; shot 06-tempo
+learn() { xdotool mousemove --window "$win" 74 293; sleep 0.2; xdotool click 1; sleep 0.3; }
+learn; check "clicking a Key chip starts learning" expect_msg "Press the key for pad 1"
+shot 07-learning
+xdotool key m; check "pressing a free key rebinds the pad" expect_msg "Pad 1 plays M"
+p=$(peak 1 xdotool key m); say "tap m: peak $p"; check "the new key plays pad 1" louder "$p" 200
+p=$(peak 1 xdotool key z); say "tap z: peak $p"; check "the old key no longer plays pad 1 sound" silent "$p"
+learn; xdotool key x; check "a taken key reports the conflict" expect_msg "X already plays pad 2"
+xdotool key Escape; check "Escape cancels learning" expect_msg "Rebinding cancelled"
+shot 08-rebound
+saved=$(grep -c '"m"' "$out/settings.json" 2>/dev/null); say "settings file mentions the new key: $saved"; check "the rebinding was saved" test "${saved:-0}" -ge 1
 
 say "== window =="
 xdotool mousemove --window "$win" 100 16; sleep 0.2; xdotool click --repeat 2 --delay 80 1; sleep 0.8

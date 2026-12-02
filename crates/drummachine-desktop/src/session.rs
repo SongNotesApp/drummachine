@@ -1,10 +1,23 @@
-//! The window's state without the window: a [`Live`] project, the hot key tracker, which pads are down and which are sounding.
+//! The window's state without the window: a [`Live`] project, the hot key tracker, which pads are held and sounding, recording, and the
+//! edits the interface offers.
 //!
 //! The GPUI view only forwards events here and draws what it reads, so everything that matters is testable with a manual sink.
+//! Pieces: this file (input, transport, the clock), `recording` (arm, record a pass, wrap detection) and `ops` (editing, files, keys).
 
+mod ops;
+mod recording;
+
+use drummachine_core::content::ContentStore;
 use drummachine_core::hotkeys::{HotkeyMap, HotkeyTracker, Modifiers, PadEvent, PadId};
-use drummachine_core::{KeyId, Live, LiveEvent, Project};
+use drummachine_core::render::LoopSource;
+use drummachine_core::settings::Settings;
+use drummachine_core::{CoreError, KeyId, Live, LiveEvent, Project};
 use std::collections::BTreeSet;
+use std::path::PathBuf;
+use weirdnet_audio_plugin::Registry;
+
+pub use ops::{Block, Conflict};
+pub use recording::RecState;
 
 /// Presses whose time to the start of the audio block that applied them is measured (a bounded list).
 const MAX_PENDING: usize = 16;
@@ -13,42 +26,131 @@ struct Pending {
     at_ns: u64,
 }
 
+/// What plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// The step loop.
+    Loop,
+    /// The newest recorded pass, looped: what the next recording builds on.
+    Pass,
+    /// The whole timeline, looped over its length.
+    Song,
+}
+
+/// Something a shortcut asks the window to do that needs a dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Save,
+    Open,
+    Export,
+}
+
 /// One session of the drum machine window.
 pub struct Session {
     live: Live,
     tracker: HotkeyTracker,
     project: Project,
+    store: Box<dyn ContentStore>,
+    registry: Registry,
+    settings: Settings,
+    settings_path: Option<PathBuf>,
+    /// What the project is filed under in the settings: its folder once it has one, else its name.
+    project_id: String,
+    folder: Option<PathBuf>,
+    dirty: bool,
+    message: Option<String>,
     mouse_pad: Option<PadId>,
     sounding: BTreeSet<KeyId>,
     playing: bool,
+    at_start: bool,
+    view: View,
+    armed: bool,
+    rec: Option<recording::Active>,
+    last_frame: Option<u64>,
+    learn: Option<PadId>,
+    conflict: Option<Conflict>,
     scratch: Vec<PadEvent>,
     events: Vec<LiveEvent>,
     probe: bool,
     pending: Vec<Pending>,
     samples: Vec<f64>,
+    clock: Box<dyn Fn(&Live) -> u64>,
 }
 
 impl Session {
-    /// A session for `project`, already loaded into `live`. `probe` measures press-to-block time (see [`Session::take_latency_ms`]).
-    pub fn new(live: Live, project: Project, probe: bool) -> Session {
-        let map = HotkeyMap::default_qwerty(project.keys.len() as u16);
+    /// A session for `project` and its audio `store`, already loaded into `live`. `probe` measures press-to-block time (see
+    /// [`Session::take_latency_ms`]).
+    pub fn new(live: Live, project: Project, store: Box<dyn ContentStore>, probe: bool) -> Session {
+        let settings = Settings::default();
+        let project_id = project.name.clone();
+        let tracker = HotkeyTracker::new(settings.map_for(&project_id, &project));
         Session {
             live,
-            tracker: HotkeyTracker::new(map),
+            tracker,
             project,
+            store,
+            registry: Registry::with_builtins(),
+            settings,
+            settings_path: None,
+            project_id,
+            folder: None,
+            dirty: false,
+            message: None,
             mouse_pad: None,
             sounding: BTreeSet::new(),
             playing: false,
+            at_start: true,
+            view: View::Loop,
+            armed: false,
+            rec: None,
+            last_frame: None,
+            learn: None,
+            conflict: None,
             scratch: Vec::new(),
             events: Vec::new(),
             probe,
             pending: Vec::new(),
             samples: Vec::new(),
+            clock: Box::new(|live| live.engine().now_ns()),
         }
+    }
+
+    /// Uses `settings` (read from `path`, which is written when keys change) and the project's folder, if it has one.
+    pub fn with_settings(mut self, settings: Settings, path: Option<PathBuf>, folder: Option<PathBuf>) -> Session {
+        self.settings = settings;
+        self.settings_path = path;
+        if let Some(f) = folder {
+            self.project_id = f.display().to_string();
+            self.folder = Some(f);
+        }
+        self.rebuild_keys();
+        self
+    }
+
+    /// Replaces the time source for press positions (a test steps it with the audio blocks).
+    pub fn with_clock(mut self, clock: impl Fn(&Live) -> u64 + 'static) -> Session {
+        self.clock = Box::new(clock);
+        self
     }
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    pub fn live_mut(&mut self) -> &mut Live {
+        &mut self.live
     }
 
     pub fn pad_count(&self) -> usize {
@@ -70,6 +172,16 @@ impl Session {
         self.project.keys.get(i).is_some_and(|k| k.trigger == drummachine_core::Trigger::Gate)
     }
 
+    /// Whether pad `i` has a sound.
+    pub fn pad_has_sound(&self, i: usize) -> bool {
+        self.live.pad_sounds(PadId(i as u16))
+    }
+
+    /// The key id of pad `i`.
+    pub fn key_at(&self, i: usize) -> Option<KeyId> {
+        self.project.keys.get(i).map(|k| k.id)
+    }
+
     /// Whether pad `i` is drawn lit: held down by key or mouse, or its sound is playing.
     pub fn is_lit(&self, i: usize) -> bool {
         let pad = PadId(i as u16);
@@ -84,31 +196,127 @@ impl Session {
         self.project.tempo.bpm
     }
 
-    pub fn live(&self) -> &Live {
-        &self.live
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// The project has changes that are not saved.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The folder the project was opened from or last saved to.
+    pub fn folder(&self) -> Option<&std::path::Path> {
+        self.folder.as_deref()
+    }
+
+    /// The last thing worth telling the user (an error or a result), until something replaces it.
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    pub fn set_message(&mut self, message: impl Into<String>) {
+        self.message = Some(message.into());
+    }
+
+    /// Records the failure of `result` as the message and returns whether it succeeded.
+    pub fn note<T>(&mut self, result: Result<T, CoreError>) -> bool {
+        match result {
+            Ok(_) => true,
+            Err(e) => {
+                self.message = Some(e.to_string());
+                false
+            }
+        }
+    }
+
+    /// What plays now, as a loop source.
+    fn source(&self) -> LoopSource {
+        match self.view {
+            View::Loop => LoopSource::Loop,
+            View::Pass => self.project.last_pass().map_or(LoopSource::Loop, |p| LoopSource::Pass(p.id)),
+            View::Song if self.project.timeline.passes.is_empty() => LoopSource::Loop,
+            View::Song => LoopSource::Timeline,
+        }
+    }
+
+    /// Builds the scene for what plays and swaps it in. The transport keeps its place; ringing sounds finish.
+    fn resync(&mut self) -> Result<(), CoreError> {
+        let source = self.source();
+        self.last_frame = None;
+        self.live.set_source(&self.project, self.store.as_ref(), &self.registry, &source)
+    }
+
+    fn rebuild_keys(&mut self) {
+        let map: HotkeyMap = self.settings.map_for(&self.project_id, &self.project);
+        self.tracker.set_map(map, &mut self.scratch);
+        self.dispatch();
     }
 
     fn dispatch(&mut self) {
         let mut events = std::mem::take(&mut self.scratch);
         for e in events.drain(..) {
+            self.tick_transport();
             if self.probe && matches!(e, PadEvent::Press(_)) && self.pending.len() < MAX_PENDING {
                 self.pending.push(Pending { at_ns: self.live.engine().now_ns() });
             }
+            self.record_event(e);
             self.live.pad_event(e);
         }
         self.scratch = events;
     }
 
-    /// A key went down. `is_held` is the platform's repeat flag (X11 never sets it; the tracker handles repeats itself).
-    pub fn key_down(&mut self, key: &str, mods: Modifiers, is_held: bool) {
-        if key == "space" && !mods.is_shortcut() {
+    /// A key went down. `is_held` is the platform's repeat flag (X11 never sets it; the tracker handles repeats itself). Returns a
+    /// command that needs a dialog, for the window to carry out.
+    pub fn key_down(&mut self, key: &str, mods: Modifiers, is_held: bool) -> Option<Command> {
+        if self.conflict.is_some() && key == "escape" {
+            self.cancel_learn();
+            self.message = Some("Rebinding cancelled".into());
+            return None;
+        }
+        if self.learn.is_some() {
             if !is_held {
-                self.toggle_play();
+                self.learn_key(key, mods);
             }
-            return;
+            return None;
+        }
+        if mods.control || mods.platform {
+            if is_held {
+                return None;
+            }
+            return match key {
+                "s" => Some(Command::Save),
+                "o" => Some(Command::Open),
+                "e" => Some(Command::Export),
+                "r" => {
+                    self.toggle_arm();
+                    None
+                }
+                "z" => {
+                    self.undo_pass();
+                    None
+                }
+                _ => None,
+            };
+        }
+        match key {
+            "space" if !mods.is_shortcut() => {
+                if !is_held {
+                    self.toggle_play();
+                }
+                return None;
+            }
+            "up" | "down" if !mods.is_shortcut() => {
+                let step = if key == "up" { 1 } else { -1 };
+                let r = self.nudge_bpm(step);
+                self.note(r);
+                return None;
+            }
+            _ => {}
         }
         self.tracker.key_down(key, mods, is_held, &mut self.scratch);
         self.dispatch();
+        None
     }
 
     pub fn key_up(&mut self, key: &str, mods: Modifiers) {
@@ -156,18 +364,31 @@ impl Session {
     pub fn toggle_play(&mut self) {
         if self.playing {
             self.live.pause();
+            self.last_frame = None;
         } else {
             self.live.play();
+            self.last_frame = None;
+            // Playing from the start while armed begins the recording on that bar.
+            if self.at_start && self.armed && self.rec.is_none() {
+                self.start_recording();
+            }
+            self.at_start = false;
         }
         self.playing = !self.playing;
     }
 
+    /// Stops and returns to the start. A recording in progress ends here and keeps what it has.
     pub fn stop(&mut self) {
+        if let Some(active) = self.rec.take() {
+            self.finish_recording(active);
+        }
         self.live.stop();
         self.playing = false;
+        self.at_start = true;
+        self.last_frame = None;
     }
 
-    /// Reads what the audio thread reported. Returns whether anything drawn changed.
+    /// Reads what the audio thread reported and follows the loop. Returns whether anything drawn changed.
     pub fn poll(&mut self) -> bool {
         self.events.clear();
         self.live.poll(&mut self.events);
@@ -179,6 +400,9 @@ impl Session {
                 LiveEvent::Rejected(_) => {}
             }
         }
+        let before = (self.rec.is_some(), self.project.passes.len(), self.view);
+        self.tick_transport();
+        changed |= before != (self.rec.is_some(), self.project.passes.len(), self.view);
         if self.probe && !self.pending.is_empty() {
             let t = self.live.timing();
             let rate = f64::from(t.sample_rate);
@@ -203,163 +427,29 @@ impl Session {
     pub fn take_latency_ms(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.samples)
     }
+
+    /// Where the loop is now, in beats from its start, for the playhead. `None` when nothing plays.
+    pub fn playhead_beats(&self) -> Option<f64> {
+        let pos = self.live.position_at((self.clock)(&self.live), 0)?;
+        pos.playing.then(|| pos.tick as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT))
+    }
+
+    /// Follows the transport: a drop in the loop position means the loop wrapped, which is when a recording starts or ends.
+    fn tick_transport(&mut self) {
+        let now = (self.clock)(&self.live);
+        let Some(pos) = self.live.position_at(now, 0) else { return };
+        if !pos.playing {
+            self.last_frame = None;
+            return;
+        }
+        if let Some(prev) = self.last_frame
+            && pos.frame < prev
+        {
+            self.on_wrap();
+        }
+        self.last_frame = Some(pos.frame);
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use drummachine_core::MemoryStore;
-    use drummachine_core::starter::starter_project;
-    use weirdnet_audio_engine::{AudioSink, EngineOptions, ManualSink, SinkConfig, SinkHandle};
-    use weirdnet_audio_plugin::Registry;
-
-    struct Rig {
-        session: Session,
-        sink: ManualSink,
-        _running: SinkHandle,
-    }
-
-    fn rig(probe: bool) -> Rig {
-        let mut store = MemoryStore::new();
-        let project = starter_project(&mut store).unwrap();
-        let config = SinkConfig::new(48_000, 2);
-        let (mut live, audio) = Live::new(config, EngineOptions::default()).unwrap();
-        live.set_project(&project, &store, &Registry::with_builtins()).unwrap();
-        let mut sink = ManualSink::new();
-        let running = sink.start(config, audio.into_render()).unwrap();
-        Rig { session: Session::new(live, project, probe), sink, _running: running }
-    }
-
-    impl Rig {
-        fn block(&mut self, frames: usize) -> f32 {
-            let b = self.sink.render_block(frames).unwrap().to_vec();
-            self.session.poll();
-            b.iter().fold(0.0f32, |m, s| m.max(s.abs()))
-        }
-    }
-
-    const NONE: Modifiers = Modifiers::NONE;
-
-    #[test]
-    fn the_starter_has_eight_pads_with_keys_and_labels() {
-        let r = rig(false);
-        assert_eq!(r.session.pad_count(), 8);
-        assert_eq!(r.session.pad_key(0), Some("z"));
-        assert!(!r.session.pad_label(0).is_empty());
-        assert!(r.session.pad_is_gate(3));
-        assert!(!r.session.pad_is_gate(0));
-        assert_eq!(r.session.bpm(), 100.0);
-    }
-
-    #[test]
-    fn a_hot_key_press_sounds_in_the_next_block_and_lights_the_pad_until_it_ends() {
-        let mut r = rig(false);
-        assert_eq!(r.block(256), 0.0, "stopped and silent");
-        r.session.key_down("z", NONE, false);
-        assert!(r.session.is_lit(0), "held keys light the pad at once");
-        assert!(r.block(256) > 0.0, "the press sounds in the next block");
-        r.session.key_up("z", NONE);
-        assert!(r.session.is_lit(0), "a one-shot keeps ringing after the key is up");
-        for _ in 0..200 {
-            r.block(1024);
-        }
-        assert!(!r.session.is_lit(0), "the pad goes dark when its sound has run out");
-    }
-
-    #[test]
-    fn a_gate_pad_plays_while_held_and_fades_when_released() {
-        let mut r = rig(false);
-        r.session.key_down("v", NONE, false);
-        assert!(r.session.pad_is_gate(3));
-        for _ in 0..2 {
-            assert!(r.block(1024) > 0.0, "a held gate pad keeps sounding while its sample lasts");
-        }
-        r.session.key_up("v", NONE);
-        for _ in 0..4 {
-            r.block(1024);
-        }
-        assert_eq!(r.block(1024), 0.0);
-        assert!(!r.session.is_lit(3));
-    }
-
-    #[test]
-    fn mouse_down_presses_and_mouse_up_releases_even_off_the_pad() {
-        let mut r = rig(false);
-        r.session.mouse_down(3);
-        assert!(r.session.is_lit(3));
-        assert!(r.block(1024) > 0.0);
-        r.session.mouse_up();
-        for _ in 0..8 {
-            r.block(1024);
-        }
-        assert_eq!(r.block(1024), 0.0, "the gate released");
-        assert!(!r.session.is_lit(3));
-        r.session.mouse_down(99);
-        r.session.mouse_up();
-    }
-
-    #[test]
-    fn focus_loss_and_modifier_changes_release_held_pads() {
-        let mut r = rig(false);
-        r.session.key_down("v", NONE, false);
-        r.block(1024);
-        r.session.focus_lost();
-        assert!(!r.session.is_lit(3) || r.block(64) > 0.0);
-        for _ in 0..8 {
-            r.block(1024);
-        }
-        assert_eq!(r.block(1024), 0.0, "focus loss released the gate");
-        r.session.key_down("v", NONE, false);
-        r.block(1024);
-        r.session.modifiers_changed(Modifiers { control: true, ..NONE });
-        for _ in 0..8 {
-            r.block(1024);
-        }
-        assert_eq!(r.block(1024), 0.0, "a modifier change released the gate");
-    }
-
-    #[test]
-    fn a_key_repeat_does_not_press_again() {
-        let mut r = rig(false);
-        r.session.key_down("z", NONE, false);
-        r.session.key_down("z", NONE, false);
-        r.session.key_down("z", NONE, true);
-        r.block(256);
-        let mut ev = Vec::new();
-        r.session.live().poll(&mut ev);
-        // The one voice was already reported by poll above; a second press would be a second start.
-        assert!(ev.is_empty());
-    }
-
-    #[test]
-    fn space_toggles_the_loop_and_escape_is_panic() {
-        let mut r = rig(false);
-        assert!(!r.session.is_playing());
-        r.session.key_down("space", NONE, false);
-        assert!(r.session.is_playing());
-        assert!(r.block(4096) > 0.0, "the loop plays");
-        r.session.key_down("space", NONE, true);
-        assert!(r.session.is_playing(), "a repeat of space does not toggle again");
-        r.session.key_down("escape", NONE, false);
-        assert_eq!(r.block(64), 0.0, "panic silences everything");
-        r.session.key_down("space", NONE, false);
-        assert!(!r.session.is_playing());
-        r.session.stop();
-        assert!(!r.session.is_playing());
-    }
-
-    #[test]
-    fn the_probe_measures_press_to_block_times() {
-        let mut r = rig(true);
-        for _ in 0..5 {
-            r.session.key_down("z", NONE, false);
-            r.session.key_up("z", NONE);
-            r.block(256);
-            r.block(256);
-        }
-        let ms = r.session.take_latency_ms();
-        assert!(!ms.is_empty(), "samples were taken");
-        assert!(ms.iter().all(|m| *m >= 0.0 && *m < 1000.0), "{ms:?}");
-        assert!(r.session.take_latency_ms().is_empty(), "taken once");
-    }
-}
+mod tests;
