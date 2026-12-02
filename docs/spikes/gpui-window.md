@@ -82,8 +82,11 @@ What is not fully verified:
   ([log](data/gpui-window/weston-wayland.log)). That needed weston's GL renderer on the NVIDIA GPU (offscreen, nothing visible); weston's pixman renderer
   failed with GPUI's `Failed to create surface: PlatformNotSupported`, and with no seat GPUI panics. There is no software Vulkan driver (lavapipe) installed, so a GPU-less CI runner
   would need one. I could not drive move, resize, maximize, minimize or close on Wayland, because no compositor here accepts injected input.
-- **Hyprland:** not tested at all. It is the plan's main target. Needs a real Hyprland session, which the no-live-desktop rule forbids on this
-  machine, or a headless Hyprland (`hyprland` with the headless backend), which is not installed.
+- **Hyprland:** not tested. It is the plan's main target. Hyprland 0.56.2 is installed, and the live session runs it. I tried a second, private instance
+  (`env -i`, a private runtime directory, `AQ_BACKENDS=headless`). It did not take the headless backend: it tried DRM through libseat first (logind answered
+  "Device or resource busy", so it could not take the live seat) and then aborted with "no allocator available". Nothing changed in the live session (its Hyprland process kept running).
+  I did not retry, because a misconfigured second Hyprland near the live seat is a risk to Michael's desktop, and I removed the script. Michael
+  needs to check chromeless on Hyprland himself, or say how a headless Hyprland is to be run.
 
 ## Build finding: the crates.io build breaks on a new lockfile
 
