@@ -267,7 +267,7 @@ impl HotkeyTracker {
         if is_held || mods.is_shortcut() {
             return;
         }
-        if self.suppressed.iter().any(|k| *k == key) || self.held.iter().any(|h| h.key == key) {
+        if self.suppressed.contains(&key) || self.held.iter().any(|h| h.key == key) {
             return;
         }
         let Some(pad) = self.map.pad_for(&key) else { return };
