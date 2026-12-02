@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SongNotes Drum Machine
+Comment=Play, record and layer drum patterns with the keyboard
+Exec=drummachine
+Icon=drummachine
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=drummachine

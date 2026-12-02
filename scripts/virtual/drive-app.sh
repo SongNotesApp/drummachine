@@ -124,6 +124,28 @@ sleep 0.5
 wav=$out/export-mix.wav; say "exported file: $(stat -c %s "$wav" 2>/dev/null || echo missing) bytes, header $(head -c 4 "$wav" 2>/dev/null)"
 check "the exported file is a WAV" test "$(head -c 4 "$wav" 2>/dev/null)" = RIFF
 
+say "== other export formats (ffmpeg) =="
+fmt() { xdotool mousemove --window "$win" 778 63; sleep 0.2; xdotool click 1; sleep 0.3; }
+fmt; check "the Format chip moves to FLAC" expect_msg "Exports are FLAC files"
+shot 13-format-flac
+fmt; fmt; fmt; check "and cycles back around to WAV" expect_msg "Exports are WAV files"
+for ext in flac mp3 opus; do
+  xdotool mousemove --window "$win" 690 63; sleep 0.2; xdotool click 1; sleep 3
+  xdotool key ctrl+a; xdotool type --delay 20 "$out/export-mix.$ext"; xdotool key Return
+  check "the export dialog writes $ext" expect_msg "Exported $out/export-mix.$ext"
+  sleep 0.5
+  say "$ext: $(stat -c %s "$out/export-mix.$ext" 2>/dev/null || echo missing) bytes"
+done
+check "the FLAC file starts with fLaC" test "$(head -c 4 "$out/export-mix.flac" 2>/dev/null)" = fLaC
+check "the MP3 file is an MP3 stream" sh -c "head -c 3 '$out/export-mix.mp3' | grep -q ID3 || [ \"\$(head -c 2 '$out/export-mix.mp3' | od -An -tx1 | tr -d ' ')\" = fffb ]"
+check "the Opus file is an Ogg stream" test "$(head -c 4 "$out/export-mix.opus" 2>/dev/null)" = OggS
+if command -v ffprobe >/dev/null; then
+  say "flac: $(ffprobe -v error -show_entries stream=codec_name,sample_rate,channels,bits_per_raw_sample,duration -of csv=p=0 "$out/export-mix.flac")"
+  say "mp3: $(ffprobe -v error -show_entries stream=codec_name,sample_rate,channels,duration -of csv=p=0 "$out/export-mix.mp3")"
+  say "opus: $(ffprobe -v error -show_entries stream=codec_name,sample_rate,channels,duration -of csv=p=0 "$out/export-mix.opus")"
+fi
+shot 12-exported
+
 say "== window =="
 xdotool mousemove --window "$win" 100 16; sleep 0.2; xdotool click --repeat 2 --delay 80 1; sleep 0.8
 eval "$(xdotool getwindowgeometry --shell "$win")"; say "after a double click on the bar: ${WIDTH}x${HEIGHT} (was ${W}x${H})"

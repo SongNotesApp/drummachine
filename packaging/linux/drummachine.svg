@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Placeholder icon: a four by four pad grid. Replace with the SongNotes brand artwork when it exists. -->
+  <rect width="128" height="128" rx="24" fill="#14161c"/>
+  <g fill="#2b303b">
+    <rect x="16" y="16" width="20" height="20" rx="4"/><rect x="44" y="16" width="20" height="20" rx="4"/><rect x="72" y="16" width="20" height="20" rx="4"/><rect x="100" y="16" width="12" height="20" rx="4"/>
+    <rect x="16" y="44" width="20" height="20" rx="4"/><rect x="72" y="44" width="20" height="20" rx="4"/><rect x="100" y="44" width="12" height="20" rx="4"/>
+    <rect x="16" y="72" width="20" height="20" rx="4"/><rect x="44" y="72" width="20" height="20" rx="4"/><rect x="100" y="72" width="12" height="20" rx="4"/>
+    <rect x="44" y="100" width="20" height="12" rx="4"/><rect x="72" y="100" width="20" height="12" rx="4"/><rect x="100" y="100" width="12" height="12" rx="4"/>
+  </g>
+  <g fill="#e6a23c">
+    <rect x="44" y="44" width="20" height="20" rx="4"/><rect x="72" y="72" width="20" height="20" rx="4"/><rect x="16" y="100" width="20" height="12" rx="4"/>
+  </g>
+</svg>

@@ -1,0 +1,41 @@
+# nfpm config for the `drummachine` package, used by scripts/dist-linux.sh, which sets DRUMMACHINE_VERSION,
+# DRUMMACHINE_ARCH (amd64 or arm64) and DRUMMACHINE_BUNDLE (the staged archive directory).
+# NOT yet built or installed anywhere: nfpm is not on alien-blue (see docs/packaging.md).
+name: drummachine
+arch: "${DRUMMACHINE_ARCH}"
+platform: linux
+version: "${DRUMMACHINE_VERSION}"
+version_schema: semver
+release: "1"
+section: sound
+priority: optional
+maintainer: "Weird Brains LLC <m3talsmith@gmail.com>"
+vendor: "Weird Brains LLC"
+homepage: https://github.com/SongNotesApp/drummachine
+license: BSD-3-Clause
+description: "Play, record and layer drum patterns with the keyboard. Desktop app."
+conflicts: [drummachine-standalone, drummachine-bin]
+overrides:
+  deb:
+    # FLAC, MP3 and Opus export run the distro's ffmpeg; the app installs and exports WAV without it.
+    recommends: [ffmpeg]
+    depends: [libc6, libgcc-s1, libstdc++6, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libwayland-client0, libvulkan1, libfontconfig1, libfreetype6, libpipewire-0.3-0, "libasound2t64 | libasound2"]
+  rpm:
+    recommends: ["(ffmpeg or ffmpeg-free)"]
+    depends: [glibc, libgcc, libstdc++, libxkbcommon, libxkbcommon-x11, libxcb, libwayland-client, vulkan-loader, fontconfig, freetype, pipewire-libs, alsa-lib]
+  archlinux:
+    depends: [glibc, gcc-libs, libxkbcommon, libxkbcommon-x11, libxcb, wayland, vulkan-icd-loader, fontconfig, freetype2, libpipewire, alsa-lib]
+    optdepends: ["ffmpeg: export FLAC, MP3 and Opus"]
+contents:
+  - src: "${DRUMMACHINE_BUNDLE}/bin/drummachine"
+    dst: /usr/bin/drummachine
+    file_info: {mode: 0755}
+  - src: "${DRUMMACHINE_BUNDLE}/share/applications/drummachine.desktop"
+    dst: /usr/share/applications/drummachine.desktop
+  - src: "${DRUMMACHINE_BUNDLE}/share/icons/hicolor"
+    dst: /usr/share/icons/hicolor
+    type: tree
+  - src: "${DRUMMACHINE_BUNDLE}/LICENSE"
+    dst: /usr/share/licenses/drummachine/LICENSE
+  - src: "${DRUMMACHINE_BUNDLE}/README.md"
+    dst: /usr/share/doc/drummachine/README.md

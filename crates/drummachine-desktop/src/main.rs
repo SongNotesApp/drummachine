@@ -1,4 +1,4 @@
-//! SongNotes drum machine, desktop. `drummachine [--project DIR]`; with no project it opens the starter kit.
+//! SongNotes drum machine, desktop. `drummachine [--project DIR]`; with no project it opens the starter kit. `--version` and `--help` print and exit.
 //!
 //! Environment: `DRUMMACHINE_AUDIO` is `pipewire`, `none` or unset (the default device); `DRUMMACHINE_BUFFER` is a preferred device
 //! buffer in frames; `DRUMMACHINE_LOG` (or `DRUMMACHINE_LATENCY_LOG`) prints one press-to-block line per press and each message the window shows; `DRUMMACHINE_EXIT_AFTER_MS` quits (for scripts);
@@ -47,6 +47,19 @@ fn settings_path() -> Option<PathBuf> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag] = args.as_slice() {
+        match flag.as_str() {
+            "--version" | "-V" => {
+                println!("drummachine {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "--help" | "-h" => {
+                println!("drummachine {}\nusage: drummachine [--project DIR]\n  with no project the starter kit opens; --version and --help print and exit", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     let (project, store, folder) = load(&args)?;
     let output = Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref());
     let buffer = std::env::var("DRUMMACHINE_BUFFER").ok().and_then(|s| s.parse().ok());
