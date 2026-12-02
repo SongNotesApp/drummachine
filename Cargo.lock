@@ -5274,7 +5274,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -5978,9 +5978,9 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-audio-plugin"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f262c8013f2080803bc1238b96fd7c9528276fb64a7e2d8696bbbc23f76b9425"
+checksum = "6896a09df34da6604cc873fa6350906c9e8edffdcc1cc568a690eaf84bab9a23"
 dependencies = [
  "blake3",
  "weirdnet-dsp 0.2.1",

@@ -642,3 +642,28 @@ fn follow_tempo_toggles_per_pad_and_a_tempo_change_stretches_in_the_background()
     assert!(!r.session.pad_follows(0));
     assert!(r.session.toggle_follow(7).is_err() || r.session.pad_count() > 7);
 }
+
+#[test]
+fn the_pitch_and_duration_plugins_are_offered_and_change_the_exported_sound() {
+    let dir = temp_dir("pitch");
+    let mut r = rig(false);
+    let ids: Vec<&str> = r.session.registry().ids().collect();
+    assert!(ids.contains(&"weirdnet.pitch") && ids.contains(&"weirdnet.duration"));
+    let frames = |p: &std::path::Path| weirdnet_media::waveform::Waveform::from_wav(&std::fs::read(p).unwrap()).unwrap().frames();
+    let plain = dir.join("plain.wav");
+    r.session.export_pad(0, &plain).unwrap();
+    // Pitch up an octave with the length kept: the same number of frames.
+    r.session.add_plugin(0, "weirdnet.pitch").unwrap();
+    let Param::Float(st) = r.session.nudge_param(0, 0, "semitones", 1).unwrap() else { panic!() };
+    assert!(st > 0.0);
+    let shifted = dir.join("shifted.wav");
+    r.session.export_pad(0, &shifted).unwrap();
+    assert_eq!(frames(&shifted), frames(&plain), "preserve_length keeps the length");
+    // Duration: a ratio above 1 makes it longer.
+    r.session.add_plugin(0, "weirdnet.duration").unwrap();
+    r.session.nudge_param(0, 1, "ratio", 1).unwrap();
+    let long = dir.join("long.wav");
+    r.session.export_pad(0, &long).unwrap();
+    assert!(frames(&long) > frames(&plain), "a ratio above 1 lengthens the sound");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

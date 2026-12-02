@@ -2,6 +2,15 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P5b, the pitch plugin
+
+- What changed: released `weirdnet-audio-plugin` 0.3.0 with `weirdnet.pitch` (semitones, cents, preserve_length, quality). The drum machine uses it from the pad plugin panel like any other plugin (the panel lists whatever the registry has, so pitch and duration appear with no UI change). With `preserve_length` on, the length stays and Signalsmith Stretch moves the pitch; off, the sound is resampled (cubic) and the length changes by 1 / ratio.
+- Deviation from the plan: the plan puts pitch in the instrument chain, before the follow-tempo stretch. The window edits the pad's (key) chain, which runs after the stretch, so a pitch change on a follow-tempo pad redoes that pad's stretch jobs. The model already has the instrument chain; showing it in the window is not built. Nothing else depends on this.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace` (adds a session test: both plugins are offered; pitch keeps the exported length; duration with a ratio above 1 lengthens it). CI below.
+- Not tested: quality by ear; the pitch UI in the virtual display (the session test covers the logic through the same calls as the buttons).
+- Next: P7 (Android) needs the Android toolchain; P8 (MP3, Opus, FLAC export, packaging); P6 and later stop at the collaboration boundary.
+
+
 ## 2026-12-02: P5, the duration plugin and follow-tempo
 
 - What changed:
