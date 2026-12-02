@@ -159,29 +159,9 @@ pub fn render(
     let rate = spec.sample_rate;
     let tempo: Tempo = project.tempo;
 
-    let mut sound_of: BTreeMap<KeyId, u32> = BTreeMap::new();
-    let mut sounds = Vec::new();
-    for key in &project.keys {
-        if let Some(w) = key_sound(project, key.id, store, registry, spec)? {
-            sound_of.insert(key.id, sounds.len() as u32);
-            sounds.push(w);
-        }
-    }
+    let (sounds, sound_of) = key_sounds(project, store, registry, spec)?;
 
-    let mut events = Vec::with_capacity(placement.hits.len());
-    for (offset, hit) in &placement.hits {
-        let Some(&sound) = sound_of.get(&hit.key) else { continue };
-        let key = project.key(hit.key).expect("validated");
-        let start = offset + hit.at;
-        let at = tempo.tick_to_frame(start, rate);
-        let mut ev = SceneEvent::new(at, sound);
-        if key.trigger == Trigger::Gate
-            && let Some(len) = hit.length
-        {
-            ev = ev.with_gate(tempo.tick_to_frame(start + len, rate).saturating_sub(at).max(1));
-        }
-        events.push(ev);
-    }
+    let events = hit_events(project, &placement.hits, &sound_of, rate);
 
     let scene = Arc::new(Scene::new(rate, spec.channels, sounds, events, spec.release_frames())?);
     let span = tempo.tick_to_frame(placement.span_ticks, rate) as usize;
@@ -212,4 +192,61 @@ pub fn to_wav(wave: &Waveform, format: WavFormat) -> Vec<u8> {
 /// Converts a waveform to the 16-bit PCM type of `weirdnet-media`, for code that works in it.
 pub fn to_pcm(wave: &Waveform) -> Pcm {
     wave.to_pcm()
+}
+
+/// Every key's sound (keys with no instrument have none) and which scene sound belongs to which key.
+pub fn key_sounds(
+    project: &Project,
+    store: &dyn ContentStore,
+    registry: &Registry,
+    spec: &RenderSpec,
+) -> Result<(Vec<Waveform>, BTreeMap<KeyId, u32>), CoreError> {
+    let mut sound_of = BTreeMap::new();
+    let mut sounds = Vec::new();
+    for key in &project.keys {
+        if let Some(w) = key_sound(project, key.id, store, registry, spec)? {
+            sound_of.insert(key.id, sounds.len() as u32);
+            sounds.push(w);
+        }
+    }
+    Ok((sounds, sound_of))
+}
+
+/// Scene events for hits placed at `(offset ticks, hit)`: one tick-to-frame conversion each, so nothing drifts.
+fn hit_events(project: &Project, hits: &[(Tick, Hit)], sound_of: &BTreeMap<KeyId, u32>, rate: u32) -> Vec<SceneEvent> {
+    let tempo: Tempo = project.tempo;
+    let mut events = Vec::with_capacity(hits.len());
+    for (offset, hit) in hits {
+        let Some(&sound) = sound_of.get(&hit.key) else { continue };
+        let key = project.key(hit.key).expect("validated");
+        let start = offset + hit.at;
+        let at = tempo.tick_to_frame(start, rate);
+        let mut ev = SceneEvent::new(at, sound);
+        if key.trigger == Trigger::Gate
+            && let Some(len) = hit.length
+        {
+            ev = ev.with_gate(tempo.tick_to_frame(start + len, rate).saturating_sub(at).max(1));
+        }
+        events.push(ev);
+    }
+    events
+}
+
+/// The step loop as a looping scene for the live engine, and which scene sound each key plays (the sound index of a press).
+///
+/// The loop is a whole number of frames, `round(loop ticks to frames)`: at most half a frame different from the exact length, so the live
+/// tempo is within one part in `2 * loop frames` of the nominal one. Events inside the loop are on their exact frames.
+pub fn loop_scene(
+    project: &Project,
+    store: &dyn ContentStore,
+    registry: &Registry,
+    spec: &RenderSpec,
+) -> Result<(Scene, BTreeMap<KeyId, u32>), CoreError> {
+    project.validate()?;
+    let (sounds, sound_of) = key_sounds(project, store, registry, spec)?;
+    let hits: Vec<(Tick, Hit)> = project.loop_.hits.iter().map(|h| (0, *h)).collect();
+    let events = hit_events(project, &hits, &sound_of, spec.sample_rate);
+    let frames = project.tempo.tick_to_frame(project.loop_.ticks(), spec.sample_rate).max(1);
+    let scene = Scene::new(spec.sample_rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(frames)?;
+    Ok((scene, sound_of))
 }

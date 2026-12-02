@@ -56,6 +56,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-queue"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
 name = "drummachine-core"
 version = "0.0.1"
 dependencies = [
@@ -190,10 +205,11 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "weirdnet-audio-engine"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "982f9b73f6e418d58d7f37bac42aaa8eeee6ff8dfa8b6f04819c7b175bedd0d1"
+checksum = "9e4285d9e14ef2ba7803fc96f6acabe0d4a4b1db5d8df3174b80aee861fe2de2"
 dependencies = [
+ "crossbeam-queue",
  "weirdnet-media",
 ]
 
