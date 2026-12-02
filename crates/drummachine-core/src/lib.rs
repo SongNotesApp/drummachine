@@ -20,6 +20,7 @@ pub mod model;
 pub mod quantize;
 pub mod record;
 pub mod render;
+pub mod settings;
 pub mod starter;
 pub mod time;
 

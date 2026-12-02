@@ -194,6 +194,11 @@ impl HotkeyMap {
         self.keys.iter().find(|(_, p)| **p == pad).map(|(k, _)| k.as_str())
     }
 
+    /// Every binding, as a key and its pad.
+    pub fn bindings(&self) -> impl Iterator<Item = (&str, PadId)> {
+        self.keys.iter().map(|(k, p)| (k.as_str(), *p))
+    }
+
     /// How many keys are bound.
     pub fn len(&self) -> usize {
         self.keys.len()
