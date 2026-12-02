@@ -1,7 +1,7 @@
 # Spike 3: signalsmith-stretch against timestretch and wsola on drums
 
 Date: 2 Dec 2026. Code: [spikes/stretch](../../spikes/stretch). Raw tables: [data/stretch-run.md](data/stretch-run.md).
-Listening files: [data/stretch-audio](data/stretch-audio). Plan: P0 spike 3, collab-free main plan question 3 (start with
+Listening files: [data/stretch-audio](data/stretch-audio). Plan: P0 spike 3 and main plan question 3 (start with
 signalsmith-stretch, confirm it).
 
 ## Verdict
@@ -44,9 +44,10 @@ kick reads 50.17 Hz), so read them against that.
 | timestretch | within 1.5 cents | +77 / +5.6 / +6.0 / +6.2 |
 | wsola (resample, then stretch) | within 0.1 cents | +199 / +9 / +4 / +2 |
 
-Under time stretch the tone kept its pitch within 1.2 cents for every backend except that wsola and signalsmith's cheaper preset
-showed large spectral differences (see the raw table). The drum loop's onset timing under a +/-5 semitone shift stayed within 1.2 ms
-for signalsmith and timestretch and 8.8 to 14.7 ms for wsola.
+Under time stretch the tone's pitch was unchanged (0.0 cents) for every backend. Its spectrum distance from the input differs a lot:
+wsola 0.2 to 0.7 dB, timestretch 1.6 to 2.7, signalsmith default 7.7 to 20, 20 ms blocks 13.6 to 25, cheaper preset 23 to 43. So
+signalsmith changes a steady tone's spectrum most; I cannot say how that sounds without listening. The drum loop's mean onset timing
+under a +/-5 semitone shift stayed within 1.3 ms for signalsmith and timestretch and was 8.8 to 12.1 ms for wsola.
 
 Speed (2 s loop, release build, mean of 20 runs):
 
