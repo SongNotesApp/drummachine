@@ -23,12 +23,18 @@ macro_rules! id {
     };
 }
 
-id!(/// A sound in the project.
-    InstrumentId(u32));
-id!(/// A pad key: a column of the interface.
-    KeyId(u32));
-id!(/// One recorded pass of the loop.
-    PassId(u32));
+id!(
+    /// A sound in the project.
+    InstrumentId(u32)
+);
+id!(
+    /// A pad key: a column of the interface.
+    KeyId(u32)
+);
+id!(
+    /// One recorded pass of the loop.
+    PassId(u32)
+);
 
 /// Where a sound came from. Provenance only: the audio is in the content store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
