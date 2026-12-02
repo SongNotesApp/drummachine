@@ -5,7 +5,7 @@
 
 use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
-use crate::model::{ChainStep, Hit, KeyId, Param, PassId, Project, Trigger};
+use crate::model::{ChainStep, Hit, Instrument, KeyId, Param, PassId, PatternKey, Project, StretchQuality, Trigger};
 use crate::time::{Tempo, Tick};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -76,10 +76,6 @@ fn instance(step: &ChainStep) -> PluginInstance {
     PluginInstance { plugin: step.plugin.clone(), values, bypass: step.bypass }
 }
 
-fn chain(steps: &[&[ChainStep]]) -> Vec<PluginInstance> {
-    steps.iter().flat_map(|s| s.iter()).map(instance).collect()
-}
-
 /// The sound a key plays: its instrument's audio in the render format, through the instrument's chain and then the key's.
 /// `None` when the key has no instrument.
 pub fn key_sound(
@@ -89,12 +85,53 @@ pub fn key_sound(
     registry: &Registry,
     spec: &RenderSpec,
 ) -> Result<Option<Waveform>, CoreError> {
+    let Some((inst, key)) = sound_parts(project, key)? else { return Ok(None) };
+    let wave = decode(inst, store, spec)?;
+    Ok(Some(apply_chain(registry, &wave, &full_chain(project, inst, key))?))
+}
+
+/// A key's instrument and the key, or `None` when the key has no instrument.
+pub(crate) fn sound_parts(project: &Project, key: KeyId) -> Result<Option<(&Instrument, &PatternKey)>, CoreError> {
     let key = project.key(key).ok_or_else(|| invalid(format!("there is no key {}", key.0)))?;
     let Some(inst_id) = key.instrument else { return Ok(None) };
     let inst = project.instrument(inst_id).ok_or_else(|| invalid(format!("key {} uses a missing instrument", key.id.0)))?;
-    let wave = Waveform::from_wav(&store.get(&inst.source)?)?;
-    let wave = convert(wave, spec)?;
-    Ok(Some(apply_chain(registry, &wave, &chain(&[&inst.chain, &key.chain]))?))
+    Ok(Some((inst, key)))
+}
+
+/// The instrument's audio from the store, in the render format.
+pub(crate) fn decode(inst: &Instrument, store: &dyn ContentStore, spec: &RenderSpec) -> Result<Waveform, CoreError> {
+    convert(Waveform::from_wav(&store.get(&inst.source)?)?, spec)
+}
+
+/// How many times as long a follow-tempo instrument's sound is at the project's tempo: `reference_bpm / bpm`, kept inside the duration
+/// plugin's range and rounded to a step of half a percent (so a drag of the tempo makes few distinct sounds, and live and export agree).
+/// `None` for an instrument that does not follow the tempo, or when the ratio is 1.
+pub fn follow_ratio(project: &Project, inst: &Instrument) -> Option<f64> {
+    let f = inst.follow_tempo?;
+    let ratio = ((f.reference_bpm / project.tempo.bpm).clamp(0.25, 4.0) * 200.0).round() / 200.0;
+    (ratio != 1.0).then_some(ratio)
+}
+
+fn follow_step(project: &Project, inst: &Instrument) -> Option<ChainStep> {
+    let ratio = follow_ratio(project, inst)?;
+    let quality = match inst.follow_tempo?.quality {
+        StretchQuality::Fast => "fast",
+        StretchQuality::Good | StretchQuality::Best => "good",
+    };
+    Some(ChainStep::new("weirdnet.duration").choice("mode", "stretch").float("ratio", ratio).choice("quality", quality))
+}
+
+/// The instrument's chain and then the key's, without any follow-tempo stretch.
+pub(crate) fn plain_chain(inst: &Instrument, key: &PatternKey) -> Vec<PluginInstance> {
+    inst.chain.iter().chain(key.chain.iter()).map(instance).collect()
+}
+
+/// The instrument's chain, the follow-tempo stretch if there is one, then the key's chain: the order of the plan.
+pub(crate) fn full_chain(project: &Project, inst: &Instrument, key: &PatternKey) -> Vec<PluginInstance> {
+    let mut steps: Vec<ChainStep> = inst.chain.clone();
+    steps.extend(follow_step(project, inst));
+    steps.extend(key.chain.iter().cloned());
+    steps.iter().map(instance).collect()
 }
 
 fn convert(wave: Waveform, spec: &RenderSpec) -> Result<Waveform, CoreError> {
@@ -201,10 +238,18 @@ pub fn key_sounds(
     registry: &Registry,
     spec: &RenderSpec,
 ) -> Result<(Vec<Waveform>, BTreeMap<KeyId, u32>), CoreError> {
+    key_sounds_with(project, &mut |key| key_sound(project, key, store, registry, spec))
+}
+
+/// Like [`key_sounds`], with `supply` giving each key's sound (the live side supplies cached or stand-in sounds).
+pub fn key_sounds_with(
+    project: &Project,
+    supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
+) -> Result<(Vec<Waveform>, BTreeMap<KeyId, u32>), CoreError> {
     let mut sound_of = BTreeMap::new();
     let mut sounds = Vec::new();
     for key in &project.keys {
-        if let Some(w) = key_sound(project, key.id, store, registry, spec)? {
+        if let Some(w) = supply(key.id)? {
             sound_of.insert(key.id, sounds.len() as u32);
             sounds.push(w);
         }
@@ -267,6 +312,16 @@ pub fn looping_scene(
     spec: &RenderSpec,
     source: &LoopSource,
 ) -> Result<LoopingScene, CoreError> {
+    looping_scene_with(project, spec, source, &mut |key| key_sound(project, key, store, registry, spec))
+}
+
+/// Like [`looping_scene`], with `supply` giving each key's sound.
+pub fn looping_scene_with(
+    project: &Project,
+    spec: &RenderSpec,
+    source: &LoopSource,
+    supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
+) -> Result<LoopingScene, CoreError> {
     project.validate()?;
     let (hits, loop_ticks): (Vec<(Tick, Hit)>, Tick) = match source {
         LoopSource::Loop => {
@@ -295,7 +350,7 @@ pub fn looping_scene(
             (hits.iter().map(|h| (0, *h)).collect(), ticks)
         }
     };
-    let (sounds, sound_of) = key_sounds(project, store, registry, spec)?;
+    let (sounds, sound_of) = key_sounds_with(project, supply)?;
     let events = hit_events(project, &hits, &sound_of, spec.sample_rate);
     let loop_frames = project.tempo.tick_to_frame(loop_ticks, spec.sample_rate).max(1);
     let scene = Scene::new(spec.sample_rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(loop_frames)?;

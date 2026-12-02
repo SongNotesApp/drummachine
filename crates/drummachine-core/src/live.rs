@@ -11,7 +11,8 @@ use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
 use crate::hotkeys::{PadEvent, PadId};
 use crate::model::{KeyId, Project, Trigger};
-use crate::render::{LoopSource, RenderSpec, looping_scene};
+use crate::render::{LoopSource, RenderSpec, looping_scene_with};
+use crate::sounds::SoundBank;
 use crate::time::Tick;
 use std::collections::BTreeMap;
 use weirdnet_audio_engine::{Command, Engine, EngineAudio, EngineOptions, Event, SinkConfig, Timing, engine};
@@ -30,6 +31,7 @@ pub enum LiveEvent {
 
 /// The control half of the live engine for one project.
 pub struct Live {
+    bank: SoundBank,
     control: Engine,
     spec: RenderSpec,
     pads: Vec<KeyId>,
@@ -54,7 +56,19 @@ impl Live {
     pub fn new(config: SinkConfig, options: EngineOptions) -> Result<(Live, EngineAudio), CoreError> {
         let (control, audio) = engine(config, options).map_err(|e| invalid(e.to_string()))?;
         let spec = RenderSpec::new(config.sample_rate, config.channels);
-        Ok((Live { control, spec, pads: Vec::new(), sound_of: BTreeMap::new(), gate: BTreeMap::new(), loop_frames: 0, loop_ticks: 0 }, audio))
+        Ok((
+            Live {
+                bank: SoundBank::standard(),
+                control,
+                spec,
+                pads: Vec::new(),
+                sound_of: BTreeMap::new(),
+                gate: BTreeMap::new(),
+                loop_frames: 0,
+                loop_ticks: 0,
+            },
+            audio,
+        ))
     }
 
     /// The format the engine renders in.
@@ -75,7 +89,9 @@ impl Live {
     /// change to the project, and to change what plays (the step loop, a pass, the timeline, or the hits a recording builds on). On an
     /// error nothing changes.
     pub fn set_source(&mut self, project: &Project, store: &dyn ContentStore, registry: &Registry, source: &LoopSource) -> Result<(), CoreError> {
-        let looped = looping_scene(project, store, registry, &self.spec, source)?;
+        self.bank.begin();
+        let (bank, spec) = (&self.bank, self.spec);
+        let looped = looping_scene_with(project, &spec, source, &mut |key| bank.sound(project, key, store, registry, &spec))?;
         let (scene, sound_of) = (looped.scene, looped.sound_of);
         self.loop_frames = looped.loop_frames;
         self.loop_ticks = looped.loop_ticks;
@@ -84,6 +100,21 @@ impl Live {
         self.gate = project.keys.iter().map(|k| (k.id, k.trigger == Trigger::Gate)).collect();
         self.sound_of = sound_of;
         Ok(())
+    }
+
+    /// How many stretched sounds are still being made in the background (follow-tempo instruments after a tempo change).
+    pub fn stretch_pending(&self) -> usize {
+        self.bank.pending()
+    }
+
+    /// True once when the background stretches the last `set_source` waited for are done: call `set_source` again to hear them.
+    pub fn poll_stretch(&self) -> bool {
+        self.bank.poll_ready()
+    }
+
+    /// The sound bank, for its numbers.
+    pub fn bank(&self) -> &SoundBank {
+        &self.bank
     }
 
     /// The key a pad plays.

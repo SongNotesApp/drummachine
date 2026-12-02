@@ -21,6 +21,7 @@ pub mod quantize;
 pub mod record;
 pub mod render;
 pub mod settings;
+pub mod sounds;
 pub mod starter;
 pub mod time;
 
@@ -32,6 +33,7 @@ pub use model::{
     Timeline, Trigger,
 };
 pub use quantize::{Grid, Quantize, snap};
+pub use sounds::SoundBank;
 pub use time::{TICKS_PER_BEAT, Tempo, Tick};
 
 /// The crate version, for front ends to show.
