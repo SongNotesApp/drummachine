@@ -99,6 +99,19 @@ xdotool key Escape; check "Escape cancels learning" expect_msg "Rebinding cancel
 shot 08-rebound
 saved=$(grep -c '"m"' "$out/settings.json" 2>/dev/null); say "settings file mentions the new key: $saved"; check "the rebinding was saved" test "${saved:-0}" -ge 1
 
+say "== file dialog (portal) =="
+before=$(xdotool search --onlyvisible --name '.' 2>/dev/null | wc -l)
+xdotool mousemove --window "$win" 690 63; sleep 0.2; xdotool click 1; sleep 4
+after=$(xdotool search --onlyvisible --name '.' 2>/dev/null | wc -l)
+shot 09-dialog
+say "visible windows before/after clicking Export WAV: $before/$after"
+if [ "$after" -gt "$before" ]; then say "INFO the save dialog opened in the virtual display"; else say "INFO no dialog window appeared (portal dialogs are not testable here; verified by hand only)"; fi
+xdotool key ctrl+a; xdotool type --delay 20 "$out/export-mix.wav"; xdotool key Return
+check "the export dialog writes the mix" expect_msg "Exported"
+sleep 0.5
+wav=$out/export-mix.wav; say "exported file: $(stat -c %s "$wav" 2>/dev/null || echo missing) bytes, header $(head -c 4 "$wav" 2>/dev/null)"
+check "the exported file is a WAV" test "$(head -c 4 "$wav" 2>/dev/null)" = RIFF
+
 say "== window =="
 xdotool mousemove --window "$win" 100 16; sleep 0.2; xdotool click --repeat 2 --delay 80 1; sleep 0.8
 eval "$(xdotool getwindowgeometry --shell "$win")"; say "after a double click on the bar: ${WIDTH}x${HEIGHT} (was ${W}x${H})"

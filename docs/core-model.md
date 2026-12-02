@@ -36,3 +36,12 @@
 `tests/golden.rs` renders a small project (kick, snare, hat, a gated pad, one muted pass, a chain) to the timeline and compares it with `tests/golden/timeline.wav` byte for byte, and the saved project with `tests/golden/project.json`. The test sounds are built from additions and multiplications only, and the chain uses gain 0 dB with invert, so the bytes do not depend on a platform's maths library (`sin`, `powf` and the like can differ by a bit). A second test renders on one machine twice and again with other block sizes and demands identical bytes.
 
 To regenerate after a deliberate change: `UPDATE_GOLDEN=1 cargo test -p drummachine-core --test golden`, then review the diff.
+
+## Recording, passes and editing (P4)
+
+- A **pass** is one trip around the loop. Its hits are the base (the newest pass's hits, or the loop's own if there is no pass yet) plus what was pressed. **Overdub** adds presses; **Replace** first clears the hits of the pads pressed in that trip.
+- Presses are stored with their raw position (`raw_at`) until the pass is committed. Snap (`quantize::snap`) moves a hit to the nearest grid line (ties go later), with a strength blend and wrap-around near the loop end. *Snap again* re-snaps the newest pass from the raw positions under the current grid and strength; *Commit* makes the snap permanent.
+- A trip with no presses makes no pass. A new pass plays from the next trip; the press itself sounds at real time. Latency compensation (`record.latency_ms`, default 0) shifts presses earlier: the app cannot read the device's output latency, so it is manual.
+- A pass can be muted, deleted, or removed (undo). The timeline is the ordered list of passes; the song view plays it (looping the timeline).
+- `Live::set_source(project, store, registry, &LoopSource)` plays the step loop, the newest pass, the timeline, or given hits, keeping the cursor. `Live::position_at(ns, latency_frames)` turns a press time into a loop position.
+- Local settings (`settings.rs`): pad keys per project, hot key preset and recording options, layered under the project and stored per user (`$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).

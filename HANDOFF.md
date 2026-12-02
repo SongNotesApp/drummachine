@@ -2,6 +2,18 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P4, the full desktop UI and recording
+
+- What changed:
+  - Core: recording a pass (overdub or replace, snap with strength, raw positions kept until commit), pass operations (undo, mute, delete, snap again, commit), project editing (steps, sounds from WAV files, plugin chains, gate or one-shot, pad names), scenes that loop a pass, the timeline or given hits, and local settings for pad keys. All in `drummachine-core`, tested without a display.
+  - Desktop: the window now has the header (play, stop, record, undo pass, tempo, open, save, export WAV), what plays (loop, newest pass, song), snap controls and recording mode, pad columns with a waveform, key chip, step stepper, load or export sound, gate toggle and a plugin panel, a key-conflict bar (swap or take), a loop strip with a ruler, a timeline strip (click a pass to mute, right-click to remove), and a status line. Shortcuts: Ctrl+R record, Ctrl+Z undo pass, Ctrl+S save, Ctrl+O open, Ctrl+E export, Up and Down tempo. Open, Save and Export use the system file dialog (portal).
+  - `Session` stays the tested library; `app.rs` only draws it. `DRUMMACHINE_LOG` also prints each status message (the drive script reads them).
+  - `scripts/virtual/drive-app.sh` now also records a pass, undoes it, learns and conflicts a key, checks the saved settings, and exports the mix through the real file dialog.
+- Checks: fmt, clippy `-D warnings` and `cargo test --workspace` pass (core 82, desktop 39, plus golden, live, render and edit suites). CI green for 892f845 and 474912f. The virtual-display run (release build, buffer 256, null sink) passed every check: hot key, click, chord, loop, gate, modifier release, 25 latency samples (median 2.4 ms, p90 4.1 ms, max 5.3 ms to block start), recording a pass, undo, rebinding, a taken key, Escape, a saved setting, an exported 24-bit WAV (RIFF, 684 KB), maximize and close. Screenshots are in the run folder, read by me.
+- Not tested: Open and Save through the file dialog (same code path as Export, but only Export was driven), real audio hardware, other hotkey presets, large projects (a scene rebuild runs on the UI thread), non-WAV sounds, the song view by ear.
+- Left in the UI: waveform is peaks only (no trim), plugin parameters use steppers (no sliders), tempo has no text entry, pad rename has no text input (the session API exists), Qwertz, Azerty, Dvorak and Colemak presets, MP3, Opus and FLAC sounds and export (P8).
+- Next: P5, the duration plugin and follow-tempo.
+
 ## 2026-12-02: P3, the live engine and the desktop window
 
 - What changed:

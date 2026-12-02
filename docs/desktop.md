@@ -10,6 +10,7 @@
 | `audio` | `audio.rs` | Opens the output (`DRUMMACHINE_AUDIO`: unset for the default device, `pipewire`, `none`), reads its format, builds the engine for it, loads the project and starts the stream. |
 | `window` | `window.rs` | Which controls to draw (close only under a tiling manager) and which resize edge a point is on. |
 | `layout` | `layout.rs` | Grid size for N pads, and where pad N sits (pad 1 is the bottom left, like the left-hand keys). |
+| `session/` | `session/ops.rs`, `recording.rs` | Editing (steps, sounds, plugins, tempo, gate), passes (undo, mute, snap again, commit), key learning and conflicts, save, open and export, and the recorder for presses. |
 | `app` | `app.rs` (binary) | The GPUI view. It forwards events to the session and draws what the session says. A 4 ms task polls the engine's events so a pad lights when its sound starts and goes dark when it ends. |
 
 The window is chromeless (no title bar from the window manager, `WindowDecorations::Client`): it draws its own bar, min, max and close buttons
@@ -24,12 +25,20 @@ because on X11 the move grabs the pointer and a double click would not arrive. U
 - Space plays and pauses the loop. Escape is panic: every voice stops. Shortcut keys (control, alt, super) do not play pads.
 - A mouse press on a pad plays it, and a release anywhere releases it.
 
+## What is on screen
+
+Header (Play/Pause, Stop, Rec, Undo pass, tempo, Open, Save, Export WAV); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (a row per pad, 16 cells, click to toggle a step) with a ruler; the timeline strip; the status line.
+Shortcuts: Ctrl+R arms recording, Ctrl+Z removes the newest pass, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
+Click a pad's key chip and press a key to rebind it; a key another pad has asks to swap or take it; Escape cancels. Bindings are saved in the local settings.
+
+To record: press Rec (or Ctrl+R), start the loop, press pads; when the loop comes round the pass is added to the timeline and plays from the next trip.
+
 ## Running it
 
 `drummachine-desktop` opens the starter kit (eight synthesized sounds, 100 BPM, a 16-step beat); `drummachine-desktop --project DIR` opens a project folder.
 Master volume starts at 0.8 and the engine does not limit, so a loud project plus many pads can clip.
 
-Variables: `DRUMMACHINE_AUDIO`, `DRUMMACHINE_BUFFER` (preferred device buffer in frames), `DRUMMACHINE_LATENCY_LOG` (one `press-to-block` line per press) and
+Variables: `DRUMMACHINE_AUDIO`, `DRUMMACHINE_BUFFER` (preferred device buffer in frames), `DRUMMACHINE_CONFIG` (settings file), `DRUMMACHINE_LOG` (a `press-to-block` line per press and each status message; `DRUMMACHINE_LATENCY_LOG` still works) and
 `DRUMMACHINE_EXIT_AFTER_MS` (quit after a time, for scripts).
 
 System packages for building (Ubuntu): `libasound2-dev libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libwayland-dev libxkbcommon-dev
@@ -43,6 +52,9 @@ a private PipeWire with one null sink, openbox, and the app on the PipeWire host
 - silence before a press; a key, a mouse click, a chord, the loop and a gate pad all sound; a control-modified key does not;
 - the loop stops when paused and the gate pad is silent after its key goes up, also when a modifier change released it;
 - press-to-block time over a run of taps;
+- arm recording, play and press pads for a trip, and the pass is made; undo removes it, and with none says so;
+- clicking a key chip, rebinding to a free key (new key plays, old one does not), a taken key reports the conflict, Escape cancels, and the setting is saved;
+- Export WAV through the real file dialog (the portal dialog opens in the virtual display; the script types a path) writes a RIFF file;
 - a double click on the bar maximizes; the close button exits the app.
 
 It writes `report.txt`, the app log and screenshots (of the virtual display only) to `OUT_DIR`, and exits non-zero if a check fails.
@@ -68,3 +80,5 @@ Samples are every press in a run: 60 taps plus about ten presses from the earlie
 What this does not include: the device's own output latency after the block starts (a null sink has none; real hardware adds its buffer and its converter), the time
 from the physical key to the app (X server and GPUI), and what the speaker does. Total key-to-ear time on real hardware is this plus the output latency.
 The P0 spike (`docs/spikes/gpui-window.md`) measured the handler side separately. These numbers are from a null sink and say nothing about real devices.
+
+Re-run with the P4 window (release build, buffer 256 frames, 25 measured presses of about 40): median 2.42 ms, p90 4.11 ms, max 5.32 ms. In a debug build the busier window drops more samples as unmeasurable, so use `PROFILE=release` for latency.

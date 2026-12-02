@@ -3,7 +3,7 @@
 A drum machine for [SongNotes](https://github.com/SongNotesApp), by [Weird Brains](https://weirdbrains.com). Rust core, GPUI desktop (Linux) and a
 Flutter app on Android.
 
-Status: P3 (live engine, a playable desktop window with pads and hot keys). Nothing is shipped yet.
+Status: P4 (live engine, desktop app with recording, passes, timeline, steps, sounds, plugins, project files, WAV export and key rebinding). Nothing is shipped yet.
 
 ## Layout
 
