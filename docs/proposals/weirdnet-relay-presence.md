@@ -58,8 +58,8 @@ info output (enabled, record count, publishes refused). No new network ports.
 ### Dependencies and size
 
 No new crate beyond `weirdnet-service` (feature set as in the spike) and the `weirdnet-net` pin the relay already has (`=0.8.2`).
-The service is about the size of the spike's `directory` module; the spike's tests port over (publish, expiry, tombstone, ban, rate limit,
-paging, signature rejection).
+The spike's `directory.rs` (209 lines) is the starting point. The relay's unit tests would cover publish, expiry, tombstone, ban, rate limit,
+paging and signature rejection (the spike exercises these in its scenario run, `src/main.rs`, not as unit tests).
 
 ## Not in this proposal
 
