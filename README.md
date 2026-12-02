@@ -8,6 +8,7 @@ Status: P8 (FLAC, MP3 and Opus export, a typed tempo, a resizable loop strip and
 ## Layout
 
 - `crates/drummachine-core`: project model, loop and timeline logic, the offline renderer, the live wrapper (`live`), the starter kit and the project file. No UI. See `docs/core-model.md`.
+- `crates/drummachine-session`: the session shared by the shells: live project, hot keys, recording, passes, editing, files and export, with no window or audio device.
 - `crates/drummachine-desktop`: the GPUI desktop shell: a chromeless window with a pad grid, hot keys, mouse pads and a play control. See `docs/desktop.md`.
 - `spikes/`: throwaway spike code, outside the workspace.
 - `docs/spikes/`: spike results.

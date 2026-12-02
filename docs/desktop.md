@@ -1,6 +1,6 @@
 # The desktop app
 
-`drummachine-desktop` is the GPUI shell. Everything that is not the window is a plain library, tested without a display.
+`drummachine-desktop` is the GPUI shell. Everything that is not the window is a plain library, tested without a display: the session is in the `drummachine-session` crate (shared with the Android bridge) and re-exported here.
 
 ## Shape
 

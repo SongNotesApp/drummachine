@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/drummachine-core",
+    "crates/drummachine-session",
     "crates/drummachine-desktop",
 ]
 # Spike code lives in spikes/, each spike is its own workspace and never ships.
@@ -18,6 +19,7 @@ publish = false
 
 [workspace.dependencies]
 drummachine-core = { path = "crates/drummachine-core" }
+drummachine-session = { path = "crates/drummachine-session" }
 weirdnet-audio-plugin = "0.3.0"
 weirdnet-audio-engine = "0.3.0"
 blake3 = "1"

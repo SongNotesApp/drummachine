@@ -1,0 +1,19 @@
+[package]
+name = "drummachine-session"
+description = "SongNotes drum machine: the session (live project, keys, recording, editing, export) shared by the desktop and phone shells. No window, no audio device."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+drummachine-core.workspace = true
+weirdnet-audio-engine.workspace = true
+weirdnet-audio-plugin.workspace = true
+weirdnet-media.workspace = true
