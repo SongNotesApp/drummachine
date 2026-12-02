@@ -1,0 +1,27 @@
+cpal 0.18.2 PipeWire host, private PipeWire 1.6.9, null sink, 48 kHz stereo f32, 20 s per size, one impulse every 250 ms
+| buffer (frames) | nominal | callback interval mean / sd / p99 / max (ms) | frames per callback | impulses out / back | cpal-timestamp round trip mean / sd / min / p99 / max (ms) | engine write-to-read round trip mean / sd / min / p99 / max (ms) | xruns | other errors |
+|---|---|---|---|---|---|---|---|---|
+stream message: Device disconnected
+stream message: Device disconnected
+| 64 | 1.33 ms | 1.33 / 0.01 / 1.34 / 1.58 | 64..64 | 79 / 79 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 2.67 / 0.00 / 2.66 / 2.68 / 2.68 | 0 | 2 |
+stream message: Device disconnected
+stream message: Device disconnected
+| 128 | 2.67 ms | 2.67 / 0.00 / 2.68 / 2.75 | 128..128 | 79 / 79 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 5.34 / 0.00 / 5.32 / 5.34 / 5.35 | 0 | 2 |
+stream message: Device disconnected
+stream message: Device disconnected
+| 256 | 5.33 ms | 5.33 / 0.02 / 5.35 / 5.69 | 256..256 | 79 / 79 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 10.67 / 0.01 / 10.65 / 10.69 / 10.70 | 0 | 2 |
+stream message: Device disconnected
+stream message: Device disconnected
+| 512 | 10.67 ms | 10.67 / 0.03 / 10.70 / 11.08 | 512..512 | 79 / 79 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 21.33 / 0.01 / 21.32 / 21.35 / 21.35 | 0 | 2 |
+stream message: Device disconnected
+stream message: Device disconnected
+| 1024 | 21.33 ms | 21.33 / 0.04 / 21.48 / 21.74 | 1024..1024 | 79 / 79 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 42.67 / 0.03 / 42.64 / 42.70 / 42.89 | 0 | 2 |
+
+--- again with every core busy (16 busy threads on 16 logical cores) ---
+CPU load: 16 busy threads on 16 logical cores
+cpal 0.18.2 PipeWire host, private PipeWire 1.6.9, null sink, 48 kHz stereo f32, 15 s per size, one impulse every 250 ms
+| buffer (frames) | nominal | callback interval mean / sd / p99 / max (ms) | frames per callback | impulses out / back | cpal-timestamp round trip mean / sd / min / p99 / max (ms) | engine write-to-read round trip mean / sd / min / p99 / max (ms) | xruns | other errors |
+|---|---|---|---|---|---|---|---|---|
+| 64 | 1.33 ms | 1.33 / 0.04 / 1.35 / 3.52 | 64..64 | 59 / 59 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 2.67 / 0.01 / 2.66 / 2.69 / 2.69 | 0 | 2 |
+| 128 | 2.67 ms | 2.67 / 0.03 / 2.67 / 4.04 | 128..128 | 59 / 59 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 5.34 / 0.00 / 5.33 / 5.35 / 5.35 | 0 | 2 |
+| 256 | 5.33 ms | 5.33 / 0.03 / 5.34 / 6.37 | 256..256 | 59 / 59 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 10.67 / 0.00 / 10.66 / 10.68 / 10.68 | 0 | 2 |
