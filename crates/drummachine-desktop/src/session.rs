@@ -11,10 +11,11 @@ use drummachine_core::content::ContentStore;
 use drummachine_core::hotkeys::{HotkeyMap, HotkeyTracker, Modifiers, PadEvent, PadId};
 use drummachine_core::render::LoopSource;
 use drummachine_core::settings::Settings;
-use drummachine_core::{CoreError, KeyId, Live, LiveEvent, Project};
+use drummachine_core::{CoreError, ExportFormat, KeyId, Live, LiveEvent, Project};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use weirdnet_audio_plugin::Registry;
+use weirdnet_media::ffmpeg::Exec;
 
 pub use ops::{Block, Conflict};
 pub use recording::RecState;
@@ -67,6 +68,9 @@ pub struct Session {
     armed: bool,
     rec: Option<recording::Active>,
     last_frame: Option<u64>,
+    ffmpeg: Option<Box<dyn Exec>>,
+    ffmpeg_looked: bool,
+    export_format: ExportFormat,
     learn: Option<PadId>,
     conflict: Option<Conflict>,
     scratch: Vec<PadEvent>,
@@ -104,6 +108,9 @@ impl Session {
             armed: false,
             rec: None,
             last_frame: None,
+            ffmpeg: None,
+            ffmpeg_looked: false,
+            export_format: ExportFormat::Wav,
             learn: None,
             conflict: None,
             scratch: Vec::new(),

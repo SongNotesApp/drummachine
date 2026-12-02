@@ -667,3 +667,74 @@ fn the_pitch_and_duration_plugins_are_offered_and_change_the_exported_sound() {
     assert!(frames(&long) > frames(&plain), "a ratio above 1 lengthens the sound");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Stands in for ffmpeg: records the output format flag it was asked for and returns a marker.
+struct StubFfmpeg(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl weirdnet_media::ffmpeg::Exec for StubFfmpeg {
+    fn exec(&self, job: &weirdnet_media::ffmpeg::Job) -> weirdnet_media::Result<Vec<u8>> {
+        let args = job.args.join(" ");
+        self.0.lock().unwrap().push(args);
+        Ok(b"STUB-AUDIO".to_vec())
+    }
+}
+
+#[test]
+fn exports_pick_their_format_from_the_file_name_and_the_chip_cycles_the_suggested_name() {
+    let dir = temp_dir("formats");
+    let mut r = rig(false);
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    r.session.set_ffmpeg(Box::new(StubFfmpeg(calls.clone())));
+    assert_eq!(r.session.export_format(), ExportFormat::Wav);
+    for (name, flag) in [("mix.flac", "flac"), ("mix.mp3", "libmp3lame"), ("mix.opus", "libopus")] {
+        let p = dir.join(name);
+        r.session.export_mix(&p).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"STUB-AUDIO", "{name} came from the encoder");
+        assert!(calls.lock().unwrap().last().unwrap().contains(flag), "{name} asked for {flag}: {:?}", calls.lock().unwrap());
+    }
+    r.session.export_pad(0, &dir.join("kick.mp3")).unwrap();
+    assert_eq!(calls.lock().unwrap().len(), 4);
+    // WAV and unknown extensions never touch ffmpeg.
+    r.session.export_mix(&dir.join("plain.wav")).unwrap();
+    r.session.export_mix(&dir.join("noext")).unwrap();
+    assert_eq!(calls.lock().unwrap().len(), 4);
+    assert_eq!(&std::fs::read(dir.join("noext")).unwrap()[..4], b"RIFF");
+    // The chip walks WAV, FLAC, MP3, Opus.
+    let mut seen = vec![];
+    for _ in 0..4 {
+        r.session.cycle_export_format();
+        seen.push(r.session.export_format());
+    }
+    assert_eq!(seen, [ExportFormat::Flac, ExportFormat::Mp3, ExportFormat::Opus, ExportFormat::Wav]);
+    assert!(r.session.message().unwrap().contains("WAV"));
+}
+
+#[test]
+fn a_missing_ffmpeg_is_a_clear_message_and_writes_no_file() {
+    let dir = temp_dir("noffmpeg");
+    let mut r = rig(false);
+    r.session.ffmpeg = None;
+    r.session.ffmpeg_looked = true;
+    let p = dir.join("mix.mp3");
+    assert!(r.session.export_mix(&p).is_err());
+    let m = r.session.message().unwrap().to_string();
+    assert!(m.contains("DRUMMACHINE_FFMPEG") && m.contains("WAV works"), "{m}");
+    assert!(!p.exists());
+    r.session.export_mix(&dir.join("mix.wav")).unwrap();
+}
+
+#[test]
+fn a_real_ffmpeg_writes_a_flac_of_a_pad() {
+    let Ok(real) = weirdnet_media::ffmpeg::Runner::locate(Some("DRUMMACHINE_FFMPEG")) else {
+        assert!(std::env::var_os("DRUMMACHINE_REQUIRE_FFMPEG").is_none(), "ffmpeg is required here");
+        return;
+    };
+    let dir = temp_dir("realflac");
+    let mut r = rig(false);
+    r.session.set_ffmpeg(Box::new(real));
+    let p = dir.join("kick.flac");
+    r.session.export_pad(0, &p).unwrap();
+    let b = std::fs::read(&p).unwrap();
+    assert_eq!(&b[..4], b"fLaC");
+    assert!(b.len() > 1_000);
+}

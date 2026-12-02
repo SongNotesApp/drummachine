@@ -13,6 +13,7 @@
 pub mod content;
 pub mod edit;
 pub mod error;
+pub mod export;
 pub mod file;
 pub mod hotkeys;
 pub mod live;
@@ -27,6 +28,7 @@ pub mod time;
 
 pub use content::{ContentRef, ContentStore, DirStore, MemoryStore};
 pub use error::CoreError;
+pub use export::ExportFormat;
 pub use live::{Live, LiveEvent, LoopPosition};
 pub use model::{
     ChainStep, FollowTempo, Hit, Instrument, InstrumentId, KeyId, Loop, Origin, Param, Pass, PassId, PatternKey, Placed, Project, StretchQuality,

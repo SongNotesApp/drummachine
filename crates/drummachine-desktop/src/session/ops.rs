@@ -8,9 +8,9 @@ use drummachine_core::hotkeys::{BindError, Modifiers, PadId};
 use drummachine_core::model::{Origin, Param, PassId};
 use drummachine_core::quantize::Grid;
 use drummachine_core::render::{RenderSpec, Tail, Target, render};
-use drummachine_core::{CoreError, KeyId, Trigger};
+use drummachine_core::{CoreError, ExportFormat, KeyId, Trigger};
 use std::path::Path;
-use weirdnet_media::waveform::WavFormat;
+use weirdnet_media::ffmpeg::Exec;
 
 /// A key the user asked for that another pad already has, waiting for the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,18 +366,49 @@ impl Session {
         let tail = if matches!(target, Target::Timeline) { Tail::Keep } else { Tail::Wrap };
         let wave =
             render(&self.project, self.store.as_ref(), &self.registry, &EXPORT, &target, tail).inspect_err(|e| self.message = Some(e.to_string()))?;
-        std::fs::write(path, wave.to_wav(WavFormat::Pcm24)).inspect_err(|e| self.message = Some(e.to_string()))?;
+        self.write_audio(&wave, path)?;
         self.message = Some(format!("Exported {}", path.display()));
         Ok(())
     }
 
-    /// Exports pad `pad`'s processed sound (what the pad plays, through its chain) as a WAV.
+    /// Exports pad `pad`'s processed sound (what the pad plays, through its chain), as the format the file name asks for.
     pub fn export_pad(&mut self, pad: usize, path: &Path) -> Result<(), CoreError> {
         let key = key_id(self, pad)?;
-        let bytes = edit::export_key(&self.project, self.store.as_ref(), &self.registry, key, &EXPORT, WavFormat::Pcm24)
+        let wave = render(&self.project, self.store.as_ref(), &self.registry, &EXPORT, &Target::Key(key), Tail::Keep)
             .inspect_err(|e| self.message = Some(e.to_string()))?;
-        std::fs::write(path, bytes).inspect_err(|e| self.message = Some(e.to_string()))?;
+        self.write_audio(&wave, path)?;
         self.message = Some(format!("Exported pad {} to {}", pad + 1, path.display()));
+        Ok(())
+    }
+
+    /// The format new exports start with (the file dialog's suggested name uses it).
+    pub fn export_format(&self) -> ExportFormat {
+        self.export_format
+    }
+
+    /// Moves to the next format in WAV, FLAC, MP3, Opus.
+    pub fn cycle_export_format(&mut self) {
+        self.export_format = self.export_format.next();
+        self.message = Some(format!("Exports are {} files", self.export_format.label()));
+    }
+
+    /// Uses `exec` for FLAC, MP3 and Opus instead of looking for ffmpeg (tests, or a bundled ffmpeg).
+    pub fn set_ffmpeg(&mut self, exec: Box<dyn Exec>) {
+        self.ffmpeg = Some(exec);
+        self.ffmpeg_looked = true;
+    }
+
+    /// Writes `wave` in the format the extension of `path` names (WAV when it names none). ffmpeg is looked for once, when a format needs it:
+    /// `DRUMMACHINE_FFMPEG`, beside the program, then `PATH`.
+    fn write_audio(&mut self, wave: &weirdnet_media::waveform::Waveform, path: &Path) -> Result<(), CoreError> {
+        let format = ExportFormat::from_path(path).unwrap_or(ExportFormat::Wav);
+        if format.needs_ffmpeg() && !self.ffmpeg_looked {
+            self.ffmpeg_looked = true;
+            self.ffmpeg = weirdnet_media::ffmpeg::Runner::locate(Some("DRUMMACHINE_FFMPEG")).ok().map(|r| Box::new(r) as Box<dyn Exec>);
+        }
+        let bytes =
+            drummachine_core::export::encode(self.ffmpeg.as_deref(), wave, format, 1 << 30).inspect_err(|e| self.message = Some(e.to_string()))?;
+        std::fs::write(path, bytes).inspect_err(|e| self.message = Some(e.to_string()))?;
         Ok(())
     }
 

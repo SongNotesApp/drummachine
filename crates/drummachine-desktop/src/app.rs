@@ -228,7 +228,8 @@ impl DrumMachine {
     }
 
     fn export_mix(&mut self, cx: &mut Context<Self>) {
-        self.pick_new_path("mix.wav", cx, |this, path, _| {
+        let name = format!("mix.{}", self.session.export_format().extension());
+        self.pick_new_path(&name, cx, |this, path, _| {
             let r = this.session.export_mix(&path);
             this.session.note(r);
         });
@@ -242,7 +243,7 @@ impl DrumMachine {
     }
 
     fn export_pad(&mut self, pad: usize, cx: &mut Context<Self>) {
-        let name = format!("{}.wav", self.session.pad_label(pad));
+        let name = format!("{}.{}", self.session.pad_label(pad), self.session.export_format().extension());
         self.pick_new_path(&name, cx, move |this, path, _| {
             let r = this.session.export_pad(pad, &path);
             this.session.note(r);
@@ -415,7 +416,9 @@ impl DrumMachine {
             div().w(px(8.0)).into_any_element(),
             self.button("file-open", "Open", false, BUTTON_ON, cx, |t, cx| t.open_project(cx)).into_any_element(),
             self.button("file-save", "Save", false, BUTTON_ON, cx, |t, cx| t.save_project(cx)).into_any_element(),
-            self.button("file-export", "Export WAV", false, BUTTON_ON, cx, |t, cx| t.export_mix(cx)).into_any_element(),
+            self.button("file-export", format!("Export {}", self.session.export_format().label()), false, BUTTON_ON, cx, |t, cx| t.export_mix(cx))
+                .into_any_element(),
+            self.button("file-format", "Format", false, BUTTON_ON, cx, |t, _| t.session.cycle_export_format()).into_any_element(),
         ]);
         let r2 = row(vec![
             div().text_color(rgb(DIM)).text_sm().child("Plays").into_any_element(),
