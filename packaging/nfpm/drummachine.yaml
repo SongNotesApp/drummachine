@@ -25,7 +25,7 @@ overrides:
     depends: [glibc, libgcc, libstdc++, libxkbcommon, libxkbcommon-x11, libxcb, libwayland-client, vulkan-loader, fontconfig, freetype, pipewire-libs, alsa-lib]
   archlinux:
     depends: [glibc, gcc-libs, libxkbcommon, libxkbcommon-x11, libxcb, wayland, vulkan-icd-loader, fontconfig, freetype2, libpipewire, alsa-lib]
-    optdepends: ["ffmpeg: export FLAC, MP3 and Opus"]
+    suggests: [ffmpeg]
 contents:
   - src: "${DRUMMACHINE_BUNDLE}/bin/drummachine"
     dst: /usr/bin/drummachine
