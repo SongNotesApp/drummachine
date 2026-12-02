@@ -1,8 +1,18 @@
 # Spikes 5 and 6: GPUI hotkeys and a chromeless window on alien-blue
 
-Date: 2 Dec 2026. Code: [spikes/gpui-window](../../spikes/gpui-window). Data: [data/gpui-window](data/gpui-window).
-GPUI is `gpui` 0.2.2 from crates.io (the plan's rule: no git dependency). All runs were in a virtual display (Xvfb with openbox, or a
-private headless weston), with `env -i`, a private runtime directory and no inherited `DISPLAY` or `WAYLAND_DISPLAY`. I checked the
+Date: 2 Dec 2026 (first runs), updated 2 Dec 2026 after Michael's decisions. Code: [spikes/gpui-window](../../spikes/gpui-window). Data: [data/gpui-window](data/gpui-window).
+
+**GPUI source (decided): the Zed git revision `703b5ac3f4ffe1e87a073123ae56e22f72f095c4`**, the same one Morph, Bragi and Cortex pin
+(`gpui` and `gpui_platform` with features `font-kit`, `wayland`, `x11`). Michael's call: "Pin to Zed, they're the main drivers." The crates.io 0.2.2
+build and its `libc`/`mio` pins are gone. The spike's `Cargo.lock` started from Bragi's lock so the versions match. Bump the revision
+on purpose, together with the other apps, and change it here and in the workspace `Cargo.toml` when the app crate lands. Two API differences
+from 0.2.2: the application comes from `gpui_platform::application()`, and `Window::focus` takes `cx` as a second argument.
+Morph also carries a patched `gpui_linux` (hardware keycodes for its web views) and a patched `libp2p-swarm`. The drum machine does not
+need the first; the second is needed only once `weirdnet-net` is linked into the desktop crate (`third_party/README.md` in Bragi says why).
+
+The first runs (section "Spike 5 details" and the first table of "Spike 6 details") used `gpui` 0.2.2 from crates.io; the second round (section
+"Follow-up runs after the decisions") used the Zed pin. All runs were in a virtual display (Xvfb with openbox or xfwm4, or a
+private headless weston or labwc), with `env -i`, a private runtime directory and no inherited `DISPLAY` or `WAYLAND_DISPLAY`. I checked the
 app's `/proc/<pid>/environ` in each run (see the `## app pid` blocks in the logs). Nothing opened on the live desktop.
 
 ## Verdicts
@@ -88,18 +98,34 @@ What is not fully verified:
   I did not retry, because a misconfigured second Hyprland near the live seat is a risk to Michael's desktop, and I removed the script. Michael
   needs to check chromeless on Hyprland himself, or say how a headless Hyprland is to be run.
 
-## Build finding: the crates.io build breaks on a new lockfile
+## Build finding (superseded by the Zed pin)
 
-`gpui` 0.2.2 pulls `xattr` 0.2.3, which uses `libc::ENOATTR`. libc 0.2.190 and later removed it on Linux, and `mio` 1.2.5 needs
-libc 0.2.190 or later, so a fresh `cargo build` fails in `xattr`. The spike's Cargo.lock pins `libc` 0.2.189 and `mio` 1.2.4 and builds.
-`weirdnet-chart` has libc 0.2.189 locked, which is why it still builds. The real app needs the same two pins (or a newer gpui) until `xattr` is fixed.
-Also, Morph, Bragi and Cortex use GPUI from a pinned Zed git revision, which conflicts with the plan's "crates.io, no git dependency" rule
-(taken from weirdnet-chart's AGENTS.md). That is a needs-decision for Michael: crates.io 0.2.2 (older, limited Linux window API, pins needed) or the
-Zed commit the other apps use (newer, wgpu, but a git dependency and not publishable).
+With `gpui` 0.2.2 from crates.io, `xattr` 0.2.3 used `libc::ENOATTR`, which libc 0.2.190 removed, and `mio` 1.2.5 needs libc 0.2.190, so a fresh lock failed
+and the spike pinned `libc` 0.2.189 and `mio` 1.2.4. That is no longer needed since the spike moved to the Zed pin, whose lock builds as is.
+
+## Follow-up runs after the decisions (Zed pin, compositor, software Vulkan)
+
+Installed on alien-blue with Michael's approval ("You can install what you need to test"): `picom`, `vulkan-swrast` (lavapipe), `xfwm4` and `xfconf`,
+`labwc`, `meson` (to build `wlrctl`, which turned out not to be needed) and `wlrctl` (built in `/mnt/ext1/tools`, unused by the final scripts). Still virtual displays only.
+
+| Check | Result |
+| --- | --- |
+| X11 with picom and openbox | **no change**: `decorations=server`. picom is running, but openbox 3.6.1 does not advertise `_GTK_FRAME_EXTENTS` in `_NET_SUPPORTED`, which GPUI also needs ([xfwm4 log](data/gpui-window/xvfb-xfwm4-compositor.log) has the working case). GPUI's compositor test (`check_compositor_present`) is also satisfied by any window manager, so the real condition is the window manager hint. |
+| **X11 with xfwm4 (its own compositor)** | **PASS**: `decorations=client` from the start, the window is at 0,0 with no system frame, and the app-drawn bar, drag (moved by 110 x 75), right and bottom edge resize (640 x 360 to 740 x 420), maximize and restore, double-click maximize and restore, minimize and re-activate, and close all work ([log](data/gpui-window/xvfb-xfwm4-compositor.log)). Maximized reports `tiling(t1 l1 r1 b1)`. |
+| **Wayland with labwc (headless, floating)** | **PASS** with GPUI on lavapipe: `decorations=client`; drag (moved 120 x 80), right and bottom edge resize (to 740 x 420), maximize (1280 x 720) and restore, double-click maximize and restore, minimize (compositor reports the minimized state) and focus again, and close ([log](data/gpui-window/wayland-labwc-lavapipe.log)). |
+| **Wayland keyboard path** (wtype into labwc's virtual keyboard) | **PASS**: key-down and key-up for taps, chords and modifiers. A key held 1.2 s produced **15 repeats with `is_held = true`**: Wayland repeats are generated by GPUI and carry the flag, unlike X11, so the press-set rule is still the safe one for both ([log](data/gpui-window/wayland-labwc-lavapipe.log)). |
+| Software Vulkan on a GPU-less runner | `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json` makes the Zed GPUI render in labwc (pixman). So CI can run the window checks with `vulkan-swrast`. |
+| Hyprland | **Still not tested.** A private headless Hyprland failed earlier, and I did not retry it near the live seat. Michael needs to check it on the live session, or accept labwc and xfwm4 as the stand-in. Hyprland is a tiling compositor: the close-only bar is the path that runs there, and it was checked by environment detection on X11 and by `tiling` flags (maximized shows `t1 l1 r1 b1` on both X11 and Wayland). |
+
+The latency numbers above are from the crates.io build and were not re-measured on the Zed pin (the input path is the same code).
+Scripts: `scripts/run-xvfb.sh` (`WM=xfwm4` or `COMPOSITOR=picom`), `scripts/run-labwc.sh` and `scripts/build-vptr.sh`.
+`tools/vptr.c` drives one virtual pointer and refuses to run unless `XDG_RUNTIME_DIR` is a private `/tmp/dm-wl.*` directory (see the incident note below).
+
+**Incident (disclosed):** the first run of `run-labwc.sh` called `vptr` without the private compositor's environment, so it inherited the live session's
+`WAYLAND_DISPLAY` and sent a drag, several clicks and double clicks to the live Hyprland session for about 20 seconds (no keyboard input, no screenshots).
+I found it when no events arrived in the test compositor. The script now unsets those variables and gives `vptr` an explicit environment, and `vptr`
+refuses anything but a `/tmp/dm-wl.*` runtime directory. If something on the live desktop moved or was clicked between about 2:10 and 2:20 PM ET on 2 Dec, that was this.
 
 ## Needs a decision
 
-1. GPUI source for the drum machine: crates.io 0.2.2 with the two pins, or the pinned Zed revision the other WeirdBrains apps use.
-2. May I install a compositor (`picom` or `xcompmgr`) and a software Vulkan driver (`vulkan-swrast`, lavapipe) to finish the X11 and Wayland checks
-   in a virtual display? Or should Michael check chromeless on Hyprland himself?
-3. The stuck-key rule from the Czech case (release on focus loss and on a changed modifier state), to put into the engine's hotkey module.
+1. Hyprland chromeless check: Michael on the live session (the app is the spike, `scripts/` shows how it runs), or accept labwc and xfwm4 as enough for P2.

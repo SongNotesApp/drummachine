@@ -7,12 +7,22 @@ case "${DISPLAY:-}" in :0|:1|"") echo "refusing: DISPLAY=${DISPLAY:-unset} is no
 log=$out/app.log
 : >"$log"
 say() { echo "## $*" | tee -a "$log"; }
-openbox >"$out/openbox.log" 2>&1 &
-wm=$!
+case "${WM:-openbox}" in
+  openbox) openbox >"$out/wm.log" 2>&1 & wm=$!;;
+  # xfwm4 advertises _GTK_FRAME_EXTENTS (openbox 3.6.1 does not) and carries its own compositor.
+  xfwm4) xfwm4 --compositor=on --replace >"$out/wm.log" 2>&1 & wm=$!; sleep 2;;
+  *) echo "unknown WM=$WM" >&2; exit 3;;
+esac
 sleep 1
+# COMPOSITOR=picom|xcompmgr starts a compositor inside the virtual X server (GPUI only drops the WM frame when one runs).
+comp=
+case "${COMPOSITOR:-}" in
+  picom) picom --backend xrender >"$out/compositor.log" 2>&1 & comp=$!; sleep 1;;
+  xcompmgr) xcompmgr >"$out/compositor.log" 2>&1 & comp=$!; sleep 1;;
+esac
 SPIKE_EXIT_AFTER_MS=120000 SPIKE_BUFFER=${SPIKE_BUFFER:-256} "$bin" >>"$log" 2>&1 &
 pid=$!
-trap 'kill $pid $wm 2>/dev/null' EXIT
+trap 'kill $pid $wm $comp 2>/dev/null' EXIT
 for _ in $(seq 50); do grep -q "window opened" "$log" && break; sleep 0.2; done
 grep -q "window opened" "$log" || { say "window did not open"; cat "$log"; exit 1; }
 sleep 1

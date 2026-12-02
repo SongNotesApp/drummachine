@@ -1,0 +1,158 @@
+audio: off (no private PipeWire)
+tiling window manager detected: false
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: MESA-LOADER: failed to retrieve device information
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA: error: ZINK: failed to choose pdev
+MESA-EGL: warning: egl: failed to create dri2 screen
+window-state maximized=false bounds=Size { 640px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window opened
+## app pid 1032673; environment check:
+XDG_RUNTIME_DIR=/tmp/dm-wl.LE2mRu
+WAYLAND_DISPLAY=wayland-0
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+## compositor: labwc headless, output 1280x720, backend headless (live seat untouched)
+## initial bounds (x y w h): 320 180 640 360
+## screenshot 01-start.png (private headless labwc)
+## == Spike 5: keys (wtype virtual keyboard) ==
+## -- single tap a, s
+modifiers wall_ns=1796238915144983962 ctrl=false shift=false alt=false
+key-up   wall_ns=1796238915146029213 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: false)
+modifiers wall_ns=1796238915453781318 ctrl=false shift=false alt=false
+key-down wall_ns=1796238915455295839 key="s" key_char=Some("s") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"s"} fresh=true
+key-up   wall_ns=1796238915455428348 key="s" key_char=Some("s")
+  pressed-set after up: {} (key was in set: true)
+## -- held a for 1.2 s (compositor repeat)
+modifiers wall_ns=1796238915862766273 ctrl=false shift=false alt=false
+key-down wall_ns=1796238915864103472 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-down wall_ns=1796238916464135212 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916504130554 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916544125195 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916584136457 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916624132840 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916664124215 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916704126470 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916744127733 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916784119709 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916824121232 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916864126813 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916904121614 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916944121705 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238916984126335 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238917024131615 key="a" key_char=Some("a") held=true ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-up   wall_ns=1796238917060997065 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+## -- chord a+s+d+f, held, then released one by one
+modifiers wall_ns=1796238917468854475 ctrl=false shift=false alt=false
+key-down wall_ns=1796238917470161738 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-down wall_ns=1796238917470411547 key="s" key_char=Some("s") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a", "s"} fresh=true
+key-down wall_ns=1796238917470539627 key="d" key_char=Some("d") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a", "d", "s"} fresh=true
+key-down wall_ns=1796238917470653230 key="f" key_char=Some("f") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a", "d", "f", "s"} fresh=true
+key-up   wall_ns=1796238917866977983 key="a" key_char=Some("a")
+  pressed-set after up: {"d", "f", "s"} (key was in set: true)
+key-up   wall_ns=1796238917967073318 key="d" key_char=Some("d")
+  pressed-set after up: {"f", "s"} (key was in set: true)
+key-up   wall_ns=1796238918067218067 key="s" key_char=Some("s")
+  pressed-set after up: {"f"} (key was in set: true)
+key-up   wall_ns=1796238918067591478 key="f" key_char=Some("f")
+  pressed-set after up: {} (key was in set: true)
+## -- modifiers: ctrl+a, shift+a, alt+a
+modifiers wall_ns=1796238918474604795 ctrl=false shift=false alt=false
+modifiers wall_ns=1796238918475889465 ctrl=true shift=false alt=false
+key-down wall_ns=1796238918475901638 key="a" key_char=None held=false ctrl=true shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-up   wall_ns=1796238918476136429 key="a" key_char=None
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238918477129963 ctrl=false shift=false alt=false
+modifiers wall_ns=1796238918682752697 ctrl=false shift=false alt=false
+modifiers wall_ns=1796238918684038189 ctrl=false shift=true alt=false
+key-down wall_ns=1796238918684050612 key="a" key_char=Some("a") held=false ctrl=false shift=true alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-up   wall_ns=1796238918684288088 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238918685241987 ctrl=false shift=false alt=false
+modifiers wall_ns=1796238918891213025 ctrl=false shift=false alt=false
+modifiers wall_ns=1796238918892542680 ctrl=false shift=false alt=true
+key-down wall_ns=1796238918892555223 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=true platform=false
+  pressed-set after down: {"a"} fresh=true
+key-up   wall_ns=1796238918892810843 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238918893789680 ctrl=false shift=false alt=false
+## -- semicolon, space
+modifiers wall_ns=1796238919300662814 ctrl=false shift=false alt=false
+key-down wall_ns=1796238919302049736 key=";" key_char=Some(";") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {";"} fresh=true
+key-up   wall_ns=1796238919302287342 key=";" key_char=Some(";")
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238919508683848 ctrl=false shift=false alt=false
+key-down wall_ns=1796238919509967216 key="space" key_char=Some(" ") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"space"} fresh=true
+key-up   wall_ns=1796238919510199292 key="space" key_char=Some(" ")
+  pressed-set after up: {} (key was in set: true)
+## == Spike 6: window (virtual pointer) ==
+## -- drag the bar by 120,80 from (520,196)
+bar mouse-down click_count=1
+drag-region start-move
+## bounds before: 320 180 640 360
+## bounds after:  440 260 640 360
+## -- resize from the right edge (+100) and bottom edge (+60)
+resize-start Right
+window-state maximized=false bounds=Size { 690px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window-state maximized=false bounds=Size { 740px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after right-edge drag: 440 260 740 360
+resize-start Bottom
+window-state maximized=false bounds=Size { 740px × 390px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after bottom-edge drag: 440 260 740 420
+## screenshot 03-moved-resized.png (private headless labwc)
+## -- maximize (max button), then restore (max button again)
+control max
+window-state maximized=true bounds=Size { 1280px × 720px } decorations=client tiling(t1 l1 r1 b1) tiling_wm=false
+## after max: bounds 0 9 1280 158; window-state maximized=true bounds=Size { 1280px × 720px } decorations=client tiling(t1 l1 r1 b1) tiling_wm=false
+## screenshot 04-maximized.png (private headless labwc)
+control max
+window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after restore: bounds 440 260 740 420; window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## -- maximize with a double click on the bar, and again to restore
+bar mouse-down click_count=1
+bar mouse-down click_count=2
+drag-region double-click: zoom
+window-state maximized=true bounds=Size { 1280px × 720px } decorations=client tiling(t1 l1 r1 b1) tiling_wm=false
+## after double-click: bounds 0 9 1280 158; window-state maximized=true bounds=Size { 1280px × 720px } decorations=client tiling(t1 l1 r1 b1) tiling_wm=false
+bar mouse-down click_count=1
+bar mouse-down click_count=2
+drag-region double-click: zoom
+window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after second double-click: bounds 440 260 740 420; window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## -- minimize (min button)
+control min
+## toplevels after min: org.songnotes.drummachine.spike: drummachine spike 
+## minimized state seen by compositor: yes
+## after re-focus, minimized state: no
+## -- close (close button)
+control close
+## close: process exited
+## controls seen: control max control max control min control close 
+## done

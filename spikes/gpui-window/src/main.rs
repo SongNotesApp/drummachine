@@ -1,4 +1,4 @@
-//! Throwaway spike for P0 spikes 5 and 6: hotkeys and a chromeless window in GPUI (crates.io 0.2.2).
+//! Throwaway spike for P0 spikes 5 and 6: hotkeys and a chromeless window in GPUI (Zed git pin).
 //!
 //! Spike 5: key-down and key-up delivery, the held-repeat flag, several keys at once, and key-to-sound latency
 //! (handler to audio callback, plus the device latency cpal reports). Every event prints one line.
@@ -8,7 +8,7 @@
 //! Only run it in a virtual display (see scripts/run-xvfb.sh). It refuses to start unless DISPLAY is a virtual one.
 
 use gpui::{
-    App, Application, Bounds, Context, CursorStyle, Decorations, FocusHandle, Focusable, IntoElement, KeyDownEvent,
+    App, Bounds, Context, CursorStyle, Decorations, FocusHandle, Focusable, IntoElement, KeyDownEvent,
     KeyUpEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, ResizeEdge, SharedString,
     Styled, Window, WindowBounds, WindowDecorations, WindowOptions, div, prelude::*, px, rgb, size,
 };
@@ -350,7 +350,7 @@ fn main() -> anyhow::Result<()> {
     }
     let tiling = tiling_wm_detected();
     println!("tiling window manager detected: {tiling}");
-    Application::new().run(move |cx: &mut App| {
+    gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(640.0), px(360.0)), cx);
         let opts = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -369,7 +369,7 @@ fn main() -> anyhow::Result<()> {
                 last_status: String::new(),
                 bar_pressed: false,
             });
-            window.focus(&view.focus_handle(cx));
+            window.focus(&view.focus_handle(cx), cx);
             window.set_window_title("drummachine spike");
             view
         })

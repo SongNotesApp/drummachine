@@ -11,6 +11,8 @@ authors = ["Weird Brains LLC"]
 [workspace]
 
 [dependencies]
-gpui = "0.2.2"
+# GPUI from Zed, pinned to the same commit Morph, Bragi and Cortex use (see docs/spikes/gpui-window.md).
+gpui = { git = "https://github.com/zed-industries/zed", rev = "703b5ac3f4ffe1e87a073123ae56e22f72f095c4" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "703b5ac3f4ffe1e87a073123ae56e22f72f095c4", features = ["font-kit", "wayland", "x11"] }
 cpal = { version = "0.18.2", features = ["pipewire"] }
 anyhow = "1"

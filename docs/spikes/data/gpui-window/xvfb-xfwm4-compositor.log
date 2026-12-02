@@ -1,0 +1,364 @@
+audio: cpal PipeWire private null sink
+tiling window manager detected: false
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+window-state maximized=false bounds=Size { 640px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window opened
+## app pid 1025114; environment check:
+PIPEWIRE_RUNTIME_DIR=/tmp/dm-pw.KLajhV
+DISPLAY=:99
+XDG_RUNTIME_DIR=/tmp/dm-pw.KLajhV
+## window id 4194305
+## initial geometry: WINDOW=4194305 X=0 Y=0 WIDTH=640 HEIGHT=360 SCREEN=0 
+## initial state: _NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+## screenshot 01-start.png (virtual display)
+## == Spike 5: keys ==
+## -- single tap a, s
+key-down wall_ns=1796238657849990494 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=1 handler_to_callback_ms=3.52 device_after_callback_ms=5.33 total_ms=8.86
+key-up   wall_ns=1796238657858595775 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+key-down wall_ns=1796238658065455078 key="s" key_char=Some("s") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"s"} fresh=true
+key-to-sound seq=2 handler_to_callback_ms=1.39 device_after_callback_ms=5.33 total_ms=6.73
+key-up   wall_ns=1796238658071828674 key="s" key_char=Some("s")
+  pressed-set after up: {} (key was in set: true)
+## -- held a for 1.2 s (server autorepeat)
+key-down wall_ns=1796238658382078886 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=3 handler_to_callback_ms=4.78 device_after_callback_ms=5.33 total_ms=10.11
+key-down wall_ns=1796238659042460831 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659082813063 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659122672951 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659162770235 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659202723800 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659242681522 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659282643793 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659322554797 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659362560529 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659402535714 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659442477246 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659482473520 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659523454362 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-down wall_ns=1796238659563726183 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=false
+key-up   wall_ns=1796238659597609641 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+## -- chord a+s+d+f, held, then released one by one
+key-down wall_ns=1796238659914444125 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=4 handler_to_callback_ms=3.07 device_after_callback_ms=5.33 total_ms=8.40
+key-down wall_ns=1796238659926588525 key="s" key_char=Some("s") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a", "s"} fresh=true
+key-to-sound seq=5 handler_to_callback_ms=1.60 device_after_callback_ms=5.33 total_ms=6.93
+key-down wall_ns=1796238659938710584 key="d" key_char=Some("d") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a", "d", "s"} fresh=true
+key-to-sound seq=6 handler_to_callback_ms=0.14 device_after_callback_ms=5.33 total_ms=5.48
+key-down wall_ns=1796238659954513527 key="f" key_char=Some("f") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a", "d", "f", "s"} fresh=true
+key-to-sound seq=7 handler_to_callback_ms=0.34 device_after_callback_ms=5.33 total_ms=5.67
+## screenshot 02-chord.png (virtual display)
+key-up   wall_ns=1796238660325161624 key="a" key_char=Some("a")
+  pressed-set after up: {"d", "f", "s"} (key was in set: true)
+key-up   wall_ns=1796238660440692416 key="d" key_char=Some("d")
+  pressed-set after up: {"f", "s"} (key was in set: true)
+key-up   wall_ns=1796238660556347520 key="s" key_char=Some("s")
+  pressed-set after up: {"f"} (key was in set: true)
+key-up   wall_ns=1796238660568770193 key="f" key_char=Some("f")
+  pressed-set after up: {} (key was in set: true)
+## -- modifiers: ctrl+a, shift+a, alt+a
+modifiers wall_ns=1796238660885443284 ctrl=true shift=false alt=false
+key-down wall_ns=1796238660891612787 key="a" key_char=None held=false ctrl=true shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=8 handler_to_callback_ms=1.91 device_after_callback_ms=5.33 total_ms=7.24
+modifiers wall_ns=1796238660898816770 ctrl=false shift=false alt=false
+key-up   wall_ns=1796238660903901959 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238661113842774 ctrl=false shift=true alt=false
+key-down wall_ns=1796238661120009892 key="a" key_char=Some("A") held=false ctrl=false shift=true alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=9 handler_to_callback_ms=2.84 device_after_callback_ms=5.33 total_ms=8.17
+modifiers wall_ns=1796238661126408424 ctrl=false shift=false alt=false
+key-up   wall_ns=1796238661138602628 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238661342336521 ctrl=false shift=false alt=true
+key-down wall_ns=1796238661348488651 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=true platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=10 handler_to_callback_ms=3.69 device_after_callback_ms=5.33 total_ms=9.03
+modifiers wall_ns=1796238661354929212 ctrl=false shift=false alt=false
+key-up   wall_ns=1796238661362551009 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+## -- semicolon, and a non-pad key (space)
+key-down wall_ns=1796238661671547802 key=";" key_char=Some(";") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {";"} fresh=true
+key-to-sound seq=11 handler_to_callback_ms=0.63 device_after_callback_ms=5.33 total_ms=5.97
+key-up   wall_ns=1796238661682849822 key=";" key_char=Some(";")
+  pressed-set after up: {} (key was in set: true)
+key-down wall_ns=1796238661887411868 key="space" key_char=Some(" ") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"space"} fresh=true
+key-to-sound seq=12 handler_to_callback_ms=3.44 device_after_callback_ms=5.33 total_ms=8.77
+key-up   wall_ns=1796238661893796013 key="space" key_char=Some(" ")
+  pressed-set after up: {} (key was in set: true)
+## -- keys under another layout (setxkbmap cz): physical keys at the a, s, 4 and ; positions
+key-down wall_ns=1796238662716729416 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"a"} fresh=true
+key-to-sound seq=13 handler_to_callback_ms=0.78 device_after_callback_ms=5.33 total_ms=6.11
+key-up   wall_ns=1796238662723112390 key="a" key_char=Some("a")
+  pressed-set after up: {} (key was in set: true)
+modifiers wall_ns=1796238662932495710 ctrl=false shift=true alt=false
+key-down wall_ns=1796238662932520867 key="4" key_char=Some("4") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4"} fresh=true
+key-to-sound seq=14 handler_to_callback_ms=3.67 device_after_callback_ms=5.33 total_ms=9.00
+modifiers wall_ns=1796238662938940539 ctrl=false shift=false alt=false
+key-up   wall_ns=1796238662938954926 key="ccaron" key_char=Some("č")
+  pressed-set after up: {"4"} (key was in set: false)
+key-down wall_ns=1796238663148514767 key=";" key_char=Some(";") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", ";"} fresh=true
+key-to-sound seq=15 handler_to_callback_ms=1.00 device_after_callback_ms=5.33 total_ms=6.33
+key-up   wall_ns=1796238663154917898 key=";" key_char=Some(";")
+  pressed-set after up: {"4"} (key was in set: true)
+key-down wall_ns=1796238663364275901 key="z" key_char=Some("z") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "z"} fresh=true
+key-to-sound seq=16 handler_to_callback_ms=3.91 device_after_callback_ms=5.33 total_ms=9.24
+key-up   wall_ns=1796238663370649156 key="z" key_char=Some("z")
+  pressed-set after up: {"4"} (key was in set: true)
+## -- key-to-sound: 30 taps of a, 150 ms apart
+tap-invoked wall_ns=1796238663995096051
+key-down wall_ns=1796238663997360980 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=17 handler_to_callback_ms=0.15 device_after_callback_ms=5.33 total_ms=5.49
+key-up   wall_ns=1796238664003731780 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238664161923766
+key-down wall_ns=1796238664164102152 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=18 handler_to_callback_ms=4.09 device_after_callback_ms=5.33 total_ms=9.42
+key-up   wall_ns=1796238664170540980 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238664328713510
+key-down wall_ns=1796238664330991914 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=19 handler_to_callback_ms=2.53 device_after_callback_ms=5.33 total_ms=7.86
+key-up   wall_ns=1796238664339215189 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238664495493616
+key-down wall_ns=1796238664497728999 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=20 handler_to_callback_ms=1.12 device_after_callback_ms=5.33 total_ms=6.45
+key-up   wall_ns=1796238664504114557 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238664662353401
+key-down wall_ns=1796238664664429826 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=21 handler_to_callback_ms=5.09 device_after_callback_ms=5.33 total_ms=10.42
+key-up   wall_ns=1796238664677615199 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238664829047315
+key-down wall_ns=1796238664831234448 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=22 handler_to_callback_ms=3.61 device_after_callback_ms=5.33 total_ms=8.94
+key-up   wall_ns=1796238664837668196 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238664995877275
+key-down wall_ns=1796238664998168893 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=23 handler_to_callback_ms=2.02 device_after_callback_ms=5.33 total_ms=7.35
+key-up   wall_ns=1796238665011567226 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238665162769030
+key-down wall_ns=1796238665165180724 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=24 handler_to_callback_ms=0.34 device_after_callback_ms=5.33 total_ms=5.67
+key-up   wall_ns=1796238665171596599 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238665329985355
+key-down wall_ns=1796238665332124988 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=25 handler_to_callback_ms=4.05 device_after_callback_ms=5.33 total_ms=9.39
+key-up   wall_ns=1796238665338526136 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238665496737098
+key-down wall_ns=1796238665499004922 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=26 handler_to_callback_ms=2.51 device_after_callback_ms=5.33 total_ms=7.85
+key-up   wall_ns=1796238665507274624 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238665663554544
+key-down wall_ns=1796238665665725767 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=27 handler_to_callback_ms=1.12 device_after_callback_ms=5.33 total_ms=6.46
+key-up   wall_ns=1796238665672107428 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238665830314423
+key-down wall_ns=1796238665832625939 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=28 handler_to_callback_ms=4.91 device_after_callback_ms=5.33 total_ms=10.24
+key-up   wall_ns=1796238665843257732 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238665997188575
+key-down wall_ns=1796238665999282673 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=29 handler_to_callback_ms=3.57 device_after_callback_ms=5.33 total_ms=8.90
+key-up   wall_ns=1796238666005683811 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238666163799094
+key-down wall_ns=1796238666166232047 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=30 handler_to_callback_ms=1.95 device_after_callback_ms=5.33 total_ms=7.29
+key-up   wall_ns=1796238666179131975 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238666330756092
+key-down wall_ns=1796238666332797572 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=31 handler_to_callback_ms=0.72 device_after_callback_ms=5.33 total_ms=6.05
+key-up   wall_ns=1796238666339171207 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238666497416474
+key-down wall_ns=1796238666499751524 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=32 handler_to_callback_ms=4.43 device_after_callback_ms=5.33 total_ms=9.76
+key-up   wall_ns=1796238666506177538 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238666664351091
+key-down wall_ns=1796238666666658920 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=33 handler_to_callback_ms=2.86 device_after_callback_ms=5.33 total_ms=8.19
+key-up   wall_ns=1796238666678591232 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238666831252675
+key-down wall_ns=1796238666833600439 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=34 handler_to_callback_ms=1.25 device_after_callback_ms=5.33 total_ms=6.58
+key-up   wall_ns=1796238666839979635 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238666998077045
+key-down wall_ns=1796238667000174740 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=35 handler_to_callback_ms=0.01 device_after_callback_ms=5.33 total_ms=5.34
+key-up   wall_ns=1796238667011317782 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238667164906925
+key-down wall_ns=1796238667167271431 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=36 handler_to_callback_ms=3.58 device_after_callback_ms=5.33 total_ms=8.91
+key-up   wall_ns=1796238667173682577 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238667331965204
+key-down wall_ns=1796238667334088307 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=37 handler_to_callback_ms=2.09 device_after_callback_ms=5.33 total_ms=7.43
+key-up   wall_ns=1796238667347300620 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238667498806596
+key-down wall_ns=1796238667500991735 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=38 handler_to_callback_ms=0.53 device_after_callback_ms=5.33 total_ms=5.86
+key-up   wall_ns=1796238667507386601 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238667665578969
+key-down wall_ns=1796238667667716929 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=39 handler_to_callback_ms=4.46 device_after_callback_ms=5.33 total_ms=9.80
+key-up   wall_ns=1796238667674112787 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238667832285888
+key-down wall_ns=1796238667834562399 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=40 handler_to_callback_ms=2.96 device_after_callback_ms=5.33 total_ms=8.29
+key-up   wall_ns=1796238667843236800 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238667999000132
+key-down wall_ns=1796238668001033186 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=41 handler_to_callback_ms=1.82 device_after_callback_ms=5.33 total_ms=7.15
+key-up   wall_ns=1796238668007378528 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238668165396169
+key-down wall_ns=1796238668167477914 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=42 handler_to_callback_ms=0.71 device_after_callback_ms=5.33 total_ms=6.04
+key-up   wall_ns=1796238668179300100 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238668332024792
+key-down wall_ns=1796238668334258382 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=43 handler_to_callback_ms=4.59 device_after_callback_ms=5.33 total_ms=9.93
+key-up   wall_ns=1796238668340638881 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238668498695284
+key-down wall_ns=1796238668500961615 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=44 handler_to_callback_ms=3.22 device_after_callback_ms=5.33 total_ms=8.55
+key-up   wall_ns=1796238668507310344 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238668665410410
+key-down wall_ns=1796238668667603393 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=45 handler_to_callback_ms=1.92 device_after_callback_ms=5.33 total_ms=7.25
+key-up   wall_ns=1796238668678810175 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+tap-invoked wall_ns=1796238668832235932
+key-down wall_ns=1796238668834507603 key="a" key_char=Some("a") held=false ctrl=false shift=false alt=false platform=false
+  pressed-set after down: {"4", "a"} fresh=true
+key-to-sound seq=46 handler_to_callback_ms=0.34 device_after_callback_ms=5.33 total_ms=5.67
+key-up   wall_ns=1796238668840893592 key="a" key_char=Some("a")
+  pressed-set after up: {"4"} (key was in set: true)
+## == Spike 6: window ==
+## -- drag the bar by 120,80
+bar mouse-down click_count=1
+drag-region start-move
+## geometry before: WINDOW=4194305 X=0 Y=0 WIDTH=640 HEIGHT=360 SCREEN=0 
+## geometry after:  WINDOW=4194305 X=110 Y=75 WIDTH=640 HEIGHT=360 SCREEN=0 
+## -- resize from the right edge (+100) and bottom edge (+60)
+resize-start Right
+window-state maximized=false bounds=Size { 690px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window-state maximized=false bounds=Size { 740px × 360px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after right-edge drag: WINDOW=4194305 X=110 Y=75 WIDTH=740 HEIGHT=360 SCREEN=0 
+resize-start Bottom
+window-state maximized=false bounds=Size { 740px × 390px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after bottom-edge drag: WINDOW=4194305 X=110 Y=75 WIDTH=740 HEIGHT=420 SCREEN=0 
+## screenshot 03-moved-resized.png (virtual display)
+## -- maximize (max button), then restore (max button again)
+control max
+window-state maximized=true bounds=Size { 1280px × 800px } decorations=client tiling(t1 l1 r1 b1) tiling_wm=false
+## after max: WINDOW=4194305 X=0 Y=0 WIDTH=1280 HEIGHT=800 SCREEN=0  _NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_FOCUSED WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+## screenshot 04-maximized.png (virtual display)
+control max
+window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after restore: WINDOW=4194305 X=110 Y=75 WIDTH=740 HEIGHT=420 SCREEN=0  _NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+## -- maximize with a double click on the bar, and again to restore
+bar mouse-down click_count=1
+bar mouse-down click_count=2
+drag-region double-click: zoom
+window-state maximized=false bounds=Size { 1280px × 800px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+window-state maximized=true bounds=Size { 1280px × 800px } decorations=client tiling(t1 l1 r1 b1) tiling_wm=false
+## after double-click: WINDOW=4194305 X=0 Y=0 WIDTH=1280 HEIGHT=800 SCREEN=0  _NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_FOCUSED WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+bar mouse-down click_count=1
+bar mouse-down click_count=2
+drag-region double-click: zoom
+window-state maximized=false bounds=Size { 740px × 420px } decorations=client tiling(t0 l0 r0 b0) tiling_wm=false
+## after second double-click: WINDOW=4194305 X=110 Y=75 WIDTH=740 HEIGHT=420 SCREEN=0  _NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+## -- minimize (min button)
+control min
+## after min: _NET_WM_STATE(ATOM) = _NET_WM_STATE_HIDDEN WM_STATE(WM_STATE): 		window state: Iconic 		icon window: 0x0 
+## after re-activate: _NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED WM_STATE(WM_STATE): 		window state: Normal 		icon window: 0x0 
+## -- close (close button)
+control close
+audio error: Device disconnected
+## close: process exited
+## done
