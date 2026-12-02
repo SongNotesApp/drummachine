@@ -16,3 +16,6 @@ adb logcat -s flutter:I | grep SPIKE
 ```
 
 The emulator was run headless (`-no-window -no-audio -read-only -no-snapshot`), with `env -i`. Nothing was shown or played on the live desktop.
+
+Spike 7 (touch to sound) is in the same app: a **TAP** pad that prints where each tap's time went. Steps for a real phone: [docs/spikes/android-bridge-phone.md](../../docs/spikes/android-bridge-phone.md).
+For the phone: `flutter build apk --release --target-platform android-arm64`.

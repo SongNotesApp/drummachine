@@ -23,6 +23,15 @@ Future<EngineStats> engineStats() =>
 Future<String> stretchProbe() =>
     RustLib.instance.api.crateApiEngineStretchProbe();
 
+/// Asks for a click, as the first thing a touch handler does. `event_micros` is the touch event's timestamp in microseconds (Dart's
+/// `PointerEvent.timeStamp.inMicroseconds`). Synchronous on purpose: it only stores atomics, so there is no thread-pool hop. Returns the tap's number.
+BigInt triggerTap({required PlatformInt64 eventMicros}) =>
+    RustLib.instance.api.crateApiEngineTriggerTap(eventMicros: eventMicros);
+
+/// The report for tap `seq`, once the audio callback has written its click (poll a few times); `None` before that.
+Future<TapReport?> tapReport({required BigInt seq}) =>
+    RustLib.instance.api.crateApiEngineTapReport(seq: seq);
+
 class EngineStats {
   final String status;
   final BigInt callbacks;
@@ -68,4 +77,43 @@ class EngineStats {
           intervalMaxMs == other.intervalMaxMs &&
           playbackLatencyMs == other.playbackLatencyMs &&
           xruns == other.xruns;
+}
+
+/// What one tap cost, in milliseconds, up to the moment the click's first sample is handed to the device.
+class TapReport {
+  final BigInt seq;
+
+  /// From the touch event's own timestamp to the Rust call (Android input dispatch, Flutter's engine, the Dart handler, the bridge).
+  /// Negative or very large means Flutter's event clock is not CLOCK_MONOTONIC on this device and the number is meaningless.
+  final double inputToBridgeMs;
+
+  /// From the Rust call to the audio callback that wrote the click (up to one buffer).
+  final double bridgeToCallbackMs;
+
+  /// cpal's estimate of the time from that callback to the sample leaving the device.
+  final double bufferMs;
+
+  const TapReport({
+    required this.seq,
+    required this.inputToBridgeMs,
+    required this.bridgeToCallbackMs,
+    required this.bufferMs,
+  });
+
+  @override
+  int get hashCode =>
+      seq.hashCode ^
+      inputToBridgeMs.hashCode ^
+      bridgeToCallbackMs.hashCode ^
+      bufferMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TapReport &&
+          runtimeType == other.runtimeType &&
+          seq == other.seq &&
+          inputToBridgeMs == other.inputToBridgeMs &&
+          bridgeToCallbackMs == other.bridgeToCallbackMs &&
+          bufferMs == other.bufferMs;
 }

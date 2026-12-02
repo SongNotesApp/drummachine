@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1033604780;
+  int get rustContentHash => -2071607265;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -94,6 +94,10 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<String> crateApiEngineStretchProbe();
+
+  Future<TapReport?> crateApiEngineTapReport({required BigInt seq});
+
+  BigInt crateApiEngineTriggerTap({required PlatformInt64 eventMicros});
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -242,10 +246,67 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiEngineStretchProbeConstMeta =>
       const TaskConstMeta(debugName: "stretch_probe", argNames: []);
 
+  @override
+  Future<TapReport?> crateApiEngineTapReport({required BigInt seq}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(seq, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_tap_report,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEngineTapReportConstMeta,
+        argValues: [seq],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineTapReportConstMeta =>
+      const TaskConstMeta(debugName: "tap_report", argNames: ["seq"]);
+
+  @override
+  BigInt crateApiEngineTriggerTap({required PlatformInt64 eventMicros}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(eventMicros, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEngineTriggerTapConstMeta,
+        argValues: [eventMicros],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineTriggerTapConstMeta =>
+      const TaskConstMeta(debugName: "trigger_tap", argNames: ["eventMicros"]);
+
   @protected
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as String;
+  }
+
+  @protected
+  TapReport dco_decode_box_autoadd_tap_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_tap_report(raw);
   }
 
   @protected
@@ -273,9 +334,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  TapReport? dco_decode_opt_box_autoadd_tap_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_tap_report(raw);
+  }
+
+  @protected
+  TapReport dco_decode_tap_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return TapReport(
+      seq: dco_decode_u_64(arr[0]),
+      inputToBridgeMs: dco_decode_f_64(arr[1]),
+      bridgeToCallbackMs: dco_decode_f_64(arr[2]),
+      bufferMs: dco_decode_f_64(arr[3]),
+    );
   }
 
   @protected
@@ -310,6 +397,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TapReport sse_decode_box_autoadd_tap_report(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_tap_report(deserializer));
+  }
+
+  @protected
   EngineStats sse_decode_engine_stats(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_status = sse_decode_String(deserializer);
@@ -339,10 +432,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  TapReport? sse_decode_opt_box_autoadd_tap_report(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_tap_report(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TapReport sse_decode_tap_report(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_seq = sse_decode_u_64(deserializer);
+    var var_inputToBridgeMs = sse_decode_f_64(deserializer);
+    var var_bridgeToCallbackMs = sse_decode_f_64(deserializer);
+    var var_bufferMs = sse_decode_f_64(deserializer);
+    return TapReport(
+      seq: var_seq,
+      inputToBridgeMs: var_inputToBridgeMs,
+      bridgeToCallbackMs: var_bridgeToCallbackMs,
+      bufferMs: var_bufferMs,
+    );
   }
 
   @protected
@@ -387,6 +514,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_tap_report(
+    TapReport self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tap_report(self, serializer);
+  }
+
+  @protected
   void sse_encode_engine_stats(EngineStats self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.status, serializer);
@@ -406,6 +542,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -413,6 +555,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_tap_report(
+    TapReport? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_tap_report(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_tap_report(TapReport self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self.seq, serializer);
+    sse_encode_f_64(self.inputToBridgeMs, serializer);
+    sse_encode_f_64(self.bridgeToCallbackMs, serializer);
+    sse_encode_f_64(self.bufferMs, serializer);
   }
 
   @protected

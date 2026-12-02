@@ -1,0 +1,28 @@
+# Spike 7 mechanics on the headless x86_64 emulator (-no-window -no-audio), debug build, 21 taps from 'adb shell input tap'.
+# This proves the tap path works end to end (touch clock comparable, click written by the audio callback, report read back).
+# The numbers are the emulator's virtual audio device, NOT a phone: callback->device is the emulator's ~113 to 136 ms.
+14:36:45.417 SPIKE start (buffer=0): running on "Default Device", took 468 ms
+14:36:51.366 SPIKE stretch: signalsmith 1 s tone, 1.25x and +5 semitones: 118.81 ms per run, output 38400 frames, peak 0.492
+14:37:01.254 SPIKE tap #1 touch->bridge=28.1 bridge->callback=24.4 callback->device=113.3 total~165.9 ms
+14:37:01.724 SPIKE tap #2 touch->bridge=2.0 bridge->callback=56.8 callback->device=113.3 total~172.2 ms
+14:37:02.087 SPIKE tap #3 touch->bridge=1.9 bridge->callback=3.6 callback->device=113.3 total~118.8 ms
+14:37:02.529 SPIKE tap #4 touch->bridge=1.7 bridge->callback=41.1 callback->device=113.3 total~156.2 ms
+14:37:02.919 SPIKE tap #5 touch->bridge=1.5 bridge->callback=21.2 callback->device=135.7 total~158.4 ms
+14:37:03.360 SPIKE tap #6 touch->bridge=1.4 bridge->callback=26.5 callback->device=113.3 total~141.2 ms
+14:37:03.749 SPIKE tap #7 touch->bridge=1.5 bridge->callback=8.7 callback->device=135.8 total~145.9 ms
+14:37:04.164 SPIKE tap #8 touch->bridge=1.6 bridge->callback=12.3 callback->device=113.3 total~127.2 ms
+14:37:04.605 SPIKE tap #9 touch->bridge=1.9 bridge->callback=50.3 callback->device=113.3 total~165.5 ms
+14:37:05.024 SPIKE tap #10 touch->bridge=2.1 bridge->callback=32.9 callback->device=135.6 total~170.6 ms
+14:37:05.024 SPIKE SUMMARY 10 taps total~ median=158.4 p90=172.2 max=172.2 ms
+14:37:05.439 SPIKE tap #11 touch->bridge=1.2 bridge->callback=33.0 callback->device=113.3 total~147.5 ms
+14:37:05.828 SPIKE tap #12 touch->bridge=1.3 bridge->callback=19.1 callback->device=135.7 total~156.1 ms
+14:37:06.243 SPIKE tap #13 touch->bridge=1.5 bridge->callback=18.7 callback->device=113.3 total~133.5 ms
+14:37:06.659 SPIKE tap #14 touch->bridge=1.4 bridge->callback=5.5 callback->device=135.7 total~142.6 ms
+14:37:07.074 SPIKE tap #15 touch->bridge=1.5 bridge->callback=3.8 callback->device=113.3 total~118.5 ms
+14:37:07.515 SPIKE tap #16 touch->bridge=1.6 bridge->callback=41.9 callback->device=113.3 total~156.9 ms
+14:37:07.930 SPIKE tap #17 touch->bridge=1.9 bridge->callback=31.6 callback->device=135.7 total~169.3 ms
+14:37:08.346 SPIKE tap #18 touch->bridge=1.5 bridge->callback=27.0 callback->device=113.3 total~141.9 ms
+14:37:08.736 SPIKE tap #19 touch->bridge=1.4 bridge->callback=17.7 callback->device=135.7 total~154.8 ms
+14:37:09.151 SPIKE tap #20 touch->bridge=1.5 bridge->callback=11.6 callback->device=135.4 total~148.5 ms
+14:37:09.152 SPIKE SUMMARY 20 taps total~ median=154.8 p90=170.6 max=172.2 ms
+14:37:09.566 SPIKE tap #21 touch->bridge=1.8 bridge->callback=5.5 callback->device=135.0 total~142.3 ms
