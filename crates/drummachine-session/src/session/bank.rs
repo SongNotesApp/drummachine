@@ -8,6 +8,17 @@ use drummachine_core::bank::{SavedId, SavedLoop};
 use drummachine_core::model::BAR_TICKS;
 use drummachine_core::{CoreError, Hit};
 
+/// One clip on the arrangement as the window draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipBlock {
+    pub index: usize,
+    pub saved: SavedId,
+    pub name: String,
+    /// The bar it starts on (from 0) and how many bars it lasts.
+    pub bar: u16,
+    pub bars: u16,
+}
+
 impl Session {
     /// The saved loops, in the order they were saved.
     pub fn bank(&self) -> &[SavedLoop] {
@@ -112,6 +123,29 @@ impl Session {
         self.after_arrangement_change();
         self.message = Some(format!("Removed clip {} from the arrangement", index + 1));
         Ok(())
+    }
+
+    /// The arrangement's clips, in the order they were placed.
+    pub fn clip_blocks(&self) -> Vec<ClipBlock> {
+        self.project
+            .arrangement
+            .clips
+            .iter()
+            .enumerate()
+            .filter_map(|(index, c)| {
+                let s = self.project.saved(c.saved)?;
+                Some(ClipBlock { index, saved: c.saved, name: s.name.clone(), bar: c.bar, bars: s.bars() })
+            })
+            .collect()
+    }
+
+    /// Moves clip `index` by `bars` (left when negative), stopping at bar 1.
+    pub fn nudge_clip(&mut self, index: usize, bars: i32) -> Result<(), CoreError> {
+        let Some(c) = self.project.arrangement.clips.get(index) else {
+            return Err(CoreError::Invalid(format!("there is no clip {}", index + 1)));
+        };
+        let to = (i32::from(c.bar) + bars).clamp(0, i32::from(drummachine_core::bank::MAX_BAR));
+        self.move_clip(index, to as u16)
     }
 
     /// The arrangement's length in bars (0 when empty).

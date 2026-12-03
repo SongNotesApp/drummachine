@@ -331,8 +331,13 @@ impl Session {
         self.save_settings();
     }
 
-    /// Plays the step loop, the newest pass, or the song.
+    /// Plays the step loop, the newest pass, the song, or the arrangement.
     pub fn set_view(&mut self, view: View) -> Result<(), CoreError> {
+        if view == View::Arrangement && self.project.arrangement.is_empty() {
+            let e = CoreError::Invalid("the arrangement is empty: + on a saved loop lines it up there".into());
+            self.message = Some(e.to_string());
+            return Err(e);
+        }
         let old = self.view;
         // picking what plays leaves a selected pass
         self.selected = None;

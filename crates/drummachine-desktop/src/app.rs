@@ -20,6 +20,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod bank;
+
 const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
 const CORNER: f32 = 12.0;
@@ -84,6 +86,12 @@ pub struct DrumMachine {
     logged: Option<String>,
     pending_logged: usize,
     collab: Collab,
+    /// A clip of the arrangement being dragged, and the bar it would go to.
+    clip_drag: Option<(usize, Option<u16>)>,
+    /// The arrangement clip whose buttons show.
+    clip_sel: Option<usize>,
+    /// The lane panel shows the arrangement instead of the timeline of passes.
+    show_arrangement: bool,
 }
 
 fn short(plugin: &str) -> &str {
@@ -117,6 +125,9 @@ impl DrumMachine {
             logged: None,
             pending_logged: 0,
             collab,
+            clip_drag: None,
+            clip_sel: None,
+            show_arrangement: false,
         }
     }
 
@@ -479,11 +490,19 @@ impl DrumMachine {
             .into_any_element(),
             self.button("view-pass", "Newest pass", view == Some(View::Pass), BUTTON_ON, cx, |t, _| {
                 let r = t.session.set_view(View::Pass);
+                t.show_arrangement = false;
                 t.session.note(r);
             })
             .into_any_element(),
             self.button("view-song", "Song", view == Some(View::Song), BUTTON_ON, cx, |t, _| {
                 let r = t.session.set_view(View::Song);
+                t.show_arrangement = false;
+                t.session.note(r);
+            })
+            .into_any_element(),
+            self.button("view-arrangement", "Arrangement", view == Some(View::Arrangement), BUTTON_ON, cx, |t, _| {
+                let r = t.session.set_view(View::Arrangement);
+                t.show_arrangement = t.session.view() == View::Arrangement || t.show_arrangement;
                 t.session.note(r);
             })
             .into_any_element(),
@@ -1174,9 +1193,9 @@ impl DrumMachine {
             lane = lane.child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD)));
         }
         let hint = if blocks.is_empty() {
-            "Timeline: arm Record (Ctrl+R) and play to record a pass"
+            "arm Record (Ctrl+R) and play to record a pass"
         } else {
-            "Timeline: click a pass to select it (it plays alone and shows on the loop strip); its menu mutes or removes it"
+            "click a pass to select it (it plays alone and shows on the loop strip); its menu mutes or removes it"
         };
         div()
             .flex_none()
@@ -1186,7 +1205,15 @@ impl DrumMachine {
             .p_2()
             .rounded_md()
             .bg(rgb(PANEL))
-            .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint)))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(self.lane_tabs(cx))
+                    .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint))),
+            )
             .child(self.ruler(total as u32))
             .child(lane)
     }
@@ -1295,6 +1322,7 @@ impl Render for DrumMachine {
                     if this.strip_drag.take().is_some() {
                         this.session.finish_loop_strip_resize();
                     }
+                    this.finish_clip_drag();
                     this.session.mouse_up();
                     cx.notify();
                 }),
@@ -1322,11 +1350,11 @@ impl Render for DrumMachine {
             .bg(rgb(BG))
             .child(self.title_bar(cx))
             .child(self.header(cx))
-            .child(div().flex_none().px_3().child(columns))
+            .child(div().flex_none().px_3().flex().flex_row().gap_2().child(div().flex_1().min_w_0().child(columns)).child(self.bank_panel(cx)))
             .children(self.conflict_bar(cx))
             .children(self.panel_view(cx))
             .child(self.loop_strip(cx))
-            .child(self.timeline(cx))
+            .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() })
             .child(div().flex_none().px_3().pb_2().text_sm().text_color(rgb(DIM)).child(if message.is_empty() {
                 self.status.to_string()
             } else {
