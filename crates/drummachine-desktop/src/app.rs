@@ -1086,6 +1086,15 @@ impl DrumMachine {
         let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
         let Some(mode) = self.collab.mode() else { return row };
         let now = weirdnet_songnotes::live::service::now_ms();
+        // the buttons come first so they stay put while the people and the status change
+        let edit = self.collab.locked(weirdnet_songnotes::perm::PROJECT_EDIT);
+        row = row
+            .child(self.button("collab-open", "Open in Collab", false, BUTTON_ON, cx, |t, cx| t.open_collab(weirdnet_songnotes::Panel::Collab, cx)));
+        if edit.is_some() {
+            row = row.child(
+                self.button("collab-why", "Why read only?", false, BUTTON_ON, cx, |t, cx| t.open_collab(weirdnet_songnotes::Panel::Settings, cx)),
+            );
+        }
         for (i, p) in mode.strip().into_iter().enumerate().take(8) {
             let name = if p.me { "you".to_string() } else { drummachine_live::collab::short_name(&p.user) };
             let apps = if p.apps.is_empty() { String::new() } else { format!(" · {}", p.apps.join(", ")) };
@@ -1102,14 +1111,6 @@ impl DrumMachine {
             );
         }
         row = row.child(div().text_sm().text_color(rgb(DIM)).child(mode.status_line(now)));
-        let edit = self.collab.locked(weirdnet_songnotes::perm::PROJECT_EDIT);
-        row = row
-            .child(self.button("collab-open", "Open in Collab", false, BUTTON_ON, cx, |t, cx| t.open_collab(weirdnet_songnotes::Panel::Collab, cx)));
-        if edit.is_some() {
-            row = row.child(
-                self.button("collab-why", "Why read only?", false, BUTTON_ON, cx, |t, cx| t.open_collab(weirdnet_songnotes::Panel::Settings, cx)),
-            );
-        }
         row
     }
 

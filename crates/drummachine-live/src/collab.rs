@@ -117,7 +117,10 @@ impl CollabMode {
             let r = net.block_on(h).map_err(|e| e.to_string()).and_then(|r| r);
             changed = true;
             match r {
-                Ok(v) => self.take(v, now),
+                Ok(v) => {
+                    self.take(v, now);
+                    self.push_status(net, now);
+                }
                 Err(e) => {
                     if let Some(s) = &mut self.stage {
                         s.lost_host();

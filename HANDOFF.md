@@ -2,6 +2,24 @@
 
 Running notes, newest first.
 
+## 2026-12-03: C5 collab mode (the drum machine as a stage app)
+
+- What changed:
+  - `drummachine-live::collab::CollabMode`. Every `RE_AUTH_MS` it asks the collab app on this machine (found in the owner-only local registry) for the fresh view and the host's certificate, using weirdnet-songnotes 0.8 `local::view_from`. The collab app reports the drum machine's presence to the host. `gate(permission)` decides from the fresh view, else from the stored certificate until it expires (the collab app closed), else locked. `open(panel)` asks the running collab app, else starts `$DRUMMACHINE_COLLAB` (default `collab`) with the deep link, else returns the link to copy. The certificate is stored in `songnotes/drummachine/stage.json` under the data folder (`DRUMMACHINE_STAGE_STORE` overrides).
+  - Desktop: `--collab PROJECT` (an id or a `weirdnet-songnotes://collab/…` link). It cannot be combined with `--share`/`--join`. The live row becomes the strip: Open in Collab, Why read only? (opens Settings), the people with roles and apps, and the status line. Edits are read only with the host's reason while `project.edit` is not allowed. Another read-only reason (the project lock, following a live host) is left alone. Starting a stream or dry out needs `stream.publish`, Share take needs `stream.record`, and Listen and play-along need `stream.subscribe`. Stopping is always allowed.
+  - `instance::Registry::default_dir` reads `SONGNOTES_REGISTRY` first, so the drum machine and the collab app share one folder.
+  - The drum machine never holds the user's key. It runs under its own instance key and is trusted because it is listed in the registry.
+- Checks:
+  - `tests/collab.rs`: a stand-in collab app on loopback covers the view, the gates, the strip, Open, and the stored certificate after the app is gone. An edited certificate file is refused.
+  - `scripts/virtual/run-collab.sh` passes 25/25 in a virtual X server (env -i, a private runtime folder, no inherited DISPLAY or WAYLAND_DISPLAY). It runs a host and a guest collab app, each with its own registry, and the guest's drum machine in collab mode:
+    - viewer → read only, with the host's reason;
+    - Open in Collab and Why read only? open the guest's collab app at the right panel;
+    - the host makes the guest an editor → edits allowed;
+    - the guest closes the collab app → the stored record keeps deciding;
+    - a drum machine started with the collab app closed restores editor from the certificate;
+    - no `/songnotes/collab` client in the drum machine, and `--collab` with `--share` is refused.
+- Limits: in collab mode the P6b live session (following the host's project, listen-along) is not offered yet. It still runs under the drum machine's own key, and joining it through the collab project comes with S1. After the collab app closes, the host shows the drum machine as present until its presence expires.
+
 ## 2026-12-03: P6e several instances, follow-transport and the headless recorder
 
 - What changed (in `drummachine-live`, with a thin desktop layer):
