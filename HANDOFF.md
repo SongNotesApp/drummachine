@@ -2,6 +2,23 @@
 
 Running notes, newest first.
 
+## 2026-12-03: (R2a) pass selection; Bars copies the last bar; clone a bar
+
+- Pass selection (R2a):
+  - Session (`session/selection.rs`): `select_pass` toggles the selection, and it is refused while a recording is open. The selected pass is the loop source (`LoopSource::Pass`), so it plays alone even when muted. The strip reads `strip_steps`, `strip_beats` and `strip_is_on`, and `click_strip` refuses an edit with a message while a pass is selected (question 33 is open).
+  - The selection is per window: not saved, not undone, not synced. Choosing a view, arming a recording, or removing the pass ends it.
+  - Desktop: click a pass to select it, click again to clear. A right click selects it and opens its menu. The timeline header becomes "Pass N ▾" (Mute or Unmute, Remove) and Deselect. The strip label reads "Pass N, view only", and Plays highlights no view.
+  - Phone: a tap selects, a long press opens the sheet (Select, Mute, Remove), and the strip shows a "Pass N, view only" line.
+- Bars (Michael's bug report): a longer loop copied the first bar (`tile`). Now `extend_last_bar` copies the last bar into every new bar, and the newest pass laid over a longer loop (Pass view and the next recording's base) does the same.
+- Clone a bar (Michael's request): a ⧉ button above each bar of the loop strip, with a tooltip. Decision: the copy is inserted right after that bar, later bars move one bar later, and Bars grows by one, up to 16; at 16 it is refused with a message. Undo takes it back ("cloning the bar"). Hidden while a pass is selected. It is on the phone too, as an icon above each bar.
+- Checked:
+  - Workspace tests, 236 passing, including the session tests `a_selected_pass_plays_alone…`, `arming_a_recording_ends_the_selection…` and `cloning_a_bar…`, the core tests `growing_the_loop_copies_the_last_bar_not_the_first` and `a_bar_is_cloned_into_a_new_bar_right_after_it`, and the bridge panels test.
+  - 28 Flutter widget tests.
+  - Private virtual display: `DRIVER=drive-passes.sh` (11 checks) and `DRIVER=drive-bars.sh` (5 checks), all passing.
+  - `scripts/android/run-phone.sh`: 33 of 33 checks on the headless emulator (`~/logs/r2a/phone3`).
+- Found: on the phone, Disarm then pause leaves the recording open (it ends at the loop end or with Stop), and a pass cannot be selected until then. The message says to stop.
+- Next: R2b (the loop bank and the arrangement timeline), then the muted-output warning (low priority).
+
 ## 2026-12-03: (P7) the phone panels
 
 - What changed:

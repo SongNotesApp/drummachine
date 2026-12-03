@@ -155,6 +155,11 @@ tap_label '^Undo'
 check "Undo takes back the steps per bar" msg "Undid the steps per bar change"
 type_into '^2 bars$' 3
 check "a typed loop length" msg "Loop: 3 bars"
+tap_label '^Clone bar 1:'
+check "the clone button over bar 1 copies it after it" msg "Cloned bar 1 into bar 2 \(the loop is 4 bars\)"
+ui_shot 02b-cloned-bar
+tap_label '^Undo'
+check "Undo takes the clone back" msg "Undid cloning the bar"
 stop_at bars
 
 say "-- the pad sheet: long press, a typed name, a typed plugin value, a switch"
@@ -194,7 +199,7 @@ tap_label '^Show menu$'
 tap_label '^Edit pads$'
 stop_at edit
 
-say "-- record a pass, then mute it from the timeline page"
+say "-- record a pass, select it, then mute it from its menu on the timeline page"
 kick=$(ui_wait '^Kick$' 10); kx=${kick%|*}; kx=${kx##*|}; ky=${kick##*|}
 play=$(ui_wait '^Play$' 10); px=${play%|*}; px=${px##*|}; py=${play##*|}
 tap_label '^Arm recording$'
@@ -205,12 +210,23 @@ sleep 3
 ad shell input tap "$px" "$py"
 check "a pass is recorded" msg "Recorded pass 1" 20
 tap_label '^Disarm$'
+# Stop ends the recording in progress (a paused one stays open, and a pass cannot be selected while one is)
+tap_label '^Stop$'
 tap_label '^Timeline$'
 check "the timeline page shows the pass" seen '^1 / [0-9]+ hits'
 ui_shot 07-timeline
 tap_label '^1 / [0-9]+ hits'
+check "a tap selects the pass" msg "Pass 1 selected: it plays alone"
+check "the timeline marks it" seen '^1 \(selected\) / [0-9]+ hits'
+tap_label '^Loop$'
+check "the loop strip says it shows the pass, view only" seen '^Pass 1, view only'
+ui_shot 07b-pass-selected
+tap_label '^Timeline$'
+tap_label '^1 \(selected\) / [0-9]+ hits'
+check "a tap on the selected pass clears it" msg "No pass selected"
+long_press '^1 / [0-9]+ hits'
 tap_label '^Mute$'
-check "a pass is muted from its menu" msg "Muted the pass"
+check "a long press opens its menu, which mutes it" msg "Muted the pass"
 ui_shot 08-pass-muted
 tap_label '^Loop$'
 stop_at timeline
