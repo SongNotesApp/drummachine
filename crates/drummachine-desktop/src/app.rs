@@ -636,31 +636,6 @@ impl DrumMachine {
             )
     }
 
-    /// After the last pad: add an empty pad, or one with a WAV.
-    fn add_pad_tile(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id("add-pad-tile")
-            .w(px(96.0))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .gap_2()
-            .p_2()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(LINE))
-            .child(div().text_xs().text_color(rgb(DIM)).child("Add a pad"))
-            .child(
-                self.button("add-pad", "+ Empty", false, BUTTON_ON, cx, |t, _| {
-                    let r = t.session.add_pad(None);
-                    t.session.note(r);
-                })
-                .text_xs(),
-            )
-            .child(self.button("add-pad-wav", "+ From WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)).text_xs())
-    }
-
     fn panel_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let panel = self.panel?;
         let s = &self.session;
@@ -788,6 +763,18 @@ impl DrumMachine {
                 .text_xs(),
             );
         }
+        // Adding pads lives here, always in view (the pad columns scroll sideways once there are more than fit).
+        steps_row = steps_row
+            .child(div().w(px(12.0)))
+            .child(div().text_xs().text_color(rgb(DIM)).child(format!("{} pads", s.pad_count())))
+            .child(
+                self.button("add-pad", "+ Pad", false, BUTTON_ON, cx, |t, _| {
+                    let r = t.session.add_pad(None);
+                    t.session.note(r);
+                })
+                .text_xs(),
+            )
+            .child(self.button("add-pad-wav", "+ Pad from WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)).text_xs());
         let playhead = (s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
         let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().flex_none().h(px(self.session.loop_strip_height()));
         for i in 0..s.pad_count() {
@@ -1028,7 +1015,6 @@ impl Render for DrumMachine {
         for i in 0..self.session.pad_count() {
             columns = columns.child(self.column(i, cx));
         }
-        columns = columns.child(self.add_pad_tile(cx));
         let stretching = self.session.stretching();
         let message = match (self.session.message(), stretching) {
             (Some(m), 0) => m.to_string(),

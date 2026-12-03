@@ -2,7 +2,7 @@
 # Runs the desktop app in a virtual X server only, never on the live desktop: env -i, a private XDG_RUNTIME_DIR, no inherited DISPLAY or
 # WAYLAND_DISPLAY, a private PipeWire with a null sink (nothing audible), openbox as the window manager.
 # Usage: scripts/virtual/run-app.sh OUT_DIR    (CARGO_TARGET_DIR must hold the debug or release build; PROFILE=release picks release)
-# Variables: FAKE_DESKTOP sets XDG_CURRENT_DESKTOP (for the tiling controls), BUFFER sets the device buffer in frames, TAPS the latency taps.
+# Variables: DRIVER picks the script that drives the app (default drive-app.sh; drive-steps-pads.sh checks steps per bar and pads), FAKE_DESKTOP sets XDG_CURRENT_DESKTOP (for the tiling controls), BUFFER sets the device buffer in frames, TAPS the latency taps.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath -m "${1:?usage: run-app.sh OUT_DIR}")
@@ -15,4 +15,4 @@ trap cleanup EXIT
 mkdir -p "$pw/home"
 env -i PATH=/usr/bin:/bin HOME="$pw/home" XDG_RUNTIME_DIR="$pw" PIPEWIRE_RUNTIME_DIR="$pw" PIPEWIRE_REMOTE=pipewire-dm \
   LANG=C.UTF-8 XDG_CURRENT_DESKTOP="${FAKE_DESKTOP:-}" BUFFER="${BUFFER:-256}" TAPS="${TAPS:-30}" DRIVE_MODE="${DRIVE_MODE:-full}" \
-  xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp" dbus-run-session -- "$here/drive-app.sh" "$out" "$bin"
+  xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp" dbus-run-session -- "$here/${DRIVER:-drive-app.sh}" "$out" "$bin"
