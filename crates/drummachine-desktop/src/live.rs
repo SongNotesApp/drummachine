@@ -148,7 +148,7 @@ impl Collab {
             } else {
                 "stopped by the master".to_string()
             };
-            format!("Instance {} · output {:?} · {state}", l.instance, l.output)
+            format!("Instance {} · output {} · {state}", l.instance, format!("{:?}", l.output).to_lowercase())
         });
         net.with(|l| {
             if let Some(why) = l.ended() {
