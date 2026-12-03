@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-03: route_link names and a simulated device latency (for the monitor, S1b)
+
+- What changed: `route_link send --name NAME` publishes `NAME/out` (default `dm`), so two instances can be heard side by side. `--device-latency FRAMES` delays the output by that much, as a device with that output latency would play it (a preallocated delay line, nothing allocated while rendering), and writes `latency=FRAMES` after the address in the link file as the port's reported latency record. `sink --from NODE` picks the sender's node (default `dm`).
+- Used by the monitor's S1b check (see the monitor's HANDOFF): two instances following the session transport, the second with 1024 frames, lined up by its latency record to within 0.12 ms.
+- Checks: fmt, clippy `-D warnings`; the example only (no library change).
+
 ## 2026-12-03: following the session transport (S4)
 
 - What changed: weirdnet-songnotes 0.10 (its `transport` module: a session host's plan of beats on session time, with starts and tempo changes on bars). New `drummachine_live::suite::SuiteFollow` turns each segment of the plan into a P6e follow `Start` on this engine's clock, and asks the caller to set the project's tempo first when a segment changes it. `route_link send --transport LINKFILE` follows a transport host (weirdnet-songnotes' `metronome host`) instead of playing at once.

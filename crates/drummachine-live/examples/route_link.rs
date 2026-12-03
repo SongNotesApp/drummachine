@@ -15,6 +15,10 @@
 //! `cargo run --example metronome -- host --link /tmp/transport-link` in weirdnet-songnotes) instead of playing at once: it starts
 //! on the host's start and takes the host's tempo changes on their bar.
 //!
+//! The monitor (S1b) records two instances: `send --name dm1` and `send --name dm2 --device-latency 1024`. The second plays
+//! as a device with 1024 frames of output latency would (its output delayed by that much) and reports it as the port's latency
+//! record, `latency=1024` after the address in its link file. A sink takes `--from NODE` (default `dm`).
+//!
 //! On two machines, start the sender with `--listen /ip4/0.0.0.0/tcp/PORT` and copy the link file (one line: peer id and
 //! address) to the other machine, editing the address if needed; copy the sink's printed peer id into the allow file.
 use drummachine_live::clocked::Clocked;
@@ -23,7 +27,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use weirdnet_audio_engine::router::{RouterControl, router};
-use weirdnet_audio_engine::{EngineOptions, SinkConfig};
+use weirdnet_audio_engine::{EngineOptions, RenderFn, SinkConfig};
 use weirdnet_audio_route::{ConnectOptions, Direction, Executor, Graph, NodeId, PortFormat, PortId, PortInfo};
 use weirdnet_audio_stream::StreamId;
 use weirdnet_audio_stream::clock::monotonic;
@@ -50,12 +54,27 @@ fn num<T: std::str::FromStr>(args: &[String], name: &str, default: T) -> T {
     arg(args, name).and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
-fn graph(sink: &str) -> Graph {
+fn graph(from: &str, sink: &str) -> Graph {
     let mut g = Graph::new();
-    g.add_port(PortInfo::audio("dm", "out", Direction::Out, PortFormat::STEREO)).expect("a port");
+    g.add_port(PortInfo::audio(from, "out", Direction::Out, PortFormat::STEREO)).expect("a port");
     g.add_port(PortInfo::audio(sink, "in", Direction::In, PortFormat::STEREO)).expect("a port");
-    g.connect(&PortId::new("dm/out"), &PortId::of(&NodeId::new(sink), "in"), ConnectOptions::default()).expect("a connection");
+    g.connect(&PortId::of(&NodeId::new(from), "out"), &PortId::of(&NodeId::new(sink), "in"), ConnectOptions::default()).expect("a connection");
     g
+}
+
+/// `render` delayed by `frames` (stereo), as a device with that output latency would play it. Allocates only here.
+fn delayed(mut render: RenderFn, frames: usize) -> RenderFn {
+    if frames == 0 {
+        return render;
+    }
+    let (mut line, mut pos) = (vec![0.0f32; frames * 2], 0usize);
+    Box::new(move |out: &mut [f32]| {
+        render(out);
+        for s in out.iter_mut() {
+            std::mem::swap(s, &mut line[pos]);
+            pos = (pos + 1) % line.len();
+        }
+    })
 }
 
 fn main() -> Result<(), String> {
@@ -93,7 +112,12 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     };
     let mut follow = SuiteFollow::new(256, project.tempo.bpm);
     let (mut control, raudio) = router(SinkConfig::new(rate, 2));
-    control.add_source("dm/out", audio.into_render()).map_err(|e| e.to_string())?;
+    let me = arg(args, "--name").unwrap_or_else(|| "dm".into());
+    if me.is_empty() || me.contains(['/', '>', '<']) {
+        return Err("--name has no slashes or angle brackets".into());
+    }
+    let latency: usize = num(args, "--device-latency", 0);
+    control.add_source(&format!("{me}/out"), delayed(audio.into_render(), latency)).map_err(|e| e.to_string())?;
     let control = Arc::new(Mutex::new(control));
     let _device = Clocked::start(raudio.into_render(), rate, 2, 256, drift);
     let allow_file = allow.clone();
@@ -104,10 +128,14 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     let peers: Arc<dyn Peers> = Arc::new(|_: &NodeId| None);
     let mut exec = RemoteExecutor::start(node.clone(), control.clone(), peers, auth, monotonic(), rt.handle().clone(), RemoteOptions::default())
         .map_err(|e| e.to_string())?;
-    exec.apply(&graph("sink")).map_err(|e| e.to_string())?;
+    exec.apply(&graph(&me, "sink")).map_err(|e| e.to_string())?;
     let addr = node.reachable_addrs().into_iter().find(|a| !a.contains("p2p-circuit")).ok_or("no address")?;
-    std::fs::write(link, format!("{} {addr}\n", node.peer_id())).map_err(|e| e.to_string())?;
-    println!("sending dm/out (the starter project at {rate} Hz, device drift {drift} ppm) as {} at {addr}", node.peer_id());
+    let reported = if latency > 0 { format!(" latency={latency}") } else { String::new() };
+    std::fs::write(link, format!("{} {addr}{reported}\n", node.peer_id())).map_err(|e| e.to_string())?;
+    println!(
+        "sending {me}/out (the starter project at {rate} Hz, device drift {drift} ppm, device latency {latency} frames) as {} at {addr}",
+        node.peer_id()
+    );
     println!("link file {link}; listeners must be listed in {allow}");
     let seconds: f64 = num(args, "--seconds", f64::INFINITY);
     let start = Instant::now();
@@ -175,6 +203,7 @@ fn follow_transport(
 
 fn sink(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::Runtime, link: &str, drift: f64) -> Result<(), String> {
     let name = arg(args, "--name").unwrap_or_else(|| "sink".into());
+    let from = arg(args, "--from").unwrap_or_else(|| "dm".into());
     let seconds: f64 = num(args, "--seconds", 10.0);
     let wav = arg(args, "--wav");
     let rate = 44_100;
@@ -190,12 +219,13 @@ fn sink(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     let tap = control.add_tap(&format!("{name}/in"), rate as usize * 2).map_err(|e| e.to_string())?;
     let control: Arc<Mutex<RouterControl>> = Arc::new(Mutex::new(control));
     let _device = Clocked::start(raudio.into_render(), rate, 2, 256, drift);
-    let peers: Arc<dyn Peers> = Arc::new(move |n: &NodeId| (n.as_str() == "dm").then(|| (peer, vec![addr.clone()])));
+    let wanted = from.clone();
+    let peers: Arc<dyn Peers> = Arc::new(move |n: &NodeId| (n.as_str() == wanted).then(|| (peer, vec![addr.clone()])));
     let mut exec =
         RemoteExecutor::start(node.clone(), control, peers, Arc::new(AllowAll), monotonic(), rt.handle().clone(), RemoteOptions::default())
             .map_err(|e| e.to_string())?;
-    exec.apply(&graph(&name)).map_err(|e| e.to_string())?;
-    println!("{name} ({}) receiving dm/out at {rate} Hz, device drift {drift} ppm, for {seconds} s", node.peer_id());
+    exec.apply(&graph(&from, &name)).map_err(|e| e.to_string())?;
+    println!("{name} ({}) receiving {from}/out at {rate} Hz, device drift {drift} ppm, for {seconds} s", node.peer_id());
     let mut heard: Vec<f32> = Vec::new();
     let mut buf = vec![0.0f32; rate as usize * 2];
     let start = Instant::now();

@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- `route_link send --name` and `--device-latency` (a simulated output device with its latency record), for recording two instances in the monitor.
+
 - Follow the session transport (S4): `route_link send --transport LINKFILE` starts, changes tempo and stops with a weirdnet-songnotes transport host, on a bar, lined up with other stage apps on the same session.
 
 - `drummachine-live` example `route_link`: the drum machine's output routed to a sink in another process or on another machine (weirdnet-audio-stream remote routing), with delay and drift printed every second and a refused listener shown as denied.
