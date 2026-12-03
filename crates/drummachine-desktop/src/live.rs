@@ -27,6 +27,12 @@ pub struct Collab {
     said: String,
     /// The output's listen-along ends, handed to the node when it starts.
     bus: Option<drummachine_live::bus::Ends>,
+    /// The bus switches and clock, kept to post the transport after the node took the ends.
+    shared: Option<std::sync::Arc<drummachine_live::bus::Shared>>,
+    /// Whether each play-along slot plays a take (else live).
+    slot_is_take: [bool; drummachine_live::bus::SLOTS],
+    /// The engine's transport frame wraps at the loop end; (last seen, loops added) make it absolute since play.
+    unwrap: std::cell::Cell<(u64, u64)>,
     ticks: u32,
 }
 
@@ -36,7 +42,8 @@ fn short(id: &str) -> &str {
 
 impl Collab {
     pub fn new(key: Option<PathBuf>, log: bool, bus: Option<drummachine_live::bus::Ends>) -> Collab {
-        Collab { key, log, bus, ..Default::default() }
+        let shared = bus.as_ref().map(|b| b.shared.clone());
+        Collab { key, log, bus, shared, ..Default::default() }
     }
 
     fn say(&self, s: &str) {
@@ -159,6 +166,9 @@ impl Collab {
         if net.listening() && self.ticks.is_multiple_of(20) {
             lines.push(format!("listen {}", net.listen_stats().line()));
         }
+        let along_lines = if self.ticks.is_multiple_of(20) { self.along_lines() } else { vec![] };
+        let net = self.net.as_mut().expect("checked above");
+        lines.extend(along_lines);
         if net.streaming() && self.ticks.is_multiple_of(20) {
             let l = net.listeners();
             lines.push(format!(
@@ -263,5 +273,105 @@ impl Collab {
     /// (hosting, streaming, listening)
     pub fn audio_state(&self) -> (bool, bool, bool) {
         self.net.as_ref().map_or((false, false, false), |n| (n.is_host(), n.streaming(), n.listening()))
+    }
+}
+
+/// Record-along.
+impl Collab {
+    /// Post the engine's transport to the audio side (cheap; call on every poll).
+    pub fn post_transport(&self, session: &Session) {
+        let Some(s) = &self.shared else { return };
+        let live = session.live();
+        let t = live.timing();
+        let (loop_frames, loop_ticks) = live.loop_size();
+        let beats = (loop_ticks / u64::from(drummachine_core::time::TICKS_PER_BEAT)).max(1);
+        let bars = (beats / 4).max(1);
+        let (last, mut base) = self.unwrap.get();
+        if !t.playing {
+            base = 0;
+        } else if t.transport_frame < last {
+            base += loop_frames;
+        }
+        self.unwrap.set((if t.playing { t.transport_frame } else { 0 }, base));
+        s.set_transport(t.output_frame, base + t.transport_frame, t.playing, loop_frames, loop_frames / bars, loop_ticks);
+    }
+
+    /// Start or stop streaming your own voices with loop markers.
+    pub fn toggle_dry(&mut self) -> Result<String, String> {
+        let net = self.net.as_mut().ok_or("share or join first")?;
+        if net.dry_streaming() {
+            net.dry_off();
+            self.say("dry off");
+            return Ok("Stopped your dry stream".into());
+        }
+        net.dry_on()?;
+        self.say("dry on");
+        Ok("Streaming your playing (dry) to the session".into())
+    }
+
+    /// Publish your last loop as a stamped take.
+    pub fn share_take(&mut self) -> Result<String, String> {
+        let net = self.net.as_ref().ok_or("share or join first")?;
+        let frames = net.publish_take()?;
+        self.say(&format!("take published {frames} frames"));
+        Ok("Your last loop is shared as a take".into())
+    }
+
+    /// Others in the session, with what of theirs you play: (id, take slot, live slot).
+    pub fn others(&self) -> Vec<(weirdnet_songnotes::UserId, Option<usize>, Option<usize>)> {
+        let Some(net) = &self.net else { return vec![] };
+        let me = net.me();
+        let along = net.along();
+        net.people()
+            .into_iter()
+            .filter(|p| p.user != me && p.online)
+            .map(|p| {
+                let id = p.user.to_string();
+                let slot = |take: bool| along.iter().find(|a| a.1 == id && self.slot_is_take[a.0] == take).map(|a| a.0);
+                (p.user, slot(true), slot(false))
+            })
+            .collect()
+    }
+
+    /// Play or stop someone's take (`take`) or live dry stream.
+    pub fn toggle_along(&mut self, user: &weirdnet_songnotes::UserId, take: bool) -> Result<String, String> {
+        let current = self.others().into_iter().find(|o| &o.0 == user).and_then(|o| if take { o.1 } else { o.2 });
+        let net = self.net.as_mut().ok_or("not in a session")?;
+        let who = short(user.as_str()).to_string();
+        if let Some(slot) = current {
+            net.stop_along(slot);
+            self.say(&format!("along off …{who}"));
+            return Ok(format!("Stopped …{who}"));
+        }
+        let mode = if take { drummachine_live::align::Mode::Recorded } else { drummachine_live::align::Mode::LiveBars(0) };
+        let slot = net.play_along(user, mode)?;
+        self.slot_is_take[slot] = take;
+        self.say(&format!("along on …{who} {} slot {slot}", if take { "take" } else { "live" }));
+        Ok(format!("Playing …{who}'s {} on your loop", if take { "take" } else { "playing, a bar later," }))
+    }
+
+    /// Log the play-along measurements (every 2 s from `tick`).
+    fn along_lines(&self) -> Vec<String> {
+        let Some(net) = &self.net else { return vec![] };
+        net.along()
+            .into_iter()
+            .map(|(slot, who, s)| {
+                format!(
+                    "along slot={slot} from=…{} take_frames={} frames={} delay_ms={:.2} jitter_ms={:.2} bars={} late={}",
+                    short(&who),
+                    s.take_frames,
+                    s.frames,
+                    s.delay_ms_mean,
+                    s.jitter_ms,
+                    s.bars,
+                    s.late
+                )
+            })
+            .collect()
+    }
+
+    /// (dry streaming, a take shared)
+    pub fn dry_state(&self) -> bool {
+        self.net.as_ref().is_some_and(drummachine_live::LiveNet::dry_streaming)
     }
 }

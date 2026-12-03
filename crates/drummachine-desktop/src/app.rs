@@ -140,6 +140,7 @@ impl DrumMachine {
                         if this.session.poll() || (n.is_multiple_of(8) && this.session.is_playing()) {
                             cx.notify();
                         }
+                        this.collab.post_transport(&this.session);
                         if n.is_multiple_of(25) && this.collab.tick(&mut this.session) {
                             cx.notify();
                         }
@@ -486,7 +487,7 @@ impl DrumMachine {
             })
             .into_any_element(),
         ]);
-        div().flex_none().flex().flex_col().gap_2().px_3().py_2().child(r1).child(r2).child(self.live_row(cx))
+        div().flex_none().flex().flex_col().gap_2().px_3().py_2().child(r1).child(r2).child(self.live_row(cx)).child(self.along_row(cx))
     }
 
     fn column(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1069,6 +1070,40 @@ impl DrumMachine {
                 t.collab.leave();
                 t.session.set_read_only(None);
                 t.session.set_message("Left the session");
+            }));
+        }
+        row
+    }
+}
+
+impl DrumMachine {
+    /// Record-along: your dry stream, your last loop as a take, and each person's take or live playing on your loop.
+    fn along_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
+        if !self.collab.active() {
+            return row;
+        }
+        let dry = self.collab.dry_state();
+        row = row.child(self.button("along-dry", if dry { "Dry out on" } else { "Dry out" }, dry, REC, cx, |t, _| {
+            let r = t.collab.toggle_dry();
+            t.session.set_message(r.unwrap_or_else(|e| format!("Could not stream: {e}")));
+        }));
+        row = row.child(self.button("along-take", "Share take", false, BUTTON_ON, cx, |t, _| {
+            let r = t.collab.share_take();
+            t.session.set_message(r.unwrap_or_else(|e| format!("Could not share the take: {e}")));
+        }));
+        for (i, (user, take, live)) in self.collab.others().into_iter().enumerate() {
+            let id = user.to_string();
+            let short = id[id.len().saturating_sub(6)..].to_string();
+            let u = user.clone();
+            row = row.child(self.button(("along-p-take", i), format!("Take …{short}"), take.is_some(), BUTTON_ON, cx, move |t, _| {
+                let r = t.collab.toggle_along(&u, true);
+                t.session.set_message(r.unwrap_or_else(|e| format!("Could not play the take: {e}")));
+            }));
+            let u = user.clone();
+            row = row.child(self.button(("along-p-live", i), format!("Live …{short}"), live.is_some(), BUTTON_ON, cx, move |t, _| {
+                let r = t.collab.toggle_along(&u, false);
+                t.session.set_message(r.unwrap_or_else(|e| format!("Could not play along: {e}")));
             }));
         }
         row
