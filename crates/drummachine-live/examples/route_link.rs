@@ -1,0 +1,173 @@
+//! The drum machine's output routed to another process or machine (SongNotes S2), on weirdnet-audio-stream's remote executor.
+//!
+//! The sender plays the starter project into a 48 kHz router (source `dm/out`) and sends that port to any node the graph routes
+//! it to. A sink renders a 44.1 kHz router on a device clock that may drift, receives `dm/out` into a tap (`<name>/in`), prints
+//! the link's numbers every second and writes what it heard to a WAV. Only peers listed in the allow file may listen (standing
+//! in for the collab project granting `route.connect`); a sink started with `--register` adds itself there first.
+//!
+//! ```sh
+//! cargo run --release -p drummachine-live --example route_link -- send --link /tmp/dm-link --allow /tmp/dm-allow
+//! cargo run --release -p drummachine-live --example route_link -- sink --link /tmp/dm-link --register /tmp/dm-allow --drift-ppm 150 --seconds 20 --wav /tmp/dm-heard.wav
+//! cargo run --release -p drummachine-live --example route_link -- sink --name stranger --link /tmp/dm-link --seconds 5
+//! ```
+//!
+//! On two machines, start the sender with `--listen /ip4/0.0.0.0/tcp/PORT` and copy the link file (one line: peer id and
+//! address) to the other machine, editing the address if needed; copy the sink's printed peer id into the allow file.
+use drummachine_live::clocked::Clocked;
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use weirdnet_audio_engine::router::{RouterControl, router};
+use weirdnet_audio_engine::{EngineOptions, SinkConfig};
+use weirdnet_audio_route::{ConnectOptions, Direction, Executor, Graph, NodeId, PortFormat, PortId, PortInfo};
+use weirdnet_audio_stream::StreamId;
+use weirdnet_audio_stream::clock::monotonic;
+use weirdnet_audio_stream::net::AllowAll;
+use weirdnet_audio_stream::remote::{LinkState, Peers, RemoteExecutor, RemoteOptions};
+use weirdnet_net::{DiscoveryMode, Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
+
+struct H;
+impl Handler<String, String> for H {
+    fn request(&self, _: &PeerId, q: String) -> String {
+        q
+    }
+}
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn num<T: std::str::FromStr>(args: &[String], name: &str, default: T) -> T {
+    arg(args, name).and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+fn graph(sink: &str) -> Graph {
+    let mut g = Graph::new();
+    g.add_port(PortInfo::audio("dm", "out", Direction::Out, PortFormat::STEREO)).expect("a port");
+    g.add_port(PortInfo::audio(sink, "in", Direction::In, PortFormat::STEREO)).expect("a port");
+    g.connect(&PortId::new("dm/out"), &PortId::of(&NodeId::new(sink), "in"), ConnectOptions::default()).expect("a connection");
+    g
+}
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let role = args.first().cloned().unwrap_or_default();
+    let link = arg(&args, "--link").unwrap_or_else(|| std::env::temp_dir().join("dm-link").display().to_string());
+    let listen = arg(&args, "--listen").unwrap_or_else(|| "/ip4/127.0.0.1/tcp/0".into());
+    let cfg =
+        NodeConfig { listen: vec![listen.parse().map_err(|e| format!("--listen: {e}"))?], discovery: DiscoveryMode::Disabled, ..Default::default() };
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let _g = rt.enter();
+    let node = Arc::new(Node::start(&WEIRDNET, Keypair::generate_ed25519(), cfg, Arc::new(H)).map_err(|e| e.to_string())?);
+    let drift: f64 = num(&args, "--drift-ppm", 0.0);
+    match role.as_str() {
+        "send" => send(&args, node, &rt, &link, drift),
+        "sink" => sink(&args, node, &rt, &link, drift),
+        _ => Err("usage: route_link send|sink [options] (see the file's header)".into()),
+    }
+}
+
+fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::Runtime, link: &str, drift: f64) -> Result<(), String> {
+    let allow = arg(args, "--allow").unwrap_or_else(|| std::env::temp_dir().join("dm-allow").display().to_string());
+    let rate = 48_000;
+    let mut store = drummachine_core::MemoryStore::new();
+    let project = drummachine_core::starter::starter_project(&mut store).map_err(|e| e.to_string())?;
+    let (mut live, audio) = drummachine_core::Live::new(SinkConfig::new(rate, 2), EngineOptions::default()).map_err(|e| e.to_string())?;
+    live.set_project(&project, &store, &weirdnet_audio_plugin::Registry::with_builtins()).map_err(|e| e.to_string())?;
+    live.play();
+    let (mut control, raudio) = router(SinkConfig::new(rate, 2));
+    control.add_source("dm/out", audio.into_render()).map_err(|e| e.to_string())?;
+    let control = Arc::new(Mutex::new(control));
+    let _device = Clocked::start(raudio.into_render(), rate, 2, 256, drift);
+    let allow_file = allow.clone();
+    let auth = Arc::new(move |peer: &PeerId, _: &StreamId| {
+        let listed = std::fs::read_to_string(&allow_file).unwrap_or_default();
+        if listed.lines().any(|l| l.trim() == peer.to_string()) { Ok(()) } else { Err("no route.connect for this peer".to_string()) }
+    });
+    let peers: Arc<dyn Peers> = Arc::new(|_: &NodeId| None);
+    let mut exec = RemoteExecutor::start(node.clone(), control.clone(), peers, auth, monotonic(), rt.handle().clone(), RemoteOptions::default())
+        .map_err(|e| e.to_string())?;
+    exec.apply(&graph("sink")).map_err(|e| e.to_string())?;
+    let addr = node.reachable_addrs().into_iter().find(|a| !a.contains("p2p-circuit")).ok_or("no address")?;
+    std::fs::write(link, format!("{} {addr}\n", node.peer_id())).map_err(|e| e.to_string())?;
+    println!("sending dm/out (the starter project at {rate} Hz, device drift {drift} ppm) as {} at {addr}", node.peer_id());
+    println!("link file {link}; listeners must be listed in {allow}");
+    let seconds: f64 = num(args, "--seconds", f64::INFINITY);
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < seconds {
+        std::thread::sleep(Duration::from_secs(1));
+        for r in exec.reports() {
+            println!("{:.0} s: {} {:?}, {} frames sent", start.elapsed().as_secs_f64(), r.from, r.state, r.frames);
+        }
+    }
+    Ok(())
+}
+
+fn sink(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::Runtime, link: &str, drift: f64) -> Result<(), String> {
+    let name = arg(args, "--name").unwrap_or_else(|| "sink".into());
+    let seconds: f64 = num(args, "--seconds", 10.0);
+    let wav = arg(args, "--wav");
+    let rate = 44_100;
+    if let Some(allow) = arg(args, "--register") {
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&allow).map_err(|e| e.to_string())?;
+        writeln!(f, "{}", node.peer_id()).map_err(|e| e.to_string())?;
+    }
+    let line = std::fs::read_to_string(link).map_err(|e| format!("{link}: {e} (start the sender first)"))?;
+    let mut parts = line.split_whitespace();
+    let peer: PeerId = parts.next().ok_or("an empty link file")?.parse().map_err(|e| format!("peer: {e:?}"))?;
+    let addr: Multiaddr = parts.next().ok_or("no address in the link file")?.parse().map_err(|e| format!("address: {e}"))?;
+    let (mut control, raudio) = router(SinkConfig::new(rate, 2));
+    let tap = control.add_tap(&format!("{name}/in"), rate as usize * 2).map_err(|e| e.to_string())?;
+    let control: Arc<Mutex<RouterControl>> = Arc::new(Mutex::new(control));
+    let _device = Clocked::start(raudio.into_render(), rate, 2, 256, drift);
+    let peers: Arc<dyn Peers> = Arc::new(move |n: &NodeId| (n.as_str() == "dm").then(|| (peer, vec![addr.clone()])));
+    let mut exec =
+        RemoteExecutor::start(node.clone(), control, peers, Arc::new(AllowAll), monotonic(), rt.handle().clone(), RemoteOptions::default())
+            .map_err(|e| e.to_string())?;
+    exec.apply(&graph(&name)).map_err(|e| e.to_string())?;
+    println!("{name} ({}) receiving dm/out at {rate} Hz, device drift {drift} ppm, for {seconds} s", node.peer_id());
+    let mut heard: Vec<f32> = Vec::new();
+    let mut buf = vec![0.0f32; rate as usize * 2];
+    let start = Instant::now();
+    let mut next = 1.0;
+    let mut last = None;
+    while start.elapsed().as_secs_f64() < seconds {
+        std::thread::sleep(Duration::from_millis(50));
+        let n = tap.read(&mut buf);
+        heard.extend_from_slice(&buf[..n]);
+        if start.elapsed().as_secs_f64() >= next {
+            next += 1.0;
+            let r = exec.reports().into_iter().next().ok_or("no link")?;
+            let ms = |f: Option<u32>| f.map_or("-".to_string(), |f| format!("{:.1} ms", f64::from(f) * 1000.0 / f64::from(rate)));
+            println!(
+                "{:.0} s: {:?}, delay {} (transit {}, buffer {:.1} ms), clock offset {}, clock drift {}, audio drift (trim) {:.0} ppm, lost {}, gaps {}",
+                start.elapsed().as_secs_f64(),
+                r.state,
+                ms(r.delay_frames),
+                r.transit_ms.map_or("-".into(), |t| format!("{t:.1} ms")),
+                r.buffer_frames as f64 * 1000.0 / f64::from(rate),
+                r.clock_offset_ns.map_or("-".into(), |o| format!("{:.3} ms", o as f64 / 1e6)),
+                r.clock_drift_ppm.map_or("-".into(), |d| format!("{d:.1} ppm")),
+                r.trim_ppm,
+                r.lost,
+                r.gaps
+            );
+            last = Some(r);
+        }
+    }
+    let rms = (heard.iter().map(|s| s * s).sum::<f32>() / heard.len().max(1) as f32).sqrt();
+    println!("heard {:.1} s, rms {rms:.3}", heard.len() as f64 / 2.0 / f64::from(rate));
+    if let Some(path) = wav {
+        let f = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+        weirdnet_audio_record::wav::write_f32(std::io::BufWriter::new(f), rate, 2, &heard).map_err(|e| e.to_string())?;
+        println!("wrote {path}");
+    }
+    match last.map(|r| r.state) {
+        Some(LinkState::Live) => Ok(()),
+        Some(LinkState::Denied(why)) => {
+            println!("refused: {why}");
+            std::process::exit(3)
+        }
+        other => Err(format!("the link never went live: {other:?}")),
+    }
+}

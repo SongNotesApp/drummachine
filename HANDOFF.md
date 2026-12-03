@@ -2,9 +2,24 @@
 
 Running notes, newest first.
 
+## 2026-12-03: the drum machine's output routed to another process (S2)
+
+- What changed: weirdnet-audio-engine 0.5 (the router) and weirdnet-audio-stream 0.2 with feature `route` (the remote executor). New example `drummachine-live --example route_link`, with two roles:
+  - `send`: the starter project playing into a 48 kHz router source `dm/out` on a clocked device, sent to the nodes the graph routes it to. Only peers listed in an allow file may listen, standing in for the collab project granting `route.connect`.
+  - `sink`: a 44.1 kHz router on a clocked device with optional drift. It receives `dm/out` into a tap, prints the link's numbers every second, and writes what it heard to a WAV.
+- Measured (one machine, two sink processes, loopback TCP; sink device 150 ppm fast; 30 s):
+  - Whole delay 38.9 to 47.0 ms: transit 3.2 to 4.1 ms plus a 35 to 42 ms playout buffer against a 40 ms target.
+  - Clock offset 2001.50 ms ±6 µs (the difference between the two processes' clock starts). Clock drift within ±1.2 ppm (the same clock underneath).
+  - The audio drift read by the trim is +900 ppm in the first 3 s while the start settles. It crosses zero at 12 s and holds at −132 to −169 ppm from 15 s, against a true −150 (the sender runs 150 ppm slow against the sink).
+  - 4096 samples are missing at the start, before the buffer fills; none after that.
+  - The heard WAV is 30 s, rms 0.107.
+  - A sink not in the allow file is `Denied("no route.connect for this peer")`, hears silence, and exits with 3.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace`, CI.
+- Not tested: two physical machines (the example takes `--listen` and a copied link file for that); the collab app as the authoriser. weirdnet-audio-record still depends on weirdnet-audio-stream 0.1, so both versions are in the lock.
+
 ## 2026-12-03: steps per bar, adding and removing pads, undo for every change
 
-Michael asked for both before S1.
+m3talsmith asked for both before S1.
 - What changed:
   - Core: `Grid::{ALL, steps_per_beat, from_steps_per_beat, name}`, `Loop::{resolution, steps_per_bar}`, `BEATS_PER_BAR`.
     - `Project::set_resolution` sets the subdivision and the snap grid and returns `Resnapped`. A finer grid keeps every step; a coarser one moves off-grid loop steps to the nearest new step, merging duplicates per pad. Passes keep their ticks.
