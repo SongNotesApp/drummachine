@@ -46,6 +46,19 @@ impl Recorder {
         self.hits.len()
     }
 
+    /// What the recording builds on.
+    pub fn base(&self) -> &[Hit] {
+        &self.base
+    }
+
+    /// Adds finished hits (a saved loop put into the recording, R2b): kept like pressed ones, cut at the loop's end, and they
+    /// count as recorded, so the trip is not dropped as empty.
+    pub fn add(&mut self, hits: &[Hit]) {
+        self.hits.extend(
+            hits.iter().filter(|h| h.at < self.loop_ticks).map(|h| Hit { length: h.length.map(|l| l.min(self.loop_ticks - h.at).max(1)), ..*h }),
+        );
+    }
+
     /// The loop's length in ticks.
     pub fn loop_ticks(&self) -> Tick {
         self.loop_ticks

@@ -1442,3 +1442,142 @@ fn cloning_a_bar_grows_the_loop_after_it_and_undo_takes_it_back() {
     assert!(r.session.clone_bar(0).is_err());
     assert_eq!(r.session.bars(), 16);
 }
+
+// ---- the loop bank and the arrangement (R2b) -----------------------------------------------------------------------------------
+
+/// Saves the loop strip with a tom on `step` as "Tom", then takes the tom off the strip again.
+fn save_tom(r: &mut Rig, step: u32) -> drummachine_core::SavedId {
+    r.session.toggle_step(5, step).unwrap();
+    let id = r.session.save_loop("Tom").unwrap();
+    r.session.toggle_step(5, step).unwrap();
+    id
+}
+
+fn tom_at(hits: &[Hit], at: u64) -> bool {
+    hits.iter().any(|h| h.key == KeyId(5) && h.at == at)
+}
+
+#[test]
+fn a_saved_loop_loads_onto_the_strip_is_renamed_and_deleted_and_each_step_undoes() {
+    let mut r = rig(false);
+    let starter = r.session.project().loop_.hits.clone();
+    let id = save_tom(&mut r, 2);
+    assert_eq!(r.session.bank().len(), 1);
+    assert_eq!(r.session.bank()[0].name, "Tom");
+    assert_eq!(r.session.project().loop_.hits, starter, "the strip is back to the starter");
+    r.session.click_saved(id).unwrap();
+    assert!(tom_at(&r.session.project().loop_.hits, 2 * 240), "loaded: the tom is on the strip");
+    assert!(r.session.message().unwrap().contains("Loaded \"Tom\""));
+    r.session.undo();
+    assert_eq!(r.session.project().loop_.hits, starter, "undoing the load");
+    r.session.rename_saved(id, "Big tom").unwrap();
+    assert_eq!(r.session.bank()[0].name, "Big tom");
+    r.session.undo();
+    assert_eq!(r.session.bank()[0].name, "Tom");
+    let unnamed = r.session.save_loop("  ").unwrap();
+    assert_eq!(r.session.bank()[1].name, "Loop 1", "an empty name is numbered");
+    r.session.delete_saved(unnamed).unwrap();
+    assert_eq!(r.session.bank().len(), 1);
+    r.session.undo();
+    assert_eq!(r.session.bank().len(), 2, "undoing the removal");
+}
+
+#[test]
+fn a_saved_loop_clicked_while_recording_goes_in_from_the_next_bar_is_heard_and_kept_in_the_pass() {
+    let mut r = rig_with(false, true);
+    r.session.set_bars(2).unwrap();
+    let id = save_tom(&mut r, 0); // a tom on the first step of the saved loop
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.session.click_saved(id).unwrap();
+    assert!(r.session.message().unwrap().contains("from bar 2"), "{:?}", r.session.message());
+    assert!(r.session.project().passes.is_empty(), "nothing is a pass until the trip ends");
+    // heard at once: what plays now has the tom at the start of bar 2
+    match r.session.source() {
+        LoopSource::Hits { hits, loop_beats } => {
+            assert_eq!(loop_beats, 8);
+            assert!(tom_at(&hits, 3_840), "the saved loop's tom plays from bar 2");
+            assert!(!tom_at(&hits, 0), "not in bar 1, which had begun");
+        }
+        other => panic!("expected the mix to play, got {other:?}"),
+    }
+    r.run(2 * LOOP_FRAMES - 10_000 + 2_000);
+    let p = r.session.project();
+    assert_eq!(p.passes.len(), 1, "a trip with only a saved loop put in is a pass");
+    assert!(tom_at(&p.passes[0].hits, 3_840));
+    assert!(!tom_at(&p.passes[0].hits, 0));
+    // Clicked in the last bar of a trip: it is too late for it, so it starts the next trip.
+    r.run(LOOP_FRAMES + 10_000);
+    r.session.click_saved(id).unwrap();
+    assert!(r.session.message().unwrap().contains("next pass"), "{:?}", r.session.message());
+    r.run(LOOP_FRAMES - 10_000 + 2_000); // the second trip ends (nothing in it, so no pass), the third begins with the tom from its start
+    assert_eq!(r.session.project().passes.len(), 1);
+    r.session.toggle_arm();
+    r.run(2 * LOOP_FRAMES + 2_000);
+    let p = r.session.project();
+    assert_eq!(p.passes.len(), 2);
+    assert!(tom_at(&p.passes[1].hits, 0), "the third trip's pass has the tom from bar 1");
+    assert!(tom_at(&p.passes[1].hits, 3_840), "and the earlier one, built on");
+}
+
+#[test]
+fn saved_loops_line_up_on_the_arrangement_play_in_its_view_move_and_remove_with_undo() {
+    let mut r = rig(false);
+    let one = r.session.save_loop("One").unwrap();
+    r.session.set_bars(2).unwrap();
+    let two = r.session.save_loop("Two").unwrap();
+    assert_eq!(r.session.arrange_saved(one).unwrap(), 0);
+    assert_eq!(r.session.arrange_saved(two).unwrap(), 1);
+    assert_eq!(r.session.project().arrangement.clips[1].bar, 1, "after the one-bar clip");
+    assert_eq!(r.session.arrangement_bars(), 3);
+    r.session.set_view(View::Arrangement).unwrap();
+    assert_eq!(r.session.play_beats(), 12.0, "the arrangement plays over its three bars");
+    r.session.move_clip(1, 4).unwrap();
+    assert_eq!(r.session.arrangement_bars(), 6);
+    assert_eq!(r.session.play_beats(), 24.0);
+    r.session.undo();
+    assert_eq!(r.session.project().arrangement.clips[1].bar, 1, "undoing the move");
+    r.session.remove_clip(0).unwrap();
+    r.session.remove_clip(0).unwrap();
+    assert_eq!(r.session.view(), View::Loop, "an empty arrangement plays the loop");
+    r.session.undo();
+    assert_eq!(r.session.project().arrangement.clips.len(), 1);
+    // removing a saved loop takes its clips off the arrangement
+    r.session.delete_saved(two).unwrap();
+    assert!(r.session.project().arrangement.is_empty());
+    assert!(r.session.message().unwrap().contains("1 clip from the arrangement"));
+}
+
+#[test]
+fn the_arrangement_view_exports_the_arrangement() {
+    let dir = temp_dir("arrangement");
+    let mut r = rig(false);
+    let one = r.session.save_loop("One").unwrap();
+    r.session.arrange_saved(one).unwrap();
+    r.session.arrange_saved(one).unwrap();
+    r.session.arrange_saved(one).unwrap();
+    r.session.set_view(View::Arrangement).unwrap();
+    let path = dir.join("arr.wav");
+    r.session.export_mix(&path).unwrap();
+    let s = seconds_of(&path);
+    assert!((7.2..8.4).contains(&s), "three one-bar clips at 100 BPM and the ring-out: {s} s");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_follower_gets_the_bank_and_the_arrangement_with_the_project() {
+    let mut leader = rig(false);
+    let one = leader.session.save_loop("One").unwrap();
+    leader.session.arrange_saved(one).unwrap();
+    let mut follower = rig(false);
+    follower.session.follow(leader.session.project().clone()).unwrap();
+    assert_eq!(follower.session.bank().len(), 1);
+    assert_eq!(follower.session.bank()[0].name, "One");
+    assert_eq!(follower.session.project().arrangement.clips.len(), 1);
+    // and through the wire format collab and live use
+    let json = drummachine_core::file::to_json(leader.session.project()).unwrap();
+    let back = drummachine_core::file::from_json(&json).unwrap();
+    assert_eq!(back.bank, leader.session.project().bank);
+    assert_eq!(back.arrangement, leader.session.project().arrangement);
+}

@@ -502,10 +502,17 @@ impl Session {
         Ok(())
     }
 
-    /// Exports what the project plays as a WAV: the song if there are passes, else the loop (with its ring-out folded onto the start so it repeats cleanly).
+    /// Exports what the project plays as a WAV: the arrangement in the Arrangement view, else the song if there are passes, else the
+    /// loop (with its ring-out folded onto the start so it repeats cleanly).
     pub fn export_mix(&mut self, path: &Path) -> Result<(), CoreError> {
-        let target = if self.project.timeline.passes.is_empty() { Target::Loop { repeats: 1 } } else { Target::Timeline };
-        let tail = if matches!(target, Target::Timeline) { Tail::Keep } else { Tail::Wrap };
+        let target = if self.view == View::Arrangement && !self.project.arrangement.is_empty() {
+            Target::Arrangement
+        } else if self.project.timeline.passes.is_empty() {
+            Target::Loop { repeats: 1 }
+        } else {
+            Target::Timeline
+        };
+        let tail = if matches!(target, Target::Loop { .. }) { Tail::Wrap } else { Tail::Keep };
         let wave =
             render(&self.project, self.store.as_ref(), &self.registry, &EXPORT, &target, tail).inspect_err(|e| self.message = Some(e.to_string()))?;
         self.write_audio(&wave, path)?;

@@ -8,6 +8,7 @@
 //! next trip around the loop.
 
 use super::{Session, View};
+use drummachine_core::Hit;
 use drummachine_core::hotkeys::PadEvent;
 use drummachine_core::record::Recorder;
 
@@ -26,6 +27,32 @@ pub enum RecState {
 pub(super) struct Active {
     recorder: Recorder,
     loop_beats: u16,
+    /// Saved loops put into this recording (R2b), already in the recorder: they play from now on with the base.
+    pub(super) injected: Vec<Hit>,
+}
+
+impl Active {
+    pub(super) fn recorder_ticks(&self) -> u64 {
+        self.recorder.loop_ticks()
+    }
+
+    /// What plays while saved loops are being put in: the base and every injected hit.
+    pub(super) fn playing(&self) -> Option<(Vec<Hit>, u16)> {
+        if self.injected.is_empty() {
+            return None;
+        }
+        let mut hits: Vec<Hit> = self.recorder.base().iter().chain(&self.injected).copied().collect();
+        hits.sort_by_key(|h| (h.at, h.key));
+        hits.dedup_by(|a, b| a.at == b.at && a.key == b.key);
+        Some((hits, self.loop_beats))
+    }
+
+    pub(super) fn inject(&mut self, mut hits: Vec<Hit>) {
+        let end = self.recorder.loop_ticks();
+        hits.retain(|h| h.at < end);
+        self.recorder.add(&hits);
+        self.injected.extend(hits);
+    }
 }
 
 impl Session {
@@ -70,7 +97,7 @@ impl Session {
             return;
         }
         // Recording builds on the newest pass if there is one, else the step loop; the song view is not a loop of its own.
-        if self.view == View::Song {
+        if matches!(self.view, View::Song | View::Arrangement) {
             self.view = if self.project.last_pass().is_some() { View::Pass } else { View::Loop };
             if let Err(e) = self.resync() {
                 self.message = Some(e.to_string());
@@ -93,7 +120,11 @@ impl Session {
             return;
         }
         let recorder = Recorder::new(self.settings.record.mode, base, loop_ticks, self.project.quantize);
-        self.rec = Some(Active { recorder, loop_beats });
+        self.rec = Some(Active { recorder, loop_beats, injected: Vec::new() });
+        // a saved loop clicked in at the very end of the last trip starts this one
+        if let Some(id) = self.pending_saved.take() {
+            self.put_in(id, 0);
+        }
     }
 
     /// A pad press or release while a recording runs.

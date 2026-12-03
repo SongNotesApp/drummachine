@@ -89,7 +89,9 @@ impl Session {
         };
         self.discard_recording();
         let now = std::mem::replace(&mut self.project, snap.project);
-        if self.project.timeline.passes.is_empty() && self.view != View::Loop {
+        if (self.project.timeline.passes.is_empty() && matches!(self.view, View::Pass | View::Song))
+            || (self.project.arrangement.is_empty() && self.view == View::Arrangement)
+        {
             self.view = View::Loop;
         }
         if let Err(e) = self.resync() {

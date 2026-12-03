@@ -55,7 +55,9 @@ impl Session {
             return Err(CoreError::Invalid(format!("waiting for {} sounds", missing.len())));
         }
         let before = std::mem::replace(&mut self.project, project);
-        if self.project.timeline.passes.is_empty() && self.view != View::Loop {
+        if (self.project.timeline.passes.is_empty() && matches!(self.view, View::Pass | View::Song))
+            || (self.project.arrangement.is_empty() && self.view == View::Arrangement)
+        {
             self.view = View::Loop;
         }
         if let Err(e) = self.resync() {

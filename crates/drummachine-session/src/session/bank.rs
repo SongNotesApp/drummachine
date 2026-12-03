@@ -1,0 +1,133 @@
+//! The loop bank and the arrangement (R2b), as the window offers them. Saved loops are copies of the loop strip. A click on one
+//! loads it onto the strip, or, while recording, puts it into the recording from the next bar on, mixed with what plays (it is
+//! heard at once and kept in the pass). The arrangement lines saved loops up on bars and plays in the Arrangement view. Every
+//! change is undoable, saved with the project and reaches live followers and collab members with it.
+
+use super::{Session, View};
+use drummachine_core::bank::{SavedId, SavedLoop};
+use drummachine_core::model::BAR_TICKS;
+use drummachine_core::{CoreError, Hit};
+
+impl Session {
+    /// The saved loops, in the order they were saved.
+    pub fn bank(&self) -> &[SavedLoop] {
+        &self.project.bank
+    }
+
+    /// Saves the loop strip to the bank (an empty name gets "Loop N").
+    pub fn save_loop(&mut self, name: &str) -> Result<SavedId, CoreError> {
+        let id = self.edit("saving the loop", |s| s.project.save_loop(name))?;
+        let name = self.saved_name(id);
+        self.message = Some(format!("Saved \"{name}\" to the bank"));
+        Ok(id)
+    }
+
+    pub fn rename_saved(&mut self, id: SavedId, name: &str) -> Result<(), CoreError> {
+        self.edit("renaming the saved loop", |s| s.project.rename_saved(id, name))?;
+        self.message = Some(format!("Renamed to \"{}\"", self.saved_name(id)));
+        Ok(())
+    }
+
+    /// Removes a saved loop and its clips from the arrangement.
+    pub fn delete_saved(&mut self, id: SavedId) -> Result<(), CoreError> {
+        let name = self.saved_name(id);
+        let clips = self.edit("removing the saved loop", |s| s.project.delete_saved(id))?;
+        self.after_arrangement_change();
+        self.message = Some(match clips {
+            0 => format!("Removed \"{name}\" from the bank"),
+            n => format!("Removed \"{name}\" from the bank and {n} clip{} from the arrangement", if n == 1 { "" } else { "s" }),
+        });
+        Ok(())
+    }
+
+    /// A click on a saved loop: while recording it goes into the recording from the next bar; otherwise it loads onto the strip.
+    pub fn click_saved(&mut self, id: SavedId) -> Result<(), CoreError> {
+        if self.project.saved(id).is_none() {
+            return Err(CoreError::Invalid(format!("there is no saved loop {}", id.0)));
+        }
+        if self.rec.is_some() {
+            return self.record_saved(id);
+        }
+        self.edit("loading the saved loop", |s| s.project.load_saved(id))?;
+        self.message = Some(format!("Loaded \"{}\" onto the loop strip", self.saved_name(id)));
+        Ok(())
+    }
+
+    /// Puts a saved loop into the recording in progress, from the next bar the listener hears. At the very end of a trip it starts
+    /// the next one (while armed).
+    fn record_saved(&mut self, id: SavedId) -> Result<(), CoreError> {
+        if let Some(e) = self.refused() {
+            return Err(e);
+        }
+        let loop_ticks = self.rec.as_ref().map(|a| a.recorder_ticks()).unwrap_or(0);
+        let now = self.live.position_at((self.clock)(&self.live), 0).map(|p| p.tick).unwrap_or(0);
+        let bar = now.div_ceil(BAR_TICKS) * BAR_TICKS;
+        let name = self.saved_name(id);
+        if bar >= loop_ticks {
+            if self.armed {
+                self.pending_saved = Some(id);
+                self.message = Some(format!("\"{name}\" goes into the next pass from its start"));
+            } else {
+                self.message = Some(format!("Too late for this pass: \"{name}\" would start after its end"));
+            }
+            return Ok(());
+        }
+        self.put_in(id, bar);
+        self.message = Some(format!("\"{name}\" goes into the recording from bar {}", bar / BAR_TICKS + 1));
+        Ok(())
+    }
+
+    /// Adds saved loop `id`'s hits to the recording from tick `at` (cut at the loop's end) and plays them from now on.
+    pub(super) fn put_in(&mut self, id: SavedId, at: u64) {
+        let Some(saved) = self.project.saved(id) else { return };
+        let hits: Vec<Hit> = saved.hits.iter().map(|h| drummachine_core::bank::shifted(h, at)).collect();
+        if let Some(active) = self.rec.as_mut() {
+            active.inject(hits);
+        }
+        if let Err(e) = self.resync() {
+            self.message = Some(e.to_string());
+        }
+    }
+
+    /// Places a saved loop on the arrangement after its last clip.
+    pub fn arrange_saved(&mut self, id: SavedId) -> Result<usize, CoreError> {
+        let index = self.edit("adding to the arrangement", |s| s.project.arrange(id, None))?;
+        let bar = self.project.arrangement.clips[index].bar;
+        self.message = Some(format!("\"{}\" is on the arrangement at bar {}", self.saved_name(id), bar + 1));
+        Ok(index)
+    }
+
+    /// Moves clip `index` of the arrangement to start on `bar` (from 0). Moving it where it is changes nothing.
+    pub fn move_clip(&mut self, index: usize, bar: u16) -> Result<(), CoreError> {
+        if self.project.arrangement.clips.get(index).is_some_and(|c| c.bar == bar) {
+            return Ok(());
+        }
+        self.edit("moving the clip", |s| s.project.move_clip(index, bar))?;
+        self.message = Some(format!("Clip {} starts on bar {}", index + 1, bar + 1));
+        Ok(())
+    }
+
+    pub fn remove_clip(&mut self, index: usize) -> Result<(), CoreError> {
+        self.edit("removing the clip", |s| s.project.remove_clip(index))?;
+        self.after_arrangement_change();
+        self.message = Some(format!("Removed clip {} from the arrangement", index + 1));
+        Ok(())
+    }
+
+    /// The arrangement's length in bars (0 when empty).
+    pub fn arrangement_bars(&self) -> u16 {
+        self.project.arrangement_bars()
+    }
+
+    fn after_arrangement_change(&mut self) {
+        if self.project.arrangement.is_empty() && self.view == View::Arrangement {
+            self.view = View::Loop;
+            let r = self.resync();
+            self.note(r);
+        }
+    }
+
+    fn saved_name(&self, id: SavedId) -> String {
+        self.project.saved(id).map(|s| s.name.clone()).unwrap_or_default()
+    }
+}

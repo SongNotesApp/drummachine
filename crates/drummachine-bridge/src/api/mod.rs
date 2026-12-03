@@ -147,6 +147,7 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
             View::Loop => "loop",
             View::Pass => "newest",
             View::Song => "song",
+            View::Arrangement => "arrangement",
         }
         .to_string(),
         bars: u32::from(s.bars()),
@@ -318,6 +319,7 @@ pub fn set_view(view: String) -> Result<(), String> {
         let v = match view.as_str() {
             "newest" => View::Pass,
             "song" => View::Song,
+            "arrangement" => View::Arrangement,
             _ => View::Loop,
         };
         let r = h.session.set_view(v);

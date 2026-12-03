@@ -4,6 +4,7 @@
 //! The GPUI view only forwards events here and draws what it reads, so everything that matters is testable with a manual sink.
 //! Pieces: this file (input, transport, the clock), `recording` (arm, record a pass, wrap detection) and `ops` (editing, files, keys).
 
+mod bank;
 mod follow;
 mod history;
 mod ops;
@@ -42,6 +43,8 @@ pub enum View {
     Pass,
     /// The whole timeline, looped over its length.
     Song,
+    /// The arrangement of saved loops, looped over its length (R2b).
+    Arrangement,
 }
 
 /// Something a shortcut asks the window to do that needs a dialog.
@@ -78,6 +81,8 @@ pub struct Session {
     view: View,
     /// The pass picked on the timeline (R2a): it plays alone and the loop strip shows it. See `selection`.
     selected: Option<drummachine_core::model::PassId>,
+    /// A saved loop clicked in too late for the recording in progress: it starts the next one (R2b).
+    pending_saved: Option<drummachine_core::bank::SavedId>,
     armed: bool,
     rec: Option<recording::Active>,
     last_frame: Option<u64>,
@@ -127,6 +132,7 @@ impl Session {
             transport_request: None,
             view: View::Loop,
             selected: None,
+            pending_saved: None,
             armed: false,
             rec: None,
             last_frame: None,
@@ -280,6 +286,10 @@ impl Session {
         if let Some(id) = self.selected_pass() {
             return LoopSource::Pass(id);
         }
+        // saved loops put into the recording play with what it builds on
+        if let Some((hits, loop_beats)) = self.rec.as_ref().and_then(|a| a.playing()) {
+            return LoopSource::Hits { hits, loop_beats };
+        }
         match self.view {
             View::Loop => LoopSource::Loop,
             View::Pass => match self.project.last_pass() {
@@ -294,6 +304,8 @@ impl Session {
             },
             View::Song if self.project.timeline.passes.is_empty() => LoopSource::Loop,
             View::Song => LoopSource::Timeline,
+            View::Arrangement if self.project.arrangement.is_empty() => LoopSource::Loop,
+            View::Arrangement => LoopSource::Arrangement,
         }
     }
 
