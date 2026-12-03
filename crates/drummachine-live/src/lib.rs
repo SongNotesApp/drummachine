@@ -13,7 +13,9 @@ pub mod align;
 pub mod along;
 pub mod bus;
 pub mod consent;
+pub mod follow;
 pub mod identity;
+pub mod instance;
 pub mod listen;
 pub mod stage;
 

@@ -22,6 +22,8 @@ serde.workspace = true
 serde_json.workspace = true
 weirdnet-audio-stream.workspace = true
 rtrb.workspace = true
+weirdnet-audio-route.workspace = true
+weirdnet-audio-record.workspace = true
 
 [dev-dependencies]
 drummachine-core.workspace = true

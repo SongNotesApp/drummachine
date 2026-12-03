@@ -2085,6 +2085,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "weirdnet-audio-record",
+ "weirdnet-audio-route",
  "weirdnet-audio-stream",
  "weirdnet-net",
  "weirdnet-service",
@@ -8590,6 +8592,29 @@ dependencies = [
  "blake3",
  "weirdnet-dsp 0.2.1",
  "weirdnet-media",
+]
+
+[[package]]
+name = "weirdnet-audio-record"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "065d8f28ff777e5311c53bdc491ee4def5143592fd468b20a77ae36a8966c8a2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "weirdnet-audio-route",
+ "weirdnet-audio-stream",
+]
+
+[[package]]
+name = "weirdnet-audio-route"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5245e196242be052a94e8a1e54c2a13b33e34935978b3786dd87380b4463ac02"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

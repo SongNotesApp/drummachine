@@ -27,6 +27,8 @@ weirdnet-songnotes = "0.6"
 weirdnet-net = "0.8.2"
 weirdnet-service = "0.1"
 weirdnet-audio-stream = "0.1"
+weirdnet-audio-route = "0.1"
+weirdnet-audio-record = "0.1"
 rtrb = "0.3"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
 weirdnet-audio-plugin = "0.3.0"
