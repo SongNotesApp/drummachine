@@ -8,3 +8,5 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Export to WAV, FLAC, MP3 and Opus (ffmpeg for the last three).
 - Type a tempo; resize the loop strip.
 - Linux packaging files (archives, user-level installer, nfpm configs).
+- Live sessions: share or join by link, follow read only, host handover; listen-along; record-along (a take or live playing, aligned to your loop).
+- Several instances: instance ids, a project lock, output device, none or both, a local registry, follow-transport from a headless master (`--follow`), and a headless recorder example that writes stems, a mix and a take manifest with latency records.
