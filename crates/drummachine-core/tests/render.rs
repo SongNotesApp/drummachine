@@ -214,3 +214,18 @@ fn export_formats_round_trip_through_weirdnet_media() {
         assert!(worst <= tolerance, "{format:?}: worst error {worst}");
     }
 }
+
+#[test]
+fn steps_at_every_resolution_render_on_their_exact_frames() {
+    use drummachine_core::Grid;
+    for grid in Grid::ALL {
+        let (mut p, store) = single_hit(120.0, 0);
+        p.loop_.hits.clear();
+        p.set_resolution(grid).unwrap();
+        let step = p.loop_.steps() - 1;
+        p.toggle_step(KeyId(0), step).unwrap();
+        let w = run(&p, &store, Target::Loop { repeats: 1 }, Tail::Cut);
+        let at = u64::from(step) * p.loop_.ticks_per_step();
+        assert_eq!(first_sound_frame(&w) as u64, Tempo::new(120.0).unwrap().tick_to_frame(at, common::RATE), "{}", grid.name());
+    }
+}

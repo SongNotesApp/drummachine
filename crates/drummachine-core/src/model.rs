@@ -3,7 +3,7 @@
 
 use crate::content::ContentRef;
 use crate::error::{CoreError, invalid};
-use crate::quantize::Quantize;
+use crate::quantize::{Grid, Quantize};
 use crate::time::{TICKS_PER_BEAT, Tempo, Tick};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +13,9 @@ pub const PROJECT_VERSION: u32 = 1;
 
 /// The most pad keys a project may have.
 pub const MAX_KEYS: usize = 64;
+
+/// Beats in a bar. The loop is counted in beats; a bar is four of them (4/4) wherever the interface says "bar".
+pub const BEATS_PER_BAR: u16 = 4;
 
 macro_rules! id {
     ($(#[$doc:meta])* $name:ident($ty:ty)) => {
@@ -185,6 +188,16 @@ impl Loop {
         u64::from(TICKS_PER_BEAT / u32::from(self.subdivision.max(1)))
     }
 
+    /// The step resolution as a note value (1/16 is four steps a beat), when the subdivision is one of the offered grids.
+    pub fn resolution(&self) -> Option<Grid> {
+        Grid::from_steps_per_beat(self.subdivision)
+    }
+
+    /// Steps in one bar of four beats: 16 at 1/16, 32 at 1/32, 12 at 1/8T.
+    pub fn steps_per_bar(&self) -> u32 {
+        u32::from(self.subdivision) * u32::from(BEATS_PER_BAR)
+    }
+
     pub(crate) fn check_shape(beats: u16, subdivision: u8) -> Result<(), CoreError> {
         if beats == 0 || beats > Self::MAX_BEATS {
             return Err(invalid(format!("a loop has 1 to {} beats, not {beats}", Self::MAX_BEATS)));
@@ -197,6 +210,27 @@ impl Loop {
         }
         Ok(())
     }
+}
+
+/// What removing a pad took with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RemovedPad {
+    /// Its steps in the loop.
+    pub loop_hits: usize,
+    /// Its hits in recorded passes, and how many passes had any. The passes keep their place on the timeline.
+    pub pass_hits: usize,
+    pub passes: usize,
+    /// Its sound was used by no other pad and left the project (the audio stays in the content store, so undo brings it back).
+    pub sound_dropped: bool,
+}
+
+/// What changing the step resolution did to the loop's steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Resnapped {
+    /// Steps that were not on the new grid and moved to its nearest step.
+    pub moved: usize,
+    /// Steps that landed where the same pad already had one and became one.
+    pub merged: usize,
 }
 
 /// One recorded iteration of the loop. Editing a pass edits events, never audio.
@@ -316,6 +350,83 @@ impl Project {
         let end = self.loop_.ticks();
         self.loop_.hits.retain(|h| h.at < end);
         Ok(())
+    }
+
+    /// Sets the step resolution: the loop's steps per beat follow `grid` (1/8 is 8 steps a bar, 1/32 is 32), and so does the snap
+    /// grid for recorded presses. A finer grid keeps every step where it is. A coarser one moves each loop step that is off the new
+    /// grid to its nearest step (a tie goes to the later one, the loop end wraps to the start), and two steps of one pad that land
+    /// together become one. Recorded passes keep their exact ticks: they are what was played.
+    pub fn set_resolution(&mut self, grid: Grid) -> Result<Resnapped, CoreError> {
+        let per_beat = grid.steps_per_beat();
+        Loop::check_shape(self.loop_.beats, per_beat)?;
+        self.loop_.subdivision = per_beat;
+        self.quantize.grid = grid;
+        let (step, end) = (grid.ticks(), self.loop_.ticks());
+        let mut r = Resnapped::default();
+        let mut seen = BTreeSet::new();
+        let mut kept = Vec::with_capacity(self.loop_.hits.len());
+        for mut h in std::mem::take(&mut self.loop_.hits) {
+            let mut at = (h.at + step / 2) / step * step;
+            if at >= end {
+                at = 0;
+            }
+            if at != h.at {
+                r.moved += 1;
+                h.at = at;
+                h.raw_at = None;
+            }
+            if seen.insert((h.key, at)) {
+                kept.push(h);
+            } else {
+                r.merged += 1;
+            }
+        }
+        kept.sort_by_key(|h| (h.at, h.key));
+        self.loop_.hits = kept;
+        Ok(r)
+    }
+
+    /// Adds an empty pad at the end and returns its key. An empty `label` names it by its number. Key ids are never taken from a pad
+    /// that is still here.
+    pub fn add_pad(&mut self, label: &str) -> Result<KeyId, CoreError> {
+        if self.keys.len() >= MAX_KEYS {
+            return Err(invalid(format!("a project has at most {MAX_KEYS} pads")));
+        }
+        let id = KeyId(self.keys.iter().map(|k| k.id.0 + 1).max().unwrap_or(0));
+        let label = if label.trim().is_empty() { (self.keys.len() + 1).to_string() } else { label.trim().to_string() };
+        self.keys.push(PatternKey { id, label, instrument: None, chain: Vec::new(), hotkey: None, trigger: Trigger::OneShot });
+        Ok(id)
+    }
+
+    /// Removes the pad `key`, with its steps in the loop and its hits in recorded passes. Its sound leaves the project when no other
+    /// pad uses it. The last pad cannot go.
+    pub fn remove_pad(&mut self, key: KeyId) -> Result<RemovedPad, CoreError> {
+        let Some(i) = self.keys.iter().position(|k| k.id == key) else {
+            return Err(invalid(format!("there is no key {}", key.0)));
+        };
+        if self.keys.len() == 1 {
+            return Err(invalid("a project keeps at least one pad"));
+        }
+        let gone = self.keys.remove(i);
+        let mut r = RemovedPad::default();
+        let before = self.loop_.hits.len();
+        self.loop_.hits.retain(|h| h.key != key);
+        r.loop_hits = before - self.loop_.hits.len();
+        for p in &mut self.passes {
+            let before = p.hits.len();
+            p.hits.retain(|h| h.key != key);
+            if p.hits.len() < before {
+                r.pass_hits += before - p.hits.len();
+                r.passes += 1;
+            }
+        }
+        if let Some(inst) = gone.instrument
+            && !self.keys.iter().any(|k| k.instrument == Some(inst))
+        {
+            self.instruments.retain(|x| x.id != inst);
+            r.sound_dropped = true;
+        }
+        Ok(r)
     }
 
     pub fn set_tempo(&mut self, bpm: f64) -> Result<(), CoreError> {
@@ -593,6 +704,95 @@ mod tests {
         let mut p = project();
         p.loop_.hits.push(Hit { key: KeyId(0), at: 0, raw_at: None, length: Some(0) });
         assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn the_step_resolution_sets_the_steps_per_bar_and_the_snap_grid() {
+        let mut p = project();
+        assert_eq!((p.loop_.resolution(), p.loop_.steps_per_bar(), p.loop_.steps()), (Some(Grid::Sixteenth), 16, 16));
+        for (grid, per_bar) in
+            [(Grid::Quarter, 4), (Grid::Eighth, 8), (Grid::ThirtySecond, 32), (Grid::EighthTriplet, 12), (Grid::SixteenthTriplet, 24)]
+        {
+            p.set_resolution(grid).unwrap();
+            assert_eq!((p.loop_.resolution(), p.loop_.steps_per_bar(), p.quantize.grid), (Some(grid), per_bar, grid));
+            assert_eq!(p.loop_.steps(), per_bar * u32::from(p.loop_.beats) / u32::from(BEATS_PER_BAR));
+            p.validate().unwrap();
+        }
+        p.set_loop_shape(8, 8).unwrap();
+        assert_eq!((p.loop_.steps(), p.loop_.steps_per_bar()), (64, 32));
+    }
+
+    #[test]
+    fn a_finer_resolution_keeps_every_step_and_a_coarser_one_moves_them_to_its_grid() {
+        let mut p = project();
+        p.toggle_step(KeyId(0), 1).unwrap(); // tick 240
+        p.toggle_step(KeyId(0), 15).unwrap(); // tick 3600
+        p.toggle_step(KeyId(1), 0).unwrap();
+        assert_eq!(p.set_resolution(Grid::ThirtySecond).unwrap(), Resnapped::default());
+        assert!(p.step_is_on(KeyId(0), 2) && p.step_is_on(KeyId(0), 30) && p.step_is_on(KeyId(1), 0));
+        p.toggle_step(KeyId(1), 1).unwrap(); // tick 120: only on the 1/32 grid
+        // to 1/8 (480 ticks a step): 240 ties and goes up to 480, 3600 rounds to 3840 which is the end and wraps to 0, and 120 rounds
+        // down to 0 where pad 1 already has a step, so the two become one.
+        let r = p.set_resolution(Grid::Eighth).unwrap();
+        assert_eq!(r, Resnapped { moved: 3, merged: 1 });
+        assert!(p.step_is_on(KeyId(0), 1) && p.step_is_on(KeyId(0), 0) && p.step_is_on(KeyId(1), 0));
+        assert_eq!(p.loop_.hits.len(), 3);
+        // to 1/4: pad 0's 480 ties and goes up to 960, where it already has a step.
+        p.toggle_step(KeyId(0), 2).unwrap(); // tick 960
+        let r = p.set_resolution(Grid::Quarter).unwrap();
+        assert_eq!(r, Resnapped { moved: 1, merged: 1 });
+        assert_eq!(p.loop_.hits.iter().filter(|h| h.key == KeyId(0)).count(), 2);
+        p.validate().unwrap();
+        // triplets: 1/8T steps are 320 ticks.
+        p.set_resolution(Grid::EighthTriplet).unwrap();
+        assert_eq!(p.loop_.ticks_per_step(), 320);
+        assert!(p.step_is_on(KeyId(0), 3));
+    }
+
+    #[test]
+    fn recorded_passes_keep_their_ticks_when_the_resolution_changes() {
+        let mut p = project();
+        p.append_pass(vec![Hit { key: KeyId(0), at: 130, raw_at: Some(127), length: None }], 4);
+        p.set_resolution(Grid::Quarter).unwrap();
+        assert_eq!(p.passes[0].hits[0].at, 130);
+    }
+
+    #[test]
+    fn pads_are_added_empty_and_removed_with_their_steps_and_hits() {
+        let mut p = project();
+        let n = p.keys.len();
+        let id = p.add_pad("").unwrap();
+        assert_eq!((p.keys.len(), id, p.keys[n].label.as_str(), p.keys[n].instrument), (n + 1, KeyId(n as u32), "9", None));
+        assert_eq!(p.add_pad(" Clap ").unwrap(), KeyId(n as u32 + 1));
+        assert_eq!(p.keys.last().unwrap().label, "Clap");
+        p.toggle_step(KeyId(0), 0).unwrap();
+        p.toggle_step(KeyId(0), 4).unwrap();
+        p.toggle_step(KeyId(1), 4).unwrap();
+        p.append_pass(vec![Hit::new(KeyId(0), 10), Hit::new(KeyId(1), 20)], 4);
+        p.append_pass(vec![Hit::new(KeyId(0), 30)], 4);
+        p.append_pass(vec![Hit::new(KeyId(2), 30)], 4);
+        let r = p.remove_pad(KeyId(0)).unwrap();
+        assert_eq!(r, RemovedPad { loop_hits: 2, pass_hits: 2, passes: 2, sound_dropped: true });
+        assert!(p.instruments.is_empty() && p.key(KeyId(0)).is_none());
+        assert_eq!((p.passes.len(), p.passes[1].hits.len()), (3, 0)); // an emptied pass stays where it was
+        p.validate().unwrap();
+        // a sound shared with another pad stays.
+        let kick = p.add_instrument("kick", ContentRef::of(b"kick"));
+        p.keys[0].instrument = Some(kick);
+        p.keys[1].instrument = Some(kick);
+        let first = p.keys[0].id;
+        assert!(!p.remove_pad(first).unwrap().sound_dropped);
+        assert!(p.instrument(kick).is_some());
+        assert!(p.remove_pad(KeyId(0)).is_err());
+        while p.keys.len() > 1 {
+            p.remove_pad(p.keys[0].id).unwrap();
+        }
+        assert!(p.remove_pad(p.keys[0].id).unwrap_err().to_string().contains("at least one"));
+        while p.keys.len() < MAX_KEYS {
+            p.add_pad("").unwrap();
+        }
+        assert!(p.add_pad("").is_err());
+        p.validate().unwrap();
     }
 
     #[test]

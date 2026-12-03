@@ -31,8 +31,8 @@ pub use error::CoreError;
 pub use export::ExportFormat;
 pub use live::{Live, LiveEvent, LoopPosition};
 pub use model::{
-    ChainStep, FollowTempo, Hit, Instrument, InstrumentId, KeyId, Loop, Origin, Param, Pass, PassId, PatternKey, Placed, Project, StretchQuality,
-    Timeline, Trigger,
+    BEATS_PER_BAR, ChainStep, FollowTempo, Hit, Instrument, InstrumentId, KeyId, Loop, Origin, Param, Pass, PassId, PatternKey, Placed, Project,
+    RemovedPad, Resnapped, StretchQuality, Timeline, Trigger,
 };
 pub use quantize::{Grid, Quantize, snap};
 pub use sounds::SoundBank;

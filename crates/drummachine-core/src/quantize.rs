@@ -15,6 +15,31 @@ pub enum Grid {
 }
 
 impl Grid {
+    /// Every grid, coarsest first: the order the step resolution is offered in.
+    pub const ALL: [Grid; 6] = [Grid::Quarter, Grid::Eighth, Grid::Sixteenth, Grid::ThirtySecond, Grid::EighthTriplet, Grid::SixteenthTriplet];
+
+    /// Steps in one beat (a quarter note) at this grid: 1/8 is 2, 1/16 is 4, 1/8T is 3.
+    pub fn steps_per_beat(self) -> u8 {
+        (u64::from(TICKS_PER_BEAT) / self.ticks()) as u8
+    }
+
+    /// The grid with `n` steps per beat, if there is one.
+    pub fn from_steps_per_beat(n: u8) -> Option<Grid> {
+        Grid::ALL.into_iter().find(|g| g.steps_per_beat() == n)
+    }
+
+    /// The usual name: "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T".
+    pub fn name(self) -> &'static str {
+        match self {
+            Grid::Quarter => "1/4",
+            Grid::Eighth => "1/8",
+            Grid::Sixteenth => "1/16",
+            Grid::ThirtySecond => "1/32",
+            Grid::EighthTriplet => "1/8T",
+            Grid::SixteenthTriplet => "1/16T",
+        }
+    }
+
     /// The grid step in ticks.
     pub fn ticks(self) -> Tick {
         let beat = u64::from(TICKS_PER_BEAT);

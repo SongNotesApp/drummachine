@@ -178,6 +178,18 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_before_the_step_resolution_loads_at_sixteen_steps_a_bar() {
+        // The format always stored the loop's steps per beat; a file from the fixed-16 build is the 1/16 resolution, unchanged.
+        let p = from_json(include_str!("../tests/golden/project.json")).unwrap();
+        assert_eq!((p.loop_.resolution(), p.loop_.steps_per_bar()), (Some(crate::Grid::Sixteenth), 16));
+        let mut fine = p.clone();
+        fine.set_resolution(crate::Grid::ThirtySecond).unwrap();
+        let text = to_json(&fine).unwrap();
+        assert!(text.contains("\"subdivision\": 8") && text.contains("\"version\": 1"));
+        assert_eq!(from_json(&text).unwrap(), fine);
+    }
+
+    #[test]
     fn loading_a_folder_with_no_project_is_an_io_error() {
         let dir = scratch("none");
         assert!(matches!(load(&dir), Err(CoreError::Io(_))));
