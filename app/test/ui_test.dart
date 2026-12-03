@@ -21,6 +21,7 @@ class FakeBackend implements DrumBackend {
   final Set<int> gates = {3};
   final Map<int, String> names = {};
   final List<PassBlock> passes = [];
+  int stripPass = 0;
   final List<PluginInfo> chain = [
     PluginInfo(id: 'weirdnet.gain', name: 'gain', bypass: false, params: [
       ParamInfo(name: 'gain', unit: 'dB', kind: 'float', min: -60, max: 12, number: 0, text: '0', on_: false, choice: '', choices: const []),
@@ -60,6 +61,7 @@ class FakeBackend implements DrumBackend {
         latencyMs: latency,
         readOnly: '',
         maxPads: 64,
+        stripPass: stripPass,
       );
 
   @override
@@ -207,6 +209,11 @@ class FakeBackend implements DrumBackend {
   void togglePassMuted(int id) => calls.add('mute $id');
   @override
   void deletePass(int id) => calls.add('deletePass $id');
+  @override
+  void selectPass(int? id) {
+    calls.add('select $id');
+    stripPass = stripPass == 0 && id != null ? 1 : 0;
+  }
   @override
   String collabStatus() => 'Not in a session (fake)';
   @override
@@ -496,20 +503,32 @@ void main() {
     expect(find.byKey(const Key('pad-sheet')), findsNothing);
   });
 
-  testWidgets('the timeline page: swipe to it, tap a pass, mute or remove it', (tester) async {
+  testWidgets('the timeline page: swipe to it, tap a pass to select it, long-press to mute or remove it', (tester) async {
     final be = await pump(tester);
     expect(find.byKey(const Key('timeline')), findsNothing, reason: 'the loop page shows first');
-    be.passes.addAll([PassBlock(id: 1, start: 0, beats: 4, muted: false, hits: 5), PassBlock(id: 2, start: 4, beats: 4, muted: true, hits: 3)]);
+    be.passes.addAll([PassBlock(id: 1, start: 0, beats: 4, muted: false, hits: 5, selected: false), PassBlock(id: 2, start: 4, beats: 4, muted: true, hits: 3, selected: false)]);
     await tester.fling(find.byKey(const Key('loop-pages')), const Offset(-300, 0), 1000);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('timeline')), findsOneWidget);
     expect(find.textContaining('(muted)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('pass-1')));
     await tester.pumpAndSettle();
+    expect(be.calls.last, 'select 1');
+    await tester.tap(find.byKey(const Key('page-0')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pass 1, view only'), findsOneWidget, reason: 'the strip says it shows the pass');
+    await tester.tap(find.byKey(const Key('page-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pass-1')));
+    await tester.pumpAndSettle();
+    expect(be.calls.last, 'select 1');
+    expect(be.stripPass, 0, reason: 'the selected pass again clears it');
+    await tester.longPress(find.byKey(const Key('pass-1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pass-mute')));
     await tester.pumpAndSettle();
     expect(be.calls.last, 'mute 1');
-    await tester.tap(find.byKey(const Key('pass-2')));
+    await tester.longPress(find.byKey(const Key('pass-2')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pass-remove')));
     await tester.pumpAndSettle();

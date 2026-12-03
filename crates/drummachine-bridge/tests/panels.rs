@@ -121,6 +121,12 @@ fn the_phone_panels_drive_the_session() {
     assert!(timeline().unwrap().is_empty());
     toggle_pass_muted(7).unwrap();
     delete_pass(7).unwrap();
+    // Selecting a pass that does not exist leaves the strip on the step loop, and it still edits it.
+    select_pass(Some(7)).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!(s.strip_pass, 0);
+    assert_eq!(s.steps, s.beats * s.subdivision);
+    select_pass(None).unwrap();
     assert!(collab_status().contains("Not in a session"));
     std::fs::remove_dir_all(&dir).unwrap();
 }

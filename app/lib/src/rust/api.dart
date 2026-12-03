@@ -170,6 +170,9 @@ void setParamChoice({
 /// The recorded passes in timeline order.
 List<PassBlock> timeline() => RustLib.instance.api.crateApiTimeline();
 
+/// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or None, clears it.
+void selectPass({int? id}) => RustLib.instance.api.crateApiSelectPass(id: id);
+
 void togglePassMuted({required int id}) =>
     RustLib.instance.api.crateApiTogglePassMuted(id: id);
 
@@ -334,12 +337,16 @@ class PassBlock {
   final bool muted;
   final int hits;
 
+  /// The selected pass (R2a): it plays alone and the loop strip shows it.
+  final bool selected;
+
   const PassBlock({
     required this.id,
     required this.start,
     required this.beats,
     required this.muted,
     required this.hits,
+    required this.selected,
   });
 
   @override
@@ -348,7 +355,8 @@ class PassBlock {
       start.hashCode ^
       beats.hashCode ^
       muted.hashCode ^
-      hits.hashCode;
+      hits.hashCode ^
+      selected.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -359,7 +367,8 @@ class PassBlock {
           start == other.start &&
           beats == other.beats &&
           muted == other.muted &&
-          hits == other.hits;
+          hits == other.hits &&
+          selected == other.selected;
 }
 
 /// One plugin in a pad's chain.
@@ -441,6 +450,9 @@ class Snapshot {
   /// The most pads a project can have.
   final int maxPads;
 
+  /// The timeline number of the selected pass the loop strip shows (view only); 0 when it shows the step loop.
+  final int stripPass;
+
   const Snapshot({
     required this.bpm,
     required this.playing,
@@ -464,6 +476,7 @@ class Snapshot {
     required this.latencyMs,
     required this.readOnly,
     required this.maxPads,
+    required this.stripPass,
   });
 
   @override
@@ -489,7 +502,8 @@ class Snapshot {
       undoLabel.hashCode ^
       latencyMs.hashCode ^
       readOnly.hashCode ^
-      maxPads.hashCode;
+      maxPads.hashCode ^
+      stripPass.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -517,5 +531,6 @@ class Snapshot {
           undoLabel == other.undoLabel &&
           latencyMs == other.latencyMs &&
           readOnly == other.readOnly &&
-          maxPads == other.maxPads;
+          maxPads == other.maxPads &&
+          stripPass == other.stripPass;
 }

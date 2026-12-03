@@ -431,7 +431,8 @@ impl DrumMachine {
             .playhead_beats()
             .map(|b| format!("bar {} · beat {}", bar_of_beat(b) + 1, (b.floor() as u32) % 4 + 1))
             .unwrap_or_else(|| "stopped".into());
-        let view = s.view();
+        // with a pass selected none of the views is what plays
+        let view = s.selected_pass().is_none().then(|| s.view());
         let row = |children: Vec<gpui::AnyElement>| div().flex().flex_row().flex_wrap().items_center().gap_2().children(children);
         let r1 = row(vec![
             self.button("play", if playing { "Pause" } else { "Play" }, playing, BUTTON_ON, cx, |t, _| t.session.toggle_play()).into_any_element(),
@@ -471,17 +472,17 @@ impl DrumMachine {
         ]);
         let r2 = row(vec![
             div().text_color(rgb(DIM)).text_sm().child("Plays").into_any_element(),
-            self.button("view-loop", "Loop", view == View::Loop, BUTTON_ON, cx, |t, _| {
+            self.button("view-loop", "Loop", view == Some(View::Loop), BUTTON_ON, cx, |t, _| {
                 let r = t.session.set_view(View::Loop);
                 t.session.note(r);
             })
             .into_any_element(),
-            self.button("view-pass", "Newest pass", view == View::Pass, BUTTON_ON, cx, |t, _| {
+            self.button("view-pass", "Newest pass", view == Some(View::Pass), BUTTON_ON, cx, |t, _| {
                 let r = t.session.set_view(View::Pass);
                 t.session.note(r);
             })
             .into_any_element(),
-            self.button("view-song", "Song", view == View::Song, BUTTON_ON, cx, |t, _| {
+            self.button("view-song", "Song", view == Some(View::Song), BUTTON_ON, cx, |t, _| {
                 let r = t.session.set_view(View::Song);
                 t.session.note(r);
             })
@@ -794,7 +795,7 @@ impl DrumMachine {
             .gap_1()
             .child(div().text_xs().text_color(rgb(if selected.is_some() { BUTTON_ON } else { DIM })).child(
                 match selected.and_then(|id| s.pass_number(id)) {
-                    Some(n) => format!("Loop strip: pass {n} (view only)"),
+                    Some(n) => format!("Pass {n}, view only"),
                     None => "Loop strip".to_string(),
                 },
             ))
@@ -1140,10 +1141,9 @@ impl DrumMachine {
             .p_2()
             .rounded_md()
             .bg(rgb(PANEL))
-            .child(div().text_xs().text_color(rgb(DIM)).child(hint))
+            .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint)))
             .child(self.ruler(total as u32))
             .child(lane)
-            .children(self.pass_bar(cx))
     }
 
     /// Under the timeline while a pass is selected: what is selected, its menu (mute or unmute, remove) and Deselect.
@@ -1167,7 +1167,6 @@ impl DrumMachine {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .mt_1()
                 .text_xs()
                 .child(menu)
                 .child(div().text_color(rgb(DIM)).child(if muted { "selected: plays alone (muted in the song)" } else { "selected: plays alone" }))

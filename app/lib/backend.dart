@@ -47,6 +47,8 @@ abstract class DrumBackend {
   List<PassBlock> timeline();
   void togglePassMuted(int id);
   void deletePass(int id);
+  /// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or null, clears it.
+  void selectPass(int? id);
   /// What plays: "loop", "newest" or "song".
   void setView(String view);
   String collabStatus();
@@ -125,6 +127,8 @@ class RustBackend implements DrumBackend {
   void togglePassMuted(int id) => api.togglePassMuted(id: id);
   @override
   void deletePass(int id) => api.deletePass(id: id);
+  @override
+  void selectPass(int? id) => api.selectPass(id: id);
   @override
   void setView(String view) => api.setView(view: view);
   @override

@@ -16,8 +16,9 @@ class LoopStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final steps = snap.steps;
     final pads = snap.pads.length;
-    final perBar = steps ~/ (snap.bars == 0 ? 1 : snap.bars);
-    return Container(
+    // a bar is four beats (a selected pass can be a different length from the loop)
+    final perBar = snap.subdivision * 4;
+    final strip = Container(
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(color: const Color(0xFF1D2026), borderRadius: BorderRadius.circular(10)),
@@ -72,5 +73,15 @@ class LoopStrip extends StatelessWidget {
         return SingleChildScrollView(key: const Key('strip-scroll'), scrollDirection: Axis.horizontal, child: body);
       }),
     );
+    if (snap.stripPass == 0) return strip;
+    // A selected pass: its hits, view only (taps on the cells say so).
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+        child: Text('Pass ${snap.stripPass}, view only: tap the pass on the timeline again to edit the loop',
+            key: const Key('strip-pass'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF5BC0EB))),
+      ),
+      Expanded(child: strip),
+    ]);
   }
 }

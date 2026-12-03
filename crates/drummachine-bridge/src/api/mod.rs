@@ -54,6 +54,8 @@ pub struct Snapshot {
     pub read_only: String,
     /// The most pads a project can have.
     pub max_pads: u32,
+    /// The timeline number of the selected pass the loop strip shows (view only); 0 when it shows the step loop.
+    pub strip_pass: u32,
 }
 
 /// A pad's settings, for the pad sheet.
@@ -103,13 +105,15 @@ pub struct PassBlock {
     pub beats: f64,
     pub muted: bool,
     pub hits: u32,
+    /// The selected pass (R2a): it plays alone and the loop strip shows it.
+    pub selected: bool,
 }
 
 fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
     s.poll();
     let (steps, beats, subdivision) = {
         let l = &s.project().loop_;
-        (l.steps(), u32::from(l.beats), u32::from(l.subdivision))
+        (s.strip_steps(), s.strip_beats(), u32::from(l.subdivision))
     };
     let n = s.pad_count();
     let pads = (0..n)
@@ -121,7 +125,7 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
             follows: s.pad_follows(i),
         })
         .collect();
-    let grid = (0..n).flat_map(|p| (0..steps).map(move |st| (p, st))).map(|(p, st)| s.step_is_on(p, st)).collect();
+    let grid = (0..n).flat_map(|p| (0..steps).map(move |st| (p, st))).map(|(p, st)| s.strip_is_on(p, st)).collect();
     let playhead = if s.is_playing() { s.playhead_beats().map(|b| (b / f64::from(beats.max(1))).rem_euclid(1.0)).unwrap_or(-1.0) } else { -1.0 };
     Snapshot {
         bpm: s.bpm(),
@@ -151,6 +155,7 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
         latency_ms: s.settings().record.latency_ms,
         read_only: s.read_only().unwrap_or("").to_string(),
         max_pads: MAX_KEYS as u32,
+        strip_pass: s.selected_pass().and_then(|id| s.pass_number(id)).unwrap_or(0) as u32,
     }
 }
 
@@ -285,8 +290,8 @@ pub fn set_bpm_text(text: String) -> Result<bool, String> {
 #[frb(sync)]
 pub fn toggle_step(pad: u32, step: u32) -> Result<(), String> {
     host::call(move |h| {
-        let r = h.session.toggle_step(pad as usize, step);
-        h.session.note(r);
+        // with a pass selected the strip is view only and this says so
+        h.session.click_strip(pad as usize, step);
     })
 }
 
@@ -515,8 +520,23 @@ pub fn timeline() -> Result<Vec<PassBlock>, String> {
         h.session
             .timeline_blocks()
             .into_iter()
-            .map(|b| PassBlock { id: b.id.0, start: b.start, beats: b.beats, muted: b.muted, hits: b.hits as u32 })
+            .map(|b| PassBlock {
+                id: b.id.0,
+                start: b.start,
+                beats: b.beats,
+                muted: b.muted,
+                hits: b.hits as u32,
+                selected: h.session.selected_pass() == Some(b.id),
+            })
             .collect()
+    })
+}
+
+/// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or None, clears it.
+#[frb(sync)]
+pub fn select_pass(id: Option<u32>) -> Result<(), String> {
+    host::call(move |h| {
+        h.session.select_pass(id.map(PassId));
     })
 }
 
