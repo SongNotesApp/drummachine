@@ -75,7 +75,7 @@ sleep 1; shot 02-opened
 say "== the host makes the guest an editor =="
 focus "$hw"; xdotool key ctrl+2; sleep 1; shot 03-host-people
 stop_at host-people
-click 722 256   # → Editor on the guest's row
+click 462 397   # → Editor on the guest's row (below the talkback controls since C6)
 check "the host makes the guest an editor" waitfor "$out/host.log" "is now Editor" 30
 check "the drum machine follows: edits allowed" waitfor "$out/dm.log" "live: edits: allowed" 150
 check "the strip says editor" waitfor "$out/dm.log" "live: collab: editor" 100
