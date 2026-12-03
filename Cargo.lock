@@ -1507,19 +1507,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
-name = "drummachine-bridge"
-version = "0.0.1"
-dependencies = [
- "drummachine-core",
- "drummachine-session",
- "flutter_rust_bridge",
- "jni-sys 0.3.1",
- "ndk-context",
- "weirdnet-audio-engine",
- "weirdnet-audio-plugin",
-]
-
-[[package]]
 name = "drummachine-core"
 version = "0.0.1"
 dependencies = [
@@ -1552,6 +1539,19 @@ dependencies = [
  "weirdnet-audio-engine",
  "weirdnet-audio-plugin",
  "weirdnet-media",
+]
+
+[[package]]
+name = "drummachine_bridge"
+version = "0.0.1"
+dependencies = [
+ "drummachine-core",
+ "drummachine-session",
+ "flutter_rust_bridge",
+ "jni-sys 0.3.1",
+ "ndk-context",
+ "weirdnet-audio-engine",
+ "weirdnet-audio-plugin",
 ]
 
 [[package]]

@@ -1,5 +1,7 @@
 [package]
-name = "drummachine-bridge"
+# Underscore on purpose: cargokit (the Flutter build glue) looks for lib<package name>.so, and cargo writes the
+# library file with underscores, so a hyphenated package name builds but never reaches the APK.
+name = "drummachine_bridge"
 description = "SongNotes drum machine: the Rust side of the Android app (flutter_rust_bridge). A thin command and snapshot API over drummachine-session."
 version.workspace = true
 edition.workspace = true

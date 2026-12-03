@@ -2,6 +2,18 @@
 
 Running notes, newest first.
 
+## 2026-12-02: P7, the Android app (emulator-verified); P8 packages verified
+
+- What changed:
+  - `drummachine-session` (new crate): the Session and layout moved out of the desktop crate so the GPUI shell and the phone share them. The desktop re-exports both. Added a multi-finger touch API (`touch_down`, `touch_up`, `release_touches`) next to the single-mouse path.
+  - `drummachine_bridge` (new crate, flutter_rust_bridge 2.13): a control thread owns the non-Send Session; the API is a thin command and snapshot layer. The package name has an underscore on purpose (cargokit looks for `lib<package>.so`; with a hyphen the library built but never reached the APK, and the app died at `System.loadLibrary`).
+  - `app/` (Flutter): pad grid with a `Listener` per pad (multitouch), loop strip, transport with typed tempo, save and WAV export, lifecycle release and save, rotation. 12 widget tests with a fake backend. `docs/android.md` has the facts and the commands.
+  - Package verification (P8 follow-up): nfpm 2.49.0 pinned under `/mnt/ext1/dm-tools`; the deb, rpm and Arch packages build in an Ubuntu 24.04 container (`scripts/dist-linux-container.sh`) and install and run in throwaway containers (`scripts/package-smoke.sh`: debian:stable, fedora:latest, archlinux:latest). Finding: a build on alien-blue (glibc 2.44) fails on Debian stable with `GLIBC_2.43 not found`; the container build (glibc 2.39) works on all three. See `docs/packaging.md`.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace` (with ffmpeg required), `flutter test` (12), release validate. Headless emulator (x86_64 debug build): the app starts, AAudio opens at 48 kHz, a held pad lights, play moves the playhead, a step toggles, a typed tempo of 140 applies, Save and Export write files, the project returns after a force stop, landscape lays out. An arm64 release APK builds (22.2 MB).
+- Not verified: sound and latency on a real phone (the emulator has no audio); real multi-finger input on hardware; whether the Flutter pointer path is tight enough or a native touch view is needed (the `DrumBackend` seam keeps that change in `pad_grid.dart`); signing and a store channel; export formats other than WAV on mobile (ffmpeg is never bundled); aarch64 Linux packages, Nix flake, Arch recipe, real icon art, CI jobs for the container packaging.
+- Decision for Michael: is a first `--pre alpha` release wanted? None has been cut. Try the phone build: `docs/android.md` (build the arm64 release APK, `adb install`).
+- Next: P6 and later stop at the collaboration boundary; nothing else on the plan is pending without Michael.
+
 ## 2026-12-02: P8, export formats and Linux packaging; typed tempo and loop strip resize (Michael's requests)
 
 - What changed:
@@ -9,7 +21,7 @@ Running notes, newest first.
   - Michael's requests: the loop strip is resizable (drag the grip under it; double click resets; saved as `loop_strip_height` in settings; default shows every pad row, so the default window is now 1100 by 830); the BPM number is typeable (click, digits, Enter applies, Escape or a click elsewhere cancels, limited to 20 to 400, bad text refused; pad keys, Space and the arrows do nothing while it is open; the − and + buttons and Up and Down still work when it is closed).
   - Packaging (Linux x86_64 only): `scripts/dist-linux.sh` (tar.gz, zip, a user-level `install.sh`, and nfpm deb, rpm and pkg.tar.zst when nfpm exists), `packaging/` (desktop entry, placeholder icon, nfpm configs), `--version` and `--help`, `release.toml` with opt-outs, the vendored `scripts/weirdnet-release` (validated in CI), `docs/packaging.md`.
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace`; virtual-display run (release, null sink) all passed, including: FLAC, MP3 and Opus through the real file dialog (ffprobe: flac 48 kHz 2 ch 24 bit, mp3, opus), the Format chip, a pad silent while the tempo is typed, Enter, Escape, a limited tempo, a click away, strip drag up and down with the saved height, the double click reset. The built archive: `--version` runs, `install.sh` installs and removes in a temporary prefix, `desktop-file-validate` is happy, no build path is in the binary.
-- Not verified: the deb, rpm and Arch packages (nfpm is not installed on alien-blue, so the configs are untested copies of Bragi's pattern); aarch64; Nix flake; Arch recipe; signing; real icon artwork. Listed in `docs/packaging.md`. No release was cut: the project is not shareable yet and the plan says not to ship before M1.
+- Not verified at the time (the packages have since been verified, see the P7 entry above): aarch64; Nix flake; Arch recipe; signing; real icon artwork. Listed in `docs/packaging.md`. No release was cut: the project is not shareable yet and the plan says not to ship before M1.
 - Decision for Michael: install nfpm (a Go tool, or pinned from its release) on alien-blue so the three package formats get built and tested? And is a first `--pre alpha` release of the desktop app wanted?
 - Next: P7 (Android); P6 and later stop at the collaboration boundary.
 

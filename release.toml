@@ -56,7 +56,7 @@ assets = ["drummachine-{version}-x86_64-unknown-linux-gnu.tar.gz", "drummachine-
 
 [[platforms]]
 os = "android"
-opt_out = "in progress (phase P7); not built or released yet"
+opt_out = "the app runs on an emulator (docs/android.md) but is not checked on a real phone and has no signing or store setup yet"
 
 [[platforms]]
 os = "macos"
