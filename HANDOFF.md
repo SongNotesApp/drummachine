@@ -2,6 +2,38 @@
 
 Running notes, newest first.
 
+## 2026-12-03: steps per bar, adding and removing pads, undo for every change
+
+Michael asked for both before S1.
+- What changed:
+  - Core: `Grid::{ALL, steps_per_beat, from_steps_per_beat, name}`, `Loop::{resolution, steps_per_bar}`, `BEATS_PER_BAR`.
+    - `Project::set_resolution` sets the subdivision and the snap grid and returns `Resnapped`. A finer grid keeps every step; a coarser one moves off-grid loop steps to the nearest new step, merging duplicates per pad. Passes keep their ticks.
+    - `Project::add_pad` and `remove_pad` (returning `RemovedPad`): steps, pass hits, and an instrument no other pad uses.
+    - File format: no change and no migration needed. `subdivision` was always stored, so old files open as 1/16 (test `a_file_from_before_the_step_resolution_loads_at_sixteen_steps_a_bar`).
+  - Session: `set_resolution`, `add_pad(Option<&Path>)` and `remove_pad(i)`.
+    - Before a pad change, the current keys are filed by key id (`remember_project`), so the remaining pads keep theirs. A new pad gets the first free default key.
+    - `session/history.rs` is a snapshot undo of the project. It covers every `edit` plus the snap and grid settings, recorded passes, and pass delete, mute, re-snap and commit.
+      - It is capped at `MAX_UNDO` = 100. Quick tempo or setting nudges merge.
+      - Pad changes also restore the filed keys; a plain rebind is not undone.
+      - `open` and `follow` clear it.
+    - Ctrl+Z calls `undo()`. `undo_pass` stays for the phone bridge (P7 can switch it to `undo`).
+  - Desktop: the Steps per bar row and + Pad / + Pad from WAV in the loop strip header, alternate beat shading with a 3 px gap at each bar, a ✕ on each pad, and the header's Undo. A panel left open on a pad that undo took away closes.
+- Checks:
+  - Core: unit tests plus `render.rs` `steps_at_every_resolution_render_on_their_exact_frames`.
+  - Session: six new tests:
+    - steps per bar and its undo;
+    - a press snapping to 1/32;
+    - add, also from a WAV, with Load still working;
+    - remove, with keys kept and undo;
+    - undo coverage, merging and the cap;
+    - a follower taking the pad and steps changes.
+  - Workspace tests: 221 passed.
+  - `DRIVER=drive-steps-pads.sh scripts/virtual/run-app.sh OUT` passed every check in a virtual X server with a private PipeWire (screenshots: 32 cells a bar, 1/8T, 9 pads, pad 2 removed).
+- Limits:
+  - The phone has no buttons for these yet. The bridge's snapshot already sends `steps`, so its strip follows the resolution.
+  - With 64 beats at 1/32 (512 cells), the strip is wider than the window.
+  - No redo.
+
 ## 2026-12-03: C6 ducking under talkback
 
 - What changed:

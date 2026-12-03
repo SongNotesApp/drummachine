@@ -43,9 +43,21 @@ Export (header, or Ctrl+E) writes the format the file name's extension asks for:
 
 ## What is on screen
 
-Header (Play/Pause, Stop, Rec, Undo pass, tempo, Open, Save, Export, Format); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (a row per pad, 16 cells, click to toggle a step) with a ruler; the timeline strip; the status line.
-Shortcuts: Ctrl+R arms recording, Ctrl+Z removes the newest pass, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
+Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, Format); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the timeline strip; the status line.
+Shortcuts: Ctrl+R arms recording, Ctrl+Z undoes the newest change, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
 Click a pad's key chip and press a key to rebind it; a key another pad has asks to swap or take it; Escape cancels. Bindings are saved in the local settings.
+
+## Steps per bar
+
+The loop strip's **Steps per bar** buttons set how many cells a bar of four beats has: 1/4 (4), 1/8 (8), 1/16 (16, the starter and every older file), 1/32 (32), 1/8T (12) and 1/16T (24). The strip, the snap grid for recorded presses (the header's grid chip follows; it can still be set apart for recording) and what plays all follow. A finer grid keeps every step where it was (step 3 at 1/16 is step 6 at 1/32). A coarser one moves each step that is off its grid to the nearest step (a tie goes later; the loop end wraps to the start), and two steps of one pad that land together become one; the status line says how many moved. Recorded passes keep the exact positions they were played at. Beats are shaded in turn and bars have a gap, so 32 cells a bar stay readable; at the smallest window (760 wide) a cell at 1/32 is still about 20 pixels.
+
+## Adding and removing pads
+
+**+ Pad** adds an empty pad at the end; **+ Pad from WAV** asks for a WAV and adds a pad with it as its sound, named after the file. A new pad gets the first key of the default layout (Z X C V A S D F Q W E R …) that no pad has. The ✕ beside a pad's name removes it, with its steps and its hits in recorded passes (the passes stay on the timeline; a pass left with no hits is silent); its sound leaves the project when no other pad uses it. The pads after it move up one and keep their keys. A project keeps at least one pad and has at most 64. The pad columns scroll sideways once there are more than fit. A pad's **Load** button still replaces its sound with a WAV.
+
+## Undo
+
+Undo (the header button, or Ctrl+Z) takes back the newest change, up to 100: a step, the steps per bar, a pad added or removed (with the keys it moved), a sound, a plugin or setting, the tempo (a run of quick nudges is one change), snap, a recorded pass, muting, deleting or committing a pass. A key rebind is not a change to the project and is not undone. Opening a project or following someone else's starts the history again. There is no redo yet.
 
 To record: press Rec (or Ctrl+R), start the loop, press pads; when the loop comes round the pass is added to the timeline and plays from the next trip.
 
@@ -77,6 +89,8 @@ a private PipeWire with one null sink, openbox, and the app on the PipeWire host
 
 It writes `report.txt`, the app log and screenshots (of the virtual display only) to `OUT_DIR`, and exits non-zero if a check fails.
 Variables: `BUFFER` (device buffer frames), `TAPS`, `PROFILE=release`, `FAKE_DESKTOP` (set `sway` to see the tiling controls).
+
+`DRIVER=drive-steps-pads.sh scripts/virtual/run-app.sh OUT_DIR` runs the same harness with another driver: the Steps per bar buttons (1/32 says 32 steps a bar, 1/8T 12, back to 1/16, Ctrl+Z undoes), + Pad (pad 9 gets a free key), the ✕ on pad 2 and Undo bringing it back, and the saved keys. Its button positions are in `scripts/virtual/steps-pads-coords.sh` (client pixels of the 1100 by 830 window).
 
 ## Latency
 

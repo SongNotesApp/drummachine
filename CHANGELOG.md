@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Steps per bar: the loop strip offers 1/4, 1/8, 1/16, 1/32, 1/8T and 1/16T (4, 8, 16, 32, 12 or 24 cells a bar). The snap grid and what plays follow; off-grid steps move to a coarser grid; recorded passes keep their timing. Older project files open as 1/16, with no conversion.
+- Add a pad (empty, or from a WAV) and remove one; the other pads keep their keys, and a new pad gets a free one.
+- Undo (Ctrl+Z and the header's Undo) now takes back any change to the project, up to 100, not only the newest pass.
+
 - Talkback ducking (C6): in collab mode the music ducks (6 dB by default, `DRUMMACHINE_DUCK_DB`, 0 is off) while the collab app plays someone talking; the strip says so. Master gain changes now ramp (weirdnet-audio-engine 0.4.1).
 - Desktop app: pads, loop, recording and passes, timeline, plugins, follow tempo, project files, key rebinding.
 - Export to WAV, FLAC, MP3 and Opus (ffmpeg for the last three).
