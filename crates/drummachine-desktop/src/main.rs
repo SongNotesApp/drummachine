@@ -1,10 +1,12 @@
-//! SongNotes drum machine, desktop. `drummachine [--project DIR]`; with no project it opens the starter kit. `--version` and `--help` print and exit.
+//! SongNotes drum machine, desktop. `drummachine [--project DIR] [--share | --join LINK]`; with no project it opens the starter kit. `--share` hosts a live session (members follow read-only) and prints its link; `--join` follows one. `--version` and `--help` print and exit.
 //!
 //! Environment: `DRUMMACHINE_AUDIO` is `pipewire`, `none` or unset (the default device); `DRUMMACHINE_BUFFER` is a preferred device
 //! buffer in frames; `DRUMMACHINE_LOG` (or `DRUMMACHINE_LATENCY_LOG`) prints one press-to-block line per press and each message the window shows; `DRUMMACHINE_EXIT_AFTER_MS` quits (for scripts);
+//! `DRUMMACHINE_IDENTITY` is the live-session key file (default `identity.key` next to the settings);
 //! `DRUMMACHINE_CONFIG` is the settings file (default `$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
 
 mod app;
+mod live;
 
 use drummachine_core::settings::Settings;
 use drummachine_core::{ContentStore, MemoryStore, Project, file, starter};
@@ -13,10 +15,34 @@ use drummachine_desktop::session::Session;
 use drummachine_desktop::window::tiling_detected;
 use gpui::{App, Bounds, Focusable, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+/// Set by `DRUMMACHINE_EXIT_AFTER_MS`: the window leaves any live session and quits.
+pub static EXIT: AtomicBool = AtomicBool::new(false);
 
 /// Master volume at start: a loop and a few pads together stay near full scale (the engine does not limit).
 const MASTER_GAIN: f32 = 0.8;
+
+const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK]";
+
+enum LiveArg {
+    None,
+    Share,
+    Join(String),
+}
+
+fn live_args(args: &[String]) -> Result<(LiveArg, Vec<String>), Box<dyn std::error::Error>> {
+    let (mut live, mut rest, mut it) = (LiveArg::None, Vec::new(), args.iter());
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--share" => live = LiveArg::Share,
+            "--join" => live = LiveArg::Join(it.next().ok_or(USAGE)?.clone()),
+            _ => rest.push(a.clone()),
+        }
+    }
+    Ok((live, rest))
+}
 
 type Loaded = (Project, Box<dyn ContentStore>, Option<PathBuf>);
 
@@ -32,7 +58,7 @@ fn load(args: &[String]) -> Result<Loaded, Box<dyn std::error::Error>> {
             let (project, store) = file::load(&dir)?;
             Ok((project, Box::new(store), Some(dir)))
         }
-        _ => Err("usage: drummachine [--project DIR]".into()),
+        _ => Err(USAGE.into()),
     }
 }
 
@@ -55,7 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!(
-                    "drummachine {}\nusage: drummachine [--project DIR]\n  with no project the starter kit opens; --version and --help print and exit",
+                    "drummachine {}\n{USAGE}\n  with no project the starter kit opens; --share hosts a live session and prints its link;\n  --join LINK follows a shared session read-only; --version and --help print and exit",
                     env!("CARGO_PKG_VERSION")
                 );
                 return Ok(());
@@ -63,7 +89,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    let (project, store, folder) = load(&args)?;
+    let (live_arg, rest) = live_args(&args)?;
+    let (project, store, folder) = load(&rest)?;
     let output = Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref());
     let buffer = std::env::var("DRUMMACHINE_BUFFER").ok().and_then(|s| s.parse().ok());
     let latency_log = std::env::var_os("DRUMMACHINE_LATENCY_LOG").is_some() || std::env::var_os("DRUMMACHINE_LOG").is_some();
@@ -79,12 +106,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(ms));
             println!("exit after {ms} ms");
+            EXIT.store(true, Ordering::Relaxed);
+            // the window leaves the session and exits; this is the fallback
+            std::thread::sleep(Duration::from_secs(4));
             std::process::exit(0);
         });
     }
     let tiling = tiling_detected(|k| std::env::var(k).ok());
     live.set_gain(MASTER_GAIN);
     let path = settings_path();
+    let path_for_key = path.clone();
     let (settings, settings_error) = match path.as_deref().map(Settings::load) {
         Some(Ok(s)) => (s, None),
         Some(Err(e)) => (Settings::default(), Some(format!("Settings not read ({e}); using the defaults"))),
@@ -93,6 +124,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = Session::new(live, project, store, latency_log).with_settings(settings, path, folder);
     if let Some(e) = settings_error {
         session.set_message(e);
+    }
+    let mut collab = live::Collab::new(live::identity_path(path_for_key.as_deref()), latency_log);
+    match live_arg {
+        LiveArg::None => {}
+        LiveArg::Share => match collab.share(&session) {
+            Ok(link) => println!("live link: {link}"),
+            Err(e) => session.set_message(format!("Could not share: {e}")),
+        },
+        LiveArg::Join(link) => {
+            if let Err(e) = collab.join(&link, &mut session) {
+                session.set_message(format!("Could not join: {e}"));
+            }
+        }
     }
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1100.0), px(830.0)), cx);
@@ -105,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         };
         cx.open_window(options, move |window, cx| {
-            let view = cx.new(|cx| app::DrumMachine::new(session, audio, status, tiling, latency_log, cx));
+            let view = cx.new(|cx| app::DrumMachine::new(session, audio, status, tiling, latency_log, collab, cx));
             window.set_window_title("SongNotes drum machine");
             window.focus(&view.focus_handle(cx), cx);
             view.update(cx, |v, cx| v.start(window, cx));

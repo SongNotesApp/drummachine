@@ -1,6 +1,7 @@
 //! The GPUI view: a chromeless window with a header, the pad columns, the loop strip, the timeline and a status line. It forwards events
 //! to the [`Session`] and draws what the session says; the rules it follows are in the library and tested there.
 
+use crate::live::Collab;
 use drummachine_core::hotkeys::Modifiers;
 use drummachine_core::model::Param;
 use drummachine_core::quantize::Grid;
@@ -61,6 +62,7 @@ pub struct DrumMachine {
     panel: Option<Panel>,
     logged: Option<String>,
     pending_logged: usize,
+    collab: Collab,
 }
 
 fn short(plugin: &str) -> &str {
@@ -90,7 +92,7 @@ fn next_grid(g: Grid) -> Grid {
 }
 
 impl DrumMachine {
-    pub fn new(session: Session, audio: Audio, status: String, tiling: bool, latency_log: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Session, audio: Audio, status: String, tiling: bool, latency_log: bool, collab: Collab, cx: &mut Context<Self>) -> Self {
         DrumMachine {
             session,
             _audio: audio,
@@ -103,6 +105,7 @@ impl DrumMachine {
             panel: None,
             logged: None,
             pending_logged: 0,
+            collab,
         }
     }
 
@@ -121,6 +124,11 @@ impl DrumMachine {
             }
         })
         .detach();
+        cx.on_app_quit(|this, _| {
+            this.collab.leave();
+            async {}
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let mut n = 0u32;
             loop {
@@ -131,6 +139,14 @@ impl DrumMachine {
                         // The playhead is redrawn about thirty times a second while the loop plays; other changes at once.
                         if this.session.poll() || (n.is_multiple_of(8) && this.session.is_playing()) {
                             cx.notify();
+                        }
+                        if n.is_multiple_of(25) && this.collab.tick(&mut this.session) {
+                            cx.notify();
+                        }
+                        if crate::EXIT.load(std::sync::atomic::Ordering::Relaxed) {
+                            this.collab.leave();
+                            println!("exit");
+                            std::process::exit(0);
                         }
                         if this.latency_log {
                             for ms in this.session.take_latency_ms() {
@@ -470,7 +486,7 @@ impl DrumMachine {
             })
             .into_any_element(),
         ]);
-        div().flex_none().flex().flex_col().gap_2().px_3().py_2().child(r1).child(r2)
+        div().flex_none().flex().flex_col().gap_2().px_3().py_2().child(r1).child(r2).child(self.live_row(cx))
     }
 
     fn column(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1009,5 +1025,39 @@ impl Render for DrumMachine {
             }
         }
         root
+    }
+}
+
+impl DrumMachine {
+    /// The live session row: Share (host and copy the link), who is here, Let in, Leave.
+    fn live_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let status = self.collab.status();
+        let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
+        // Let in comes first so it stays put while the status text changes length
+        if self.collab.waiting() > 0 {
+            row = row.child(self.button("live-let-in", "Let in", false, BUTTON_ON, cx, |t, _| {
+                let n = t.collab.let_in();
+                t.session.set_message(format!("Let in {n}"));
+            }));
+        }
+        let following = status.as_deref().is_some_and(|s| s.starts_with("Following") || s.starts_with("Waiting"));
+        if !following {
+            row = row.child(self.button("live-share", "Share", status.is_some(), BUTTON_ON, cx, |t, cx| match t.collab.share(&t.session) {
+                Ok(link) => {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+                    t.session.set_message("Session link copied; send it to who should listen in");
+                }
+                Err(e) => t.session.set_message(format!("Could not share: {e}")),
+            }));
+        }
+        row = row.child(div().text_color(rgb(DIM)).text_sm().child(status.clone().unwrap_or_else(|| "Not in a session".into())));
+        if self.collab.active() {
+            row = row.child(self.button("live-leave", "Leave", false, BUTTON_ON, cx, |t, _| {
+                t.collab.leave();
+                t.session.set_read_only(None);
+                t.session.set_message("Left the session");
+            }));
+        }
+        row
     }
 }

@@ -2065,12 +2065,14 @@ name = "drummachine-desktop"
 version = "0.0.1"
 dependencies = [
  "drummachine-core",
+ "drummachine-live",
  "drummachine-session",
  "gpui",
  "gpui_platform",
  "weirdnet-audio-engine",
  "weirdnet-audio-plugin",
  "weirdnet-media",
+ "weirdnet-songnotes",
 ]
 
 [[package]]

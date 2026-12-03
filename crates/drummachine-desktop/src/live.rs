@@ -1,0 +1,212 @@
+//! The window's side of a live session: start the network on first use, share or join, follow the host's project read-only,
+//! publish ours while hosting, and say what is going on in one status string.
+
+use drummachine_desktop::session::Session;
+use drummachine_live::{Incoming, LiveNet, NetConfig, identity, sounds_of};
+use std::path::PathBuf;
+use weirdnet_songnotes::live::LiveEvent;
+
+/// Where the identity key lives: `DRUMMACHINE_IDENTITY`, else `identity.key` next to the settings file.
+pub fn identity_path(settings: Option<&std::path::Path>) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("DRUMMACHINE_IDENTITY") {
+        return Some(PathBuf::from(p));
+    }
+    Some(settings?.parent()?.join("identity.key"))
+}
+
+#[derive(Default)]
+pub struct Collab {
+    key: Option<PathBuf>,
+    net: Option<LiveNet>,
+    /// The last project state published or followed, to publish only changes.
+    last: Vec<u8>,
+    link: Option<String>,
+    log: bool,
+    /// The last status and event, to redraw and log on change only.
+    shown: (Option<String>, usize),
+    said: String,
+}
+
+fn short(id: &str) -> &str {
+    &id[id.len().saturating_sub(6)..]
+}
+
+impl Collab {
+    pub fn new(key: Option<PathBuf>, log: bool) -> Collab {
+        Collab { key, log, ..Default::default() }
+    }
+
+    fn say(&self, s: &str) {
+        if self.log {
+            println!("live: {s}");
+        }
+    }
+
+    fn net(&mut self) -> Result<&LiveNet, String> {
+        if self.net.is_none() {
+            let key = match &self.key {
+                Some(p) => identity::load_or_create(p)?,
+                None => weirdnet_net_key(),
+            };
+            let net = LiveNet::start(key, &NetConfig::default())?;
+            self.say(&format!("node {}", net.me()));
+            self.net = Some(net);
+        }
+        Ok(self.net.as_ref().expect("started"))
+    }
+
+    /// Whether a session is on.
+    pub fn active(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| n.with(|l| l.active()))
+    }
+
+    /// Host a session for the open project; returns the link to share.
+    pub fn share(&mut self, session: &Session) -> Result<String, String> {
+        if let Some(l) = &self.link
+            && self.net.as_ref().is_some_and(LiveNet::is_host)
+        {
+            return Ok(l.clone());
+        }
+        let project = session.project().clone();
+        let sounds = sounds_of(&project).iter().filter_map(|r| session.sound(r)).collect();
+        let name = project.name.clone();
+        let net = self.net()?;
+        // wait briefly for the first listen addresses so the link carries them
+        for _ in 0..50 {
+            if !net.addrs().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let link = net.host(&name, &project, sounds, true)?;
+        self.last = drummachine_live::encode(&project);
+        self.say(&format!("hosting; link {link}"));
+        self.link = Some(link.clone());
+        Ok(link)
+    }
+
+    /// Join with a link; the project arrives once the host lets us in.
+    pub fn join(&mut self, link: &str, session: &mut Session) -> Result<(), String> {
+        self.net()?.join(link.trim())?;
+        session.set_read_only(Some("waiting for the host".into()));
+        self.say("joining");
+        Ok(())
+    }
+
+    /// As host: let in everyone waiting.
+    pub fn let_in(&mut self) -> usize {
+        let Some(net) = &self.net else { return 0 };
+        let waiting = net.with(|l| l.pending());
+        let n = waiting.iter().filter(|u| net.approve(u).is_ok()).count();
+        if n > 0 {
+            self.say(&format!("let in {n}"));
+        }
+        n
+    }
+
+    /// Leave the session (a host hands over first).
+    pub fn leave(&mut self) {
+        if let Some(net) = &self.net
+            && net.with(|l| l.active())
+        {
+            net.leave();
+            self.say("left");
+        }
+    }
+
+    /// The status strip text, or `None` without a session.
+    pub fn status(&self) -> Option<String> {
+        let net = self.net.as_ref()?;
+        net.with(|l| {
+            if let Some(why) = l.ended() {
+                return Some(format!("Session ended: {why}"));
+            }
+            if !l.active() {
+                return None;
+            }
+            let people = l.people(weirdnet_songnotes::live::service::now_ms());
+            let online = people.iter().filter(|p| p.online).count();
+            let waiting = l.pending().len();
+            Some(if l.is_host() {
+                format!("Hosting · {online} online{}", if waiting > 0 { format!(" · {waiting} waiting") } else { String::new() })
+            } else if l.role().is_none() {
+                "Waiting for the host to let you in".to_string()
+            } else {
+                let host = l.host_id().map(|h| short(h.as_str()).to_string()).unwrap_or_default();
+                format!("Following …{host} · read only · {online} online")
+            })
+        })
+    }
+
+    /// Whether anyone is waiting to be let in.
+    pub fn waiting(&self) -> usize {
+        self.net.as_ref().map_or(0, |n| n.with(|l| if l.is_host() { l.pending().len() } else { 0 }))
+    }
+
+    /// Take in what arrived and publish our changes while hosting. Returns whether the window should redraw.
+    pub fn tick(&mut self, session: &mut Session) -> bool {
+        let Some(net) = &self.net else { return false };
+        let mut changed = false;
+        let mut lines = Vec::new();
+        for i in net.poll() {
+            changed = true;
+            match i {
+                Incoming::Event(e) => {
+                    let line = format!("{e:?}");
+                    if line != self.said {
+                        self.said = line.clone();
+                        lines.push(line);
+                    }
+                    match e {
+                        LiveEvent::BecameHost => {
+                            session.set_read_only(None);
+                            session.set_message("You host the session now");
+                        }
+                        LiveEvent::Ended(why) => {
+                            session.set_read_only(None);
+                            session.set_message(format!("Session ended: {why}"));
+                        }
+                        LiveEvent::Waiting => session.set_message("Waiting for the host to let you in"),
+                        LiveEvent::HostMoved(to) => session.set_message(format!("The host is now …{}", short(to.as_str()))),
+                        _ => {}
+                    }
+                }
+                Incoming::Project(p, sounds) => {
+                    for b in &sounds {
+                        let _ = session.put_sound(b);
+                    }
+                    session.set_read_only(Some("following the host".into()));
+                    self.last = drummachine_live::encode(&p);
+                    match session.follow(*p) {
+                        Ok(()) => lines.push(format!("following; {} sounds", sounds.len())),
+                        Err(e) => lines.push(format!("could not follow: {e}")),
+                    }
+                }
+                Incoming::Note(n) => lines.push(n.trim_start_matches("live: ").to_string()),
+            }
+        }
+        if net.is_host() {
+            let now = drummachine_live::encode(session.project());
+            if now != self.last {
+                if let Some(rev) = net.publish(session.project(), |r| session.sound(r)) {
+                    lines.push(format!("published rev {rev}"));
+                }
+                self.last = now;
+            }
+        }
+        for l in lines {
+            self.say(&l);
+        }
+        // people arrive and leave through requests to us, not answers; redraw when the strip would change
+        let shown = (self.status(), self.waiting());
+        if shown != self.shown {
+            self.shown = shown;
+            changed = true;
+        }
+        changed
+    }
+}
+
+fn weirdnet_net_key() -> weirdnet_songnotes::Keypair {
+    weirdnet_songnotes::Keypair::generate_ed25519()
+}
