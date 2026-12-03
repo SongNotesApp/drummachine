@@ -1,7 +1,7 @@
 import 'package:drummachine_app/src/rust/api.dart' as api;
-import 'package:drummachine_app/src/rust/api.dart' show PadDetail, PassBlock, Snapshot;
+import 'package:drummachine_app/src/rust/api.dart' show ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
 
-export 'package:drummachine_app/src/rust/api.dart' show PadDetail, PadInfo, ParamInfo, PassBlock, PluginInfo, Snapshot;
+export 'package:drummachine_app/src/rust/api.dart' show ClipInfo, PadDetail, PadInfo, ParamInfo, PassBlock, PluginInfo, SavedInfo, Snapshot;
 
 /// Everything the UI asks of the engine. The app uses [RustBackend]; widget tests use a fake. Dart holds no audio or project logic.
 abstract class DrumBackend {
@@ -51,8 +51,21 @@ abstract class DrumBackend {
   void deletePass(int id);
   /// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or null, clears it.
   void selectPass(int? id);
-  /// What plays: "loop", "newest" or "song".
+  /// What plays: "loop", "newest", "song" or "arrangement".
   void setView(String view);
+
+  // The loop bank and the arrangement (R2b).
+  List<SavedInfo> bank();
+  /// Saves the loop strip to the bank (an empty name gets "Loop N").
+  void saveLoop(String name);
+  void renameSaved(int id, String name);
+  void deleteSaved(int id);
+  /// A tap on a saved loop: while recording it goes into the recording from the next bar, else it loads onto the loop strip.
+  void clickSaved(int id);
+  void arrangeSaved(int id);
+  List<ClipInfo> arrangement();
+  void nudgeClip(int index, int bars);
+  void removeClip(int index);
   String collabStatus();
 }
 
@@ -137,4 +150,22 @@ class RustBackend implements DrumBackend {
   void setView(String view) => api.setView(view: view);
   @override
   String collabStatus() => api.collabStatus();
+  @override
+  List<SavedInfo> bank() => api.bank();
+  @override
+  void saveLoop(String name) => api.saveLoop(name: name);
+  @override
+  void renameSaved(int id, String name) => api.renameSaved(id: id, name: name);
+  @override
+  void deleteSaved(int id) => api.deleteSaved(id: id);
+  @override
+  void clickSaved(int id) => api.clickSaved(id: id);
+  @override
+  void arrangeSaved(int id) => api.arrangeSaved(id: id);
+  @override
+  List<ClipInfo> arrangement() => api.arrangement();
+  @override
+  void nudgeClip(int index, int bars) => api.nudgeClip(index: index, bars: bars);
+  @override
+  void removeClip(int index) => api.removeClip(index: index);
 }

@@ -136,7 +136,7 @@ class TransportBar extends StatelessWidget {
         PopupMenuItem(key: const Key('menu-pads'), value: 'pads', child: Text('Pad count (${snap.pads.length})…')),
         PopupMenuItem(key: const Key('menu-latency'), value: 'latency', child: Text('Recording delay (${numberText(snap.latencyMs)} ms)…')),
         const PopupMenuDivider(),
-        for (final (v, label) in [('loop', 'Play the loop'), ('newest', 'Play the newest pass'), ('song', 'Play the song')])
+        for (final (v, label) in [('loop', 'Play the loop'), ('newest', 'Play the newest pass'), ('song', 'Play the song'), ('arrangement', 'Play the arrangement')])
           CheckedPopupMenuItem(value: 'view-$v', checked: snap.view == v, child: Text(label)),
         const PopupMenuDivider(),
         const PopupMenuItem(key: Key('menu-lock'), value: 'lock', child: Text('Lock screen (pads and Panic stay live)')),

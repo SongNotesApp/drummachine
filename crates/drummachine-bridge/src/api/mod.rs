@@ -3,6 +3,7 @@
 
 use crate::host;
 use drummachine_core::Grid;
+use drummachine_core::SavedId;
 use drummachine_core::model::{MAX_KEYS, Param, PassId};
 use drummachine_session::session::{Field, RecState, Session, View, number_text};
 use flutter_rust_bridge::frb;
@@ -40,7 +41,7 @@ pub struct Snapshot {
     pub message: String,
     /// What audio output is running.
     pub audio: String,
-    /// "loop", "newest" or "song".
+    /// "loop", "newest", "song" or "arrangement".
     pub view: String,
     /// The loop's length in whole bars (1 to 16).
     pub bars: u32,
@@ -95,6 +96,23 @@ pub struct ParamInfo {
     /// The chosen name and the names to choose from (choice).
     pub choice: String,
     pub choices: Vec<String>,
+}
+
+/// A saved loop in the loop bank (R2b).
+pub struct SavedInfo {
+    pub id: u32,
+    pub name: String,
+    pub bars: u32,
+}
+
+/// A clip on the arrangement (R2b): a saved loop starting on a bar.
+pub struct ClipInfo {
+    pub index: u32,
+    pub saved: u32,
+    pub name: String,
+    /// The bar it starts on (from 0) and how many bars it lasts.
+    pub bar: u32,
+    pub bars: u32,
 }
 
 /// A recorded pass on the timeline.
@@ -570,4 +588,85 @@ pub fn delete_pass(id: u32) -> Result<(), String> {
 #[frb(sync)]
 pub fn collab_status() -> String {
     "Not in a session. On the phone, sessions are not built yet: host or join one from the desktop drum machine with the collab app.".to_string()
+}
+
+// ---- the loop bank and the arrangement (R2b) -------------------------------------------------------------------------------
+
+/// The saved loops, in the order they were saved.
+#[frb(sync)]
+pub fn bank() -> Result<Vec<SavedInfo>, String> {
+    host::call(|h| h.session.bank().iter().map(|s| SavedInfo { id: s.id.0, name: s.name.clone(), bars: u32::from(s.bars()) }).collect())
+}
+
+/// Saves the loop strip to the bank (an empty name gets "Loop N").
+#[frb(sync)]
+pub fn save_loop(name: String) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.save_loop(&name).map(|_| ());
+        h.session.note(r);
+    })
+}
+
+#[frb(sync)]
+pub fn rename_saved(id: u32, name: String) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.rename_saved(SavedId(id), &name);
+        h.session.note(r);
+    })
+}
+
+/// Removes a saved loop and its clips from the arrangement (undoable).
+#[frb(sync)]
+pub fn delete_saved(id: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.delete_saved(SavedId(id));
+        h.session.note(r);
+    })
+}
+
+/// A tap on a saved loop: while recording it goes into the recording from the next bar, else it loads onto the loop strip.
+#[frb(sync)]
+pub fn click_saved(id: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.click_saved(SavedId(id));
+        h.session.note(r);
+    })
+}
+
+/// Adds a saved loop to the end of the arrangement.
+#[frb(sync)]
+pub fn arrange_saved(id: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.arrange_saved(SavedId(id)).map(|_| ());
+        h.session.note(r);
+    })
+}
+
+/// The arrangement's clips, in the order they were placed.
+#[frb(sync)]
+pub fn arrangement() -> Result<Vec<ClipInfo>, String> {
+    host::call(|h| {
+        h.session
+            .clip_blocks()
+            .into_iter()
+            .map(|c| ClipInfo { index: c.index as u32, saved: c.saved.0, name: c.name, bar: u32::from(c.bar), bars: u32::from(c.bars) })
+            .collect()
+    })
+}
+
+/// Moves clip `index` by `bars` bars (left when negative).
+#[frb(sync)]
+pub fn nudge_clip(index: u32, bars: i32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.nudge_clip(index as usize, bars);
+        h.session.note(r);
+    })
+}
+
+#[frb(sync)]
+pub fn remove_clip(index: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.remove_clip(index as usize);
+        h.session.note(r);
+    })
 }

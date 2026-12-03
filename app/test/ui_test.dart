@@ -222,6 +222,37 @@ class FakeBackend implements DrumBackend {
   }
   @override
   String collabStatus() => 'Not in a session (fake)';
+  final List<SavedInfo> saved = [];
+  final List<ClipInfo> clips = [];
+  @override
+  List<SavedInfo> bank() => List.of(saved);
+  @override
+  void saveLoop(String name) {
+    calls.add('saveLoop');
+    saved.add(SavedInfo(id: saved.length + 1, name: 'Loop ${saved.length + 1}', bars: bars));
+  }
+  @override
+  void renameSaved(int id, String name) => calls.add('rename $id $name');
+  @override
+  void deleteSaved(int id) {
+    calls.add('deleteSaved $id');
+    saved.removeWhere((s) => s.id == id);
+  }
+  @override
+  void clickSaved(int id) => calls.add('clickSaved $id');
+  @override
+  void arrangeSaved(int id) {
+    calls.add('arrange $id');
+    final s = saved.firstWhere((s) => s.id == id);
+    final end = clips.fold<int>(0, (m, c) => c.bar + c.bars > m ? c.bar + c.bars : m);
+    clips.add(ClipInfo(index: clips.length, saved: id, name: s.name, bar: end, bars: s.bars));
+  }
+  @override
+  List<ClipInfo> arrangement() => List.of(clips);
+  @override
+  void nudgeClip(int index, int bars) => calls.add('nudge $index $bars');
+  @override
+  void removeClip(int index) => calls.add('removeClip $index');
   @override
   void setView(String view) => calls.add('view $view');
 }
@@ -385,6 +416,34 @@ void main() {
     be.stripPass = 1;
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('clone-bar-0')), findsNothing);
+  });
+
+  testWidgets('the bank page saves loops, taps them, lines them up on the arrangement and moves a clip', (tester) async {
+    final be = await pump(tester);
+    await tester.tap(find.byKey(const Key('page-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bank-save')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(be.calls.last, 'saveLoop');
+    expect(find.text('Loop 1 · 1 bar'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('saved-1')));
+    expect(be.calls.last, 'clickSaved 1');
+    expect(find.byKey(const Key('play-arrangement')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('saved-arrange-1')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(be.calls.last, 'arrange 1');
+    expect(find.byKey(const Key('clip-0')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('clip-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('clip-right')));
+    await tester.pumpAndSettle();
+    expect(be.calls.last, 'nudge 0 1');
+    await tester.tap(find.byKey(const Key('play-arrangement')));
+    expect(be.calls.last, 'view arrangement');
+    await tester.tap(find.byKey(const Key('saved-delete-1')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(be.calls.last, 'deleteSaved 1');
+    expect(find.text('Loop 1 · 1 bar'), findsNothing);
   });
 
   testWidgets('steps per bar are picked from a list', (tester) async {

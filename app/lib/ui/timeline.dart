@@ -75,11 +75,11 @@ class TimelinePage extends StatelessWidget {
   }
 }
 
-/// The panel under the pads: the loop strip and the timeline as two pages with dots. Swiping works only inside the panel, so it
+/// The panel under the pads: the loop strip, the timeline and the loop bank (with the arrangement) as three pages with dots. Swiping works only inside the panel, so it
 /// never competes with the pads. On a tablet both show at once instead ([both]).
 class LoopPanel extends StatefulWidget {
-  const LoopPanel({super.key, required this.strip, required this.timeline, this.both = false, this.horizontal = false});
-  final Widget strip, timeline;
+  const LoopPanel({super.key, required this.strip, required this.timeline, required this.bank, this.both = false, this.horizontal = false});
+  final Widget strip, timeline, bank;
   final bool both, horizontal;
 
   @override
@@ -99,7 +99,7 @@ class _LoopPanelState extends State<LoopPanel> {
   @override
   Widget build(BuildContext context) {
     if (widget.both) {
-      final kids = [Expanded(flex: 3, child: widget.strip), Expanded(flex: 2, child: widget.timeline)];
+      final kids = [Expanded(flex: 3, child: widget.strip), Expanded(flex: 2, child: widget.timeline), Expanded(flex: 2, child: widget.bank)];
       return widget.horizontal ? Row(children: kids) : Column(children: kids);
     }
     return Column(children: [
@@ -108,11 +108,11 @@ class _LoopPanelState extends State<LoopPanel> {
           key: const Key('loop-pages'),
           controller: controller,
           onPageChanged: (p) => setState(() => page = p),
-          children: [widget.strip, widget.timeline],
+          children: [widget.strip, widget.timeline, widget.bank],
         ),
       ),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (final (i, label) in [(0, 'Loop'), (1, 'Timeline')])
+        for (final (i, label) in [(0, 'Loop'), (1, 'Timeline'), (2, 'Bank')])
           GestureDetector(
             key: Key('page-$i'),
             onTap: () => controller.animateToPage(i, duration: const Duration(milliseconds: 200), curve: Curves.easeOut),

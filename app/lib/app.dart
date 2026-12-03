@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/ui/bank.dart';
 import 'package:drummachine_app/ui/collaborators.dart';
 import 'package:drummachine_app/ui/loop_strip.dart';
 import 'package:drummachine_app/ui/pad_sheet.dart';
@@ -15,7 +16,7 @@ const Color panel = Color(0xFF1D2026);
 const Color accent = Color(0xFFE6A23C);
 
 /// The phone UI: a big multitouch pad grid first, a compact transport (a bar on top, a rail on the left in landscape), and the loop
-/// strip and timeline as a panel under the pads (two pages; both at once on a tablet). The pad sheet and the collaborators
+/// strip, timeline and loop bank as a panel under the pads (three pages; all at once on a tablet). The pad sheet and the collaborators
 /// slide-over open on demand.
 class DrumApp extends StatelessWidget {
   const DrumApp({super.key, required this.backend, this.exportDir = ''});
@@ -50,6 +51,8 @@ class DrumScreen extends StatefulWidget {
 class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   late Snapshot snap;
   List<PassBlock> blocks = const [];
+  List<SavedInfo> saved = const [];
+  List<ClipInfo> clips = const [];
   PadDetail? detail;
   Timer? timer;
   String lastMessage = '';
@@ -66,6 +69,8 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     snap = be.snapshot();
     blocks = be.timeline();
+    saved = be.bank();
+    clips = be.arrangement();
     timer = Timer.periodic(widget.pollInterval, (_) => refresh());
   }
 
@@ -96,11 +101,15 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     var pad = sheetPad;
     if (pad != null && pad >= s.pads.length) pad = null;
     final d = pad == null ? null : be.padDetail(pad);
+    final sv = be.bank();
+    final cl = be.arrangement();
     // Redraw only when something changed: an idle screen stays idle (less battery, and uiautomator can read it).
-    if (mounted && !(sameSnapshot(s, snap) && listEquals(b, blocks) && pad == sheetPad && sameDetail(d, detail))) {
+    if (mounted && !(sameSnapshot(s, snap) && listEquals(b, blocks) && listEquals(sv, saved) && listEquals(cl, clips) && pad == sheetPad && sameDetail(d, detail))) {
       setState(() {
         snap = s;
         blocks = b;
+        saved = sv;
+        clips = cl;
         sheetPad = pad;
         detail = d;
       });
@@ -151,7 +160,20 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     );
     final strip = LoopStrip(snap: snap, rowHeight: landscape && !tablet ? 26 : 34, onToggle: (p, s) => act(() => be.toggleStep(p, s)), onClone: (b) => act(() => be.cloneBar(b)));
     final timeline = TimelinePage(blocks: blocks, onSelect: (id) => act(() => be.selectPass(id)), onMute: (id) => act(() => be.togglePassMuted(id)), onRemove: (id) => act(() => be.deletePass(id)));
-    final panel = LoopPanel(strip: strip, timeline: timeline, both: tablet, horizontal: tablet && landscape);
+    final bank = BankPage(
+      bank: saved,
+      clips: clips,
+      recording: snap.recording,
+      arrangementPlays: snap.view == 'arrangement',
+      onSave: () => act(() => be.saveLoop('')),
+      onTap: (id) => act(() => be.clickSaved(id)),
+      onArrange: (id) => act(() => be.arrangeSaved(id)),
+      onDelete: (id) => act(() => be.deleteSaved(id)),
+      onNudge: (i, by) => act(() => be.nudgeClip(i, by)),
+      onRemoveClip: (i) => act(() => be.removeClip(i)),
+      onPlayArrangement: () => act(() => be.setView('arrangement')),
+    );
+    final panel = LoopPanel(strip: strip, timeline: timeline, bank: bank, both: tablet, horizontal: tablet && landscape);
     final transport = TransportBar(
       be: be,
       snap: snap,

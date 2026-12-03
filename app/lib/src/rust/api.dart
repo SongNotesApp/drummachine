@@ -187,6 +187,76 @@ void deletePass({required int id}) =>
 /// says so rather than showing an empty list as if nobody were there.
 String collabStatus() => RustLib.instance.api.crateApiCollabStatus();
 
+/// The saved loops, in the order they were saved.
+List<SavedInfo> bank() => RustLib.instance.api.crateApiBank();
+
+/// Saves the loop strip to the bank (an empty name gets "Loop N").
+void saveLoop({required String name}) =>
+    RustLib.instance.api.crateApiSaveLoop(name: name);
+
+void renameSaved({required int id, required String name}) =>
+    RustLib.instance.api.crateApiRenameSaved(id: id, name: name);
+
+/// Removes a saved loop and its clips from the arrangement (undoable).
+void deleteSaved({required int id}) =>
+    RustLib.instance.api.crateApiDeleteSaved(id: id);
+
+/// A tap on a saved loop: while recording it goes into the recording from the next bar, else it loads onto the loop strip.
+void clickSaved({required int id}) =>
+    RustLib.instance.api.crateApiClickSaved(id: id);
+
+/// Adds a saved loop to the end of the arrangement.
+void arrangeSaved({required int id}) =>
+    RustLib.instance.api.crateApiArrangeSaved(id: id);
+
+/// The arrangement's clips, in the order they were placed.
+List<ClipInfo> arrangement() => RustLib.instance.api.crateApiArrangement();
+
+/// Moves clip `index` by `bars` bars (left when negative).
+void nudgeClip({required int index, required int bars}) =>
+    RustLib.instance.api.crateApiNudgeClip(index: index, bars: bars);
+
+void removeClip({required int index}) =>
+    RustLib.instance.api.crateApiRemoveClip(index: index);
+
+/// A clip on the arrangement (R2b): a saved loop starting on a bar.
+class ClipInfo {
+  final int index;
+  final int saved;
+  final String name;
+
+  /// The bar it starts on (from 0) and how many bars it lasts.
+  final int bar;
+  final int bars;
+
+  const ClipInfo({
+    required this.index,
+    required this.saved,
+    required this.name,
+    required this.bar,
+    required this.bars,
+  });
+
+  @override
+  int get hashCode =>
+      index.hashCode ^
+      saved.hashCode ^
+      name.hashCode ^
+      bar.hashCode ^
+      bars.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClipInfo &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          saved == other.saved &&
+          name == other.name &&
+          bar == other.bar &&
+          bars == other.bars;
+}
+
 /// A pad's settings, for the pad sheet.
 class PadDetail {
   final String label;
@@ -407,6 +477,27 @@ class PluginInfo {
           params == other.params;
 }
 
+/// A saved loop in the loop bank (R2b).
+class SavedInfo {
+  final int id;
+  final String name;
+  final int bars;
+
+  const SavedInfo({required this.id, required this.name, required this.bars});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ bars.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          bars == other.bars;
+}
+
 /// Everything the UI draws, read in one call.
 class Snapshot {
   final double bpm;
@@ -433,7 +524,7 @@ class Snapshot {
   /// What audio output is running.
   final String audio;
 
-  /// "loop", "newest" or "song".
+  /// "loop", "newest", "song" or "arrangement".
   final String view;
 
   /// The loop's length in whole bars (1 to 16).
