@@ -49,6 +49,8 @@ pub enum Target {
     Pass(PassId),
     /// Every pass in its place on the timeline (muted passes are silent but keep their time).
     Timeline,
+    /// The saved loops lined up on the arrangement (R2b).
+    Arrangement,
     /// One key's processed sound, as it plays: the per-column export.
     Key(KeyId),
 }
@@ -175,6 +177,10 @@ fn placement(project: &Project, target: &Target) -> Result<Placement, CoreError>
             }
             Ok(Placement { hits, span_ticks: span })
         }
+        Target::Arrangement => {
+            let (hits, beats) = project.arrangement_hits();
+            Ok(Placement { hits: hits.into_iter().map(|h| (0, h)).collect(), span_ticks: u64::from(beats) * u64::from(crate::time::TICKS_PER_BEAT) })
+        }
         Target::Key(_) => Err(invalid("a key has no hits to place")),
     }
 }
@@ -286,6 +292,8 @@ pub enum LoopSource {
     Pass(PassId),
     /// The whole timeline (muted passes silent), looped over its length: song mode.
     Timeline,
+    /// The arrangement (R2b), looped over its length.
+    Arrangement,
     /// These hits over a loop of `loop_beats` beats: what a recording is built on while it plays.
     Hits { hits: Vec<Hit>, loop_beats: u16 },
 }
@@ -336,6 +344,13 @@ pub fn looping_scene_with(
             let p = placement(project, &Target::Timeline)?;
             if p.span_ticks == 0 {
                 return Err(invalid("the timeline is empty: record a pass first"));
+            }
+            (p.hits, p.span_ticks)
+        }
+        LoopSource::Arrangement => {
+            let p = placement(project, &Target::Arrangement)?;
+            if p.span_ticks == 0 {
+                return Err(invalid("the arrangement is empty: add a saved loop to it first"));
             }
             (p.hits, p.span_ticks)
         }

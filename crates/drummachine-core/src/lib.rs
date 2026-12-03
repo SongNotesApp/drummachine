@@ -10,6 +10,7 @@
 //! * [`starter`]: the project a new session starts with.
 //! * [`live`]: a project playing through the real-time engine: presses, the transport and scene swaps.
 
+pub mod bank;
 pub mod content;
 pub mod edit;
 pub mod error;
@@ -26,6 +27,7 @@ pub mod sounds;
 pub mod starter;
 pub mod time;
 
+pub use bank::{Arrangement, Clip, SavedId, SavedLoop};
 pub use content::{ContentRef, ContentStore, DirStore, MemoryStore};
 pub use error::CoreError;
 pub use export::ExportFormat;

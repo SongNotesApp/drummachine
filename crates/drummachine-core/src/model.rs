@@ -280,6 +280,8 @@ pub struct RemovedPad {
     /// Its hits in recorded passes, and how many passes had any. The passes keep their place on the timeline.
     pub pass_hits: usize,
     pub passes: usize,
+    /// Its hits in saved loops of the bank.
+    pub saved_hits: usize,
     /// Its sound was used by no other pad and left the project (the audio stays in the content store, so undo brings it back).
     pub sound_dropped: bool,
 }
@@ -337,6 +339,12 @@ pub struct Project {
     pub passes: Vec<Pass>,
     pub timeline: Timeline,
     pub quantize: Quantize,
+    /// Saved loops (R2b; see `bank`). Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bank: Vec<crate::bank::SavedLoop>,
+    /// Saved loops lined up on bars (R2b).
+    #[serde(default, skip_serializing_if = "crate::bank::Arrangement::is_empty")]
+    pub arrangement: crate::bank::Arrangement,
 }
 
 impl Project {
@@ -352,6 +360,8 @@ impl Project {
             passes: Vec::new(),
             timeline: Timeline::default(),
             quantize: Quantize::default(),
+            bank: Vec::new(),
+            arrangement: crate::bank::Arrangement::default(),
         };
         p.set_pad_count(8).expect("8 pads is within the limit");
         p
@@ -532,6 +542,7 @@ impl Project {
                 r.passes += 1;
             }
         }
+        r.saved_hits = self.bank_forget_key(key);
         if let Some(inst) = gone.instrument
             && !self.keys.iter().any(|k| k.instrument == Some(inst))
         {
@@ -679,6 +690,7 @@ impl Project {
                 return Err(invalid(format!("the timeline places pass {} which does not exist", placed.pass.0)));
             }
         }
+        self.check_bank()?;
         Ok(())
     }
 
@@ -884,7 +896,7 @@ mod tests {
         p.append_pass(vec![Hit::new(KeyId(0), 30)], 4);
         p.append_pass(vec![Hit::new(KeyId(2), 30)], 4);
         let r = p.remove_pad(KeyId(0)).unwrap();
-        assert_eq!(r, RemovedPad { loop_hits: 2, pass_hits: 2, passes: 2, sound_dropped: true });
+        assert_eq!(r, RemovedPad { loop_hits: 2, pass_hits: 2, passes: 2, saved_hits: 0, sound_dropped: true });
         assert!(p.instruments.is_empty() && p.key(KeyId(0)).is_none());
         assert_eq!((p.passes.len(), p.passes[1].hits.len()), (3, 0)); // an emptied pass stays where it was
         p.validate().unwrap();
