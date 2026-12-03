@@ -2,6 +2,23 @@
 
 Running notes, newest first.
 
+## 2026-12-03: (R2b) the loop bank and the arrangement
+
+- Core (`bank.rs`): `SavedLoop` (a name and a copy of the strip: beats, steps per beat, hits), `Clip` (a saved loop on a bar), `Arrangement` (one lane; clips may overlap and then mix). Limits: 64 saved loops, 256 clips, bar 999, 40-char names. `LoopSource::Arrangement` and `Target::Arrangement`. Both are project fields skipped in the file when empty, so older files are unchanged. Removing a pad drops its hits from saved loops (and Undo brings them back).
+- Session (`session/bank.rs`): `save_loop`, `rename_saved`, `delete_saved` (takes its clips too), `click_saved`, `arrange_saved`, `move_clip`, `nudge_clip`, `remove_clip`, `clip_blocks`, and `View::Arrangement` (refused while the arrangement is empty). All are undoable.
+- Record-in: `click_saved` during a recording shifts the saved loop to the next bar the listener hears and adds it to the recorder (`Recorder::add`). It counts as recorded, so a trip with only that in it is a pass. It plays at once (`LoopSource::Hits` of the base plus what was put in) and is cut at the trip's end. Clicked in the last bar, it is held (`pending_saved`) and starts the next trip from bar 1 while armed.
+- Sync: live sessions publish the whole encoded project when it changes, so the bank and arrangement reach followers and collab members with no new message. `drummachine-live/tests/loopback.rs` now checks they arrive over a real loopback session.
+- Desktop (`app/bank.rs`): the Loop bank sits to the right of the pads, and the panel under the strip has Timeline and Arrangement tabs (there is no room in 830 px for both lanes). A clip drag shows its target bar and moves it on release as one undo. A clicked clip shows ◀ ▶ Remove. Plays › Arrangement.
+- Phone: a third page, Bank (`ui/bank.dart`). Tap to load or record in, icons to add to the arrangement or remove, and a clip's sheet moves it a bar or removes it. Plays plays the arrangement. On a tablet all three panes show at once.
+- Checked:
+  - Workspace tests: 245 passing, including 5 new session tests (load, rename, delete and undo; record-in from the next bar and held into the next trip; arrange, move, remove and the view; the arrangement export; follow) and the loopback test.
+  - 29 Flutter widget tests.
+  - Private virtual display: `DRIVER=drive-bank.sh`, 18 of 18 checks (`~/logs/r2b/desktop`).
+  - The emulator check: 41 of 41 (`~/r2b-phone`).
+- Also fixed: the positions in `drive-passes.sh` (12 of 12 now) and `drive-steps-pads.sh` (8 of 8) had gone stale with the clone row and the + Pad move. `drive-app.sh` is still stale: 38 of its 53 checks fail on old positions and controls (the Format chip became a list in B, the Undo pass button, the key chip). It needs its own pass.
+- Not built: renaming a saved loop in either UI (the session and bridge have `rename_saved`), and dragging clips on the phone (it nudges a bar at a time). Record-in on the phone is not in the emulator check, because uiautomator cannot read the screen while it plays. The session tests and the desktop driver cover it.
+- Next: the muted-output warning (low priority).
+
 ## 2026-12-03: (R2a) pass selection; Bars copies the last bar; clone a bar
 
 - Pass selection (R2a):
