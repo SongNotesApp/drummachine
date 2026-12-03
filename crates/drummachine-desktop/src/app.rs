@@ -1041,6 +1041,19 @@ impl DrumMachine {
             }));
         }
         let following = status.as_deref().is_some_and(|s| s.starts_with("Following") || s.starts_with("Waiting"));
+        let (hosting, streaming, listening) = self.collab.audio_state();
+        let in_session = status.as_deref().is_some_and(|s| s.starts_with("Following") || s.starts_with("Hosting"));
+        if in_session && hosting {
+            row = row.child(self.button("live-stream", if streaming { "Streaming" } else { "Stream" }, streaming, REC, cx, |t, _| {
+                let r = t.collab.toggle_stream();
+                t.session.set_message(r.unwrap_or_else(|e| format!("Could not stream: {e}")));
+            }));
+        } else if in_session {
+            row = row.child(self.button("live-listen", if listening { "Listening" } else { "Listen" }, listening, BUTTON_ON, cx, |t, _| {
+                let r = t.collab.toggle_listen();
+                t.session.set_message(r.unwrap_or_else(|e| format!("Could not listen: {e}")));
+            }));
+        }
         if !following {
             row = row.child(self.button("live-share", "Share", status.is_some(), BUTTON_ON, cx, |t, cx| match t.collab.share(&t.session) {
                 Ok(link) => {

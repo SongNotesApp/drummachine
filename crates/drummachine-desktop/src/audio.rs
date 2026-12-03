@@ -29,6 +29,8 @@ impl Output {
 /// A started output: keep it alive for the sound to play.
 pub struct Audio {
     _handle: Option<SinkHandle>,
+    /// The listen-along tap and mix on the output (none without a device). Take it for the live session.
+    pub bus: Option<drummachine_live::bus::Ends>,
     /// What was started, for the status line.
     pub description: String,
     pub sample_rate: u32,
@@ -56,15 +58,16 @@ pub fn start(output: Output, buffer: Option<u32>, project: &Project, store: &dyn
     }
     let (mut live, audio) = Live::new(config, EngineOptions::default())?;
     live.set_project(project, store, &Registry::with_builtins())?;
-    let (handle, description, actual) = match sink.as_mut() {
+    let (handle, description, actual, bus) = match sink.as_mut() {
         Some(s) => {
-            let h = s.start(config, audio.into_render()).map_err(io)?;
+            let (render, ends) = drummachine_live::bus::wrap(audio.into_render(), config.sample_rate, config.channels);
+            let h = s.start(config, render).map_err(io)?;
             let (d, c) = (h.description().to_string(), h.config());
-            (Some(h), d, c)
+            (Some(h), d, c, Some(ends))
         }
-        None => (None, "no audio output".to_string(), config),
+        None => (None, "no audio output".to_string(), config, None),
     };
-    Ok((live, Audio { _handle: handle, description, sample_rate: actual.sample_rate, buffer_frames: actual.buffer_frames }))
+    Ok((live, Audio { _handle: handle, bus, description, sample_rate: actual.sample_rate, buffer_frames: actual.buffer_frames }))
 }
 
 #[cfg(test)]

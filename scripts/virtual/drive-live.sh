@@ -16,7 +16,7 @@ openbox >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
 mkdir -p "$out/a" "$out/b"
 : >"$out/a.log"; : >"$out/b.log"
-DRUMMACHINE_AUDIO=pipewire DRUMMACHINE_LOG=1 DRUMMACHINE_CONFIG="$out/a/settings.json" DRUMMACHINE_EXIT_AFTER_MS=${A_EXIT_MS:-30000} \
+DRUMMACHINE_AUDIO=pipewire DRUMMACHINE_LOG=1 DRUMMACHINE_CONFIG="$out/a/settings.json" DRUMMACHINE_EXIT_AFTER_MS=${A_EXIT_MS:-50000} \
   "$bin" --share >>"$out/a.log" 2>&1 &
 a=$!
 trap 'kill $a ${b:-} $wm 2>/dev/null' EXIT
@@ -50,6 +50,21 @@ xdotool windowactivate --sync "$wb"; sleep 0.3; xdotool key ctrl+r; sleep 0.5
 click "$wb" "${BPMP_X:-441}" "${BPM_Y:-65}"
 check "B's edit is refused as read only" waitfor "$out/b.log" "message: Read only"
 shot 03-read-only
+# listen-along: A streams its master out and plays; B listens
+click "$wa" "${STREAM_X:-40}" "${LIVE_Y:-140}"
+check "A streams its master out" waitfor "$out/a.log" "live: stream on 48000 Hz 2 ch"
+xdotool windowactivate --sync "$wa"; sleep 0.2; xdotool key space
+click "$wb" "${STREAM_X:-40}" "${LIVE_Y:-140}"
+check "B listens" waitfor "$out/b.log" "live: listen on"
+sleep 7
+shot 035-listening
+check "B receives the stream" waitfor "$out/b.log" "live: listen frames=[1-9]"
+check "A sees one listener" waitfor "$out/a.log" "live: stream listeners=1"
+say "listen-along, last measurement (two processes, loopback, direct): $(grep 'live: listen frames' "$out/b.log" | tail -1 | sed 's/^live: listen //')"
+say "host side: $(grep 'live: stream listeners' "$out/a.log" | tail -1 | sed 's/^live: //')"
+last=$(grep 'live: listen frames' "$out/b.log" | tail -1)
+check "no frames missed" grep -q "missed=0 " <<<"$last"
+xdotool windowactivate --sync "$wa"; sleep 0.2; xdotool key space
 # A quits; the session goes to B
 check "A leaves on exit" waitfor "$out/a.log" "^exit"
 check "B becomes host" waitfor "$out/b.log" "live: BecameHost"

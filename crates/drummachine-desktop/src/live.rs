@@ -25,6 +25,9 @@ pub struct Collab {
     /// The last status and event, to redraw and log on change only.
     shown: (Option<String>, usize),
     said: String,
+    /// The output's listen-along ends, handed to the node when it starts.
+    bus: Option<drummachine_live::bus::Ends>,
+    ticks: u32,
 }
 
 fn short(id: &str) -> &str {
@@ -32,8 +35,8 @@ fn short(id: &str) -> &str {
 }
 
 impl Collab {
-    pub fn new(key: Option<PathBuf>, log: bool) -> Collab {
-        Collab { key, log, ..Default::default() }
+    pub fn new(key: Option<PathBuf>, log: bool, bus: Option<drummachine_live::bus::Ends>) -> Collab {
+        Collab { key, log, bus, ..Default::default() }
     }
 
     fn say(&self, s: &str) {
@@ -48,7 +51,10 @@ impl Collab {
                 Some(p) => identity::load_or_create(p)?,
                 None => weirdnet_net_key(),
             };
-            let net = LiveNet::start(key, &NetConfig::default())?;
+            let mut net = LiveNet::start(key, &NetConfig::default())?;
+            if let Some(b) = self.bus.take() {
+                net.set_bus(b);
+            }
             self.say(&format!("node {}", net.me()));
             self.net = Some(net);
         }
@@ -145,9 +151,23 @@ impl Collab {
 
     /// Take in what arrived and publish our changes while hosting. Returns whether the window should redraw.
     pub fn tick(&mut self, session: &mut Session) -> bool {
-        let Some(net) = &self.net else { return false };
+        let Some(net) = self.net.as_mut() else { return false };
         let mut changed = false;
+        self.ticks = self.ticks.wrapping_add(1);
         let mut lines = Vec::new();
+        // every 2 s while listening: what arrived and how late
+        if net.listening() && self.ticks.is_multiple_of(20) {
+            lines.push(format!("listen {}", net.listen_stats().line()));
+        }
+        if net.streaming() && self.ticks.is_multiple_of(20) {
+            let l = net.listeners();
+            lines.push(format!(
+                "stream listeners={} dropped={} queued_max={}",
+                l.len(),
+                l.iter().map(|x| x.dropped).sum::<u64>(),
+                l.iter().map(|x| x.queued).max().unwrap_or(0)
+            ));
+        }
         for i in net.poll() {
             changed = true;
             match i {
@@ -159,6 +179,7 @@ impl Collab {
                     }
                     match e {
                         LiveEvent::BecameHost => {
+                            net.listen_off();
                             session.set_read_only(None);
                             session.set_message("You host the session now");
                         }
@@ -209,4 +230,38 @@ impl Collab {
 
 fn weirdnet_net_key() -> weirdnet_songnotes::Keypair {
     weirdnet_songnotes::Keypair::generate_ed25519()
+}
+
+/// Listen-along.
+impl Collab {
+    /// As host: start or stop streaming the master out.
+    pub fn toggle_stream(&mut self) -> Result<String, String> {
+        let net = self.net.as_mut().ok_or("share first")?;
+        if net.streaming() {
+            net.stream_off();
+            self.say("stream off");
+            return Ok("Stopped streaming; the take stays for listeners to play back".into());
+        }
+        let info = net.stream_on()?;
+        self.say(&format!("stream on {} Hz {} ch", info.param("sample_rate").unwrap_or("?"), info.param("channels").unwrap_or("?")));
+        Ok("Streaming the master out to the session".into())
+    }
+
+    /// As member: start or stop hearing the host's master out.
+    pub fn toggle_listen(&mut self) -> Result<String, String> {
+        let net = self.net.as_mut().ok_or("join first")?;
+        if net.listening() {
+            net.listen_off();
+            self.say("listen off");
+            return Ok("Stopped listening".into());
+        }
+        net.listen_on(drummachine_live::listen::MASTER, weirdnet_audio_stream::Start::Live)?;
+        self.say("listen on");
+        Ok("Listening to the host".into())
+    }
+
+    /// (hosting, streaming, listening)
+    pub fn audio_state(&self) -> (bool, bool, bool) {
+        self.net.as_ref().map_or((false, false, false), |n| (n.is_host(), n.streaming(), n.listening()))
+    }
 }

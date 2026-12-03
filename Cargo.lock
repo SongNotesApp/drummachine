@@ -2071,6 +2071,7 @@ dependencies = [
  "gpui_platform",
  "weirdnet-audio-engine",
  "weirdnet-audio-plugin",
+ "weirdnet-audio-stream",
  "weirdnet-media",
  "weirdnet-songnotes",
 ]

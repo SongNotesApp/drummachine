@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref());
     let buffer = std::env::var("DRUMMACHINE_BUFFER").ok().and_then(|s| s.parse().ok());
     let latency_log = std::env::var_os("DRUMMACHINE_LATENCY_LOG").is_some() || std::env::var_os("DRUMMACHINE_LOG").is_some();
-    let (live, audio) = audio::start(output, buffer, &project, store.as_ref())?;
+    let (live, mut audio) = audio::start(output, buffer, &project, store.as_ref())?;
     let status = format!(
         "{} at {} Hz{}",
         audio.description,
@@ -125,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(e) = settings_error {
         session.set_message(e);
     }
-    let mut collab = live::Collab::new(live::identity_path(path_for_key.as_deref()), latency_log);
+    let mut collab = live::Collab::new(live::identity_path(path_for_key.as_deref()), latency_log, audio.bus.take());
     match live_arg {
         LiveArg::None => {}
         LiveArg::Share => match collab.share(&session) {
