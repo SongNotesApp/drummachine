@@ -2,6 +2,20 @@
 
 Running notes, newest first.
 
+## 2026-12-03: P6d record-along (recorded first, then live)
+
+- What changed (all in `drummachine-live` and the desktop shell):
+  - `stage`: SongNotes stream metadata (`StageStreamMeta`: app, project, tempo, bars, loop ticks, Dry or Mix, lineage, the take's start) and sample-exact loop markers in frame metadata (send time, loop index, the sender's frame in its loop and its loop length; a listener at another rate places it by ratio). `take_stream` turns a dry take into a stamped recorded stream.
+  - `align`: the stream input's aligner. Recorded, exact (the whole take is fetched first and plays at its stamped place every loop); live, bar-aligned (the same place on your loop a whole number of bars later; the bar delay is the smallest that covers measured delay plus jitter, and only grows); live, immediate with a trim. A live frame that misses its slot is dropped and counted, never played elsewhere. Per-source gain and mute.
+  - `bus`: the render wrapper now carries the transport (posted by the window from the engine timing, unwrapped across loop ends), a dry tap with each block's loop position, and four input slots fed by commands from the network side; buffers the audio thread is done with go back to be freed off the audio thread.
+  - `along` and `LiveNet`: your dry stream (`dry`), your last loop as a stamped take (`dry-take`), and `play_along(user, mode)` for a take or live playing. Members serve their dry stream to the people in the host's feed, so streams go both ways.
+  - `consent::may_record`: recording a stream needs `stream.record` in your role and consent from every owner in its lineage (weirdnet-songnotes `can_audio`); your own audio is always yours.
+  - Desktop: a record-along row (Dry out, Share take, Take …id and Live …id for each person online); stats in the log every 2 s.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace`. Unit tests for the aligner (exact take placement and wrap, live one bar later with jitter, late frames dropped and never misplaced, bar choice, immediate prebuffer and trim, mute and gain) and the loop offset. Integration: a take at 48 kHz lands on a 44.1 kHz listener's own beats exactly; live frames with 150 frames of delay and 60 of jitter land one bar later with none misplaced; the permission and lineage cases. Two real nodes on loopback with independent transports: A's take lands exactly on B's frames 0 and 12 000; A's live playing lands exactly one bar later (24 000 and 36 000) with 0 late. Virtual display (`scripts/virtual/run-along.sh`, two instances, null sink): 10 of 10.
+- Measured (two processes on alien-blue, loopback, direct): the whole take arrives (115 200 frames); live: 583 frames, one-way delay mean 0.36 ms, jitter 1.63 ms, bar delay 1, 0 late.
+- Not done or not verified: the collaborators panel beyond the per-person Take and Live buttons (gain, mute and solo exist in the API, not in the window); record-arm monitoring options; a take render with the monitor mix baked in (the `may_record` check exists for it; takes stay events plus dry audio); a sample-accurate audio measurement of the alignment through the real engine and device (the exact placement is proven with simulated audio threads; the window's transport is read every 4 ms from the engine timing); resampling and drift correction between devices; two real devices, a relayed path and a recorded jam (only alien-blue is in reach).
+- Next: P6e (instance ids, project lock, output destination, follow-transport, headless recorder on weirdnet-audio-record).
+
 ## 2026-12-03: P6b live sessions and P6c listen-along
 
 - What changed:
