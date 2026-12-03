@@ -4,6 +4,7 @@ members = [
     "crates/drummachine-core",
     "crates/drummachine-session",
     "crates/drummachine-bridge",
+    "crates/drummachine-live",
     "crates/drummachine-desktop",
 ]
 # Spike code lives in spikes/, each spike is its own workspace and never ships.
@@ -21,6 +22,11 @@ publish = false
 [workspace.dependencies]
 drummachine-core = { path = "crates/drummachine-core" }
 drummachine-session = { path = "crates/drummachine-session" }
+drummachine-live = { path = "crates/drummachine-live" }
+weirdnet-songnotes = "0.6"
+weirdnet-net = "0.8.2"
+weirdnet-service = "0.1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
 weirdnet-audio-plugin = "0.3.0"
 weirdnet-audio-engine = "0.3.0"
 blake3 = "1"
@@ -37,3 +43,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 [workspace.lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+
+# See vendor/README.md: one exact wasm-only pin relaxed so GPUI and weirdnet-net share a lock file.
+[patch.crates-io]
+libp2p-swarm = { path = "vendor/libp2p-swarm" }

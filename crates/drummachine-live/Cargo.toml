@@ -1,0 +1,25 @@
+[package]
+name = "drummachine-live"
+description = "SongNotes drum machine: joining and hosting a live session (read-only members, host handover) over weirdnet-songnotes. No window, no audio device."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+drummachine-core.workspace = true
+weirdnet-songnotes.workspace = true
+weirdnet-net.workspace = true
+weirdnet-service.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+drummachine-core.workspace = true

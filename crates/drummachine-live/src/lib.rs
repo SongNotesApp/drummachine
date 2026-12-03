@@ -1,0 +1,393 @@
+//! The drum machine in a live session: host one (standalone host mode) or join one by link,
+//! read-only as a member, with the host role moving to another member when the host leaves or is
+//! lost. The session protocol is [`weirdnet_songnotes::live`]; this crate runs it on a
+//! weirdnet-net node, carries the drum machine's project as the session state, and serves the
+//! sounds the project uses to members (`/drummachine/sounds`).
+//!
+//! The window calls [`LiveNet::publish`] with its project while it hosts, and takes
+//! [`Incoming`] from [`LiveNet::poll`]: events to show, and the host's project with the sounds it
+//! needs while it follows.
+#![forbid(unsafe_code)]
+
+pub mod identity;
+
+use drummachine_core::Project;
+use drummachine_core::content::ContentRef;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use weirdnet_net::{DiscoveryMode, Handler, Keypair, Node, NodeConfig, PeerId, WEIRDNET};
+use weirdnet_service::net::{NetDialer, Server};
+use weirdnet_service::{Access, Admitted, Client, ProtocolId, Service, ServiceError, SessionOptions};
+use weirdnet_songnotes::live::service::{LiveService, authorizer, call, now_ms};
+use weirdnet_songnotes::live::{Live, LiveEvent, LivePerson, PULL_MS};
+use weirdnet_songnotes::{JoinLink, UserId};
+
+/// The app name members report.
+pub const APP: &str = "drummachine";
+/// The sounds protocol.
+pub const SOUNDS_PROTOCOL: &str = "/drummachine/sounds";
+
+/// The session state: the project, as JSON.
+#[derive(Serialize, Deserialize)]
+struct Wire {
+    project: Project,
+}
+
+/// Encode a project as session state.
+pub fn encode(project: &Project) -> Vec<u8> {
+    serde_json::to_vec(&Wire { project: project.clone() }).unwrap_or_default()
+}
+
+/// Decode session state.
+pub fn decode(state: &[u8]) -> Option<Project> {
+    serde_json::from_slice::<Wire>(state).ok().map(|w| w.project)
+}
+
+/// The sounds a project uses.
+pub fn sounds_of(project: &Project) -> Vec<ContentRef> {
+    let mut v: Vec<ContentRef> = project.instruments.iter().map(|i| i.source).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// What the window should take in.
+#[derive(Debug)]
+pub enum Incoming {
+    /// Something to show.
+    Event(LiveEvent),
+    /// The host's project and the bytes of every sound it uses, to follow.
+    Project(Box<Project>, Vec<Vec<u8>>),
+    /// A line for the log or the status bar.
+    Note(String),
+}
+
+#[derive(Serialize, Deserialize)]
+enum SoundReq {
+    Get { id: String },
+}
+
+#[derive(Serialize, Deserialize)]
+enum SoundResp {
+    Bytes(Vec<u8>),
+}
+
+fn sounds_protocol() -> ProtocolId {
+    ProtocolId::new(SOUNDS_PROTOCOL, 1).expect("a valid protocol id")
+}
+
+type Sounds = Arc<Mutex<HashMap<ContentRef, Vec<u8>>>>;
+
+/// Serves the host's sounds to members of the session it hosts, and to nobody else.
+struct SoundService {
+    live: Arc<Mutex<Live>>,
+    sounds: Sounds,
+}
+
+impl Service for SoundService {
+    type Request = SoundReq;
+    type Response = SoundResp;
+
+    fn access(&self, _: &SoundReq) -> Access {
+        Access::new("sounds.get")
+    }
+
+    async fn call(&self, who: Admitted, r: SoundReq) -> Result<SoundResp, ServiceError> {
+        let refuse = |c: &str| ServiceError::App { code: c.into(), message: c.into() };
+        let user = UserId::parse(who.user.as_deref().unwrap_or_default()).map_err(|_| refuse("unknown-peer"))?;
+        {
+            let live = lock(&self.live);
+            if !live.is_host() || !live.people(0).iter().any(|p| p.user == user) {
+                return Err(refuse("not-member"));
+            }
+        }
+        let SoundReq::Get { id } = r;
+        let id = ContentRef::from_hex(&id).ok_or(refuse("bad-id"))?;
+        lock(&self.sounds).get(&id).cloned().map(SoundResp::Bytes).ok_or(refuse("unknown-sound"))
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Echo;
+impl Handler<String, String> for Echo {
+    fn request(&self, _: &PeerId, q: String) -> String {
+        q
+    }
+}
+
+/// Where the node listens and whether it looks for peers on the local network.
+#[derive(Clone, Debug)]
+pub struct NetConfig {
+    /// Listen addresses (default all interfaces, TCP and QUIC, any port).
+    pub listen: Vec<String>,
+    /// Local peer discovery.
+    pub discovery: bool,
+}
+
+impl Default for NetConfig {
+    fn default() -> Self {
+        NetConfig { listen: vec!["/ip4/0.0.0.0/tcp/0".into(), "/ip4/0.0.0.0/udp/0/quic-v1".into()], discovery: true }
+    }
+}
+
+/// A live session on a weirdnet-net node, driven on its own runtime.
+pub struct LiveNet {
+    live: Arc<Mutex<Live>>,
+    sounds: Sounds,
+    node: Arc<Node<String, String>>,
+    dialer: Arc<NetDialer<String, String>>,
+    client: Client,
+    rt: tokio::runtime::Runtime,
+    rx: mpsc::Receiver<Incoming>,
+    tx: mpsc::Sender<Incoming>,
+    joined: Arc<AtomicBool>,
+    _server: Server,
+}
+
+impl LiveNet {
+    /// Start a node with `key`.
+    pub fn start(key: Keypair, cfg: &NetConfig) -> Result<LiveNet, String> {
+        let rt =
+            tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("drum-net").build().map_err(|e| e.to_string())?;
+        let listen = cfg.listen.iter().map(|s| s.parse().map_err(|e| format!("listen {s}: {e}"))).collect::<Result<Vec<_>, _>>()?;
+        let ncfg = NodeConfig {
+            listen,
+            discovery: DiscoveryMode::from_enabled(cfg.discovery),
+            label: "songnotes-drummachine".into(),
+            version: format!("songnotes-drummachine/{}", env!("CARGO_PKG_VERSION")),
+            ..Default::default()
+        };
+        let _guard = rt.enter();
+        let node = Arc::new(Node::start(&WEIRDNET, key.clone(), ncfg, Arc::new(Echo)).map_err(|e| e.to_string())?);
+        let live = Arc::new(Mutex::new(Live::new(key, APP)));
+        let sounds: Sounds = Arc::default();
+        let server = Server::builder(&node)
+            .service(&weirdnet_songnotes::live::protocol(), Arc::new(LiveService(live.clone())), Arc::new(authorizer()), SessionOptions::default())
+            .service(
+                &sounds_protocol(),
+                Arc::new(SoundService { live: live.clone(), sounds: sounds.clone() }),
+                Arc::new(authorizer()),
+                SessionOptions::default(),
+            )
+            .start()
+            .map_err(|e| e.to_string())?;
+        let dialer = Arc::new(NetDialer::new(node.clone()));
+        let client = Client::new(dialer.clone());
+        let (tx, rx) = mpsc::channel();
+        drop(_guard);
+        let net = LiveNet { live, sounds, node, dialer, client, rt, rx, tx, joined: Arc::default(), _server: server };
+        net.drive();
+        Ok(net)
+    }
+
+    /// This node's user id.
+    pub fn me(&self) -> UserId {
+        lock(&self.live).me().clone()
+    }
+
+    /// Direct addresses (no relayed ones).
+    pub fn addrs(&self) -> Vec<String> {
+        self.node.reachable_addrs().into_iter().filter(|a| !a.contains("p2p-circuit")).collect()
+    }
+
+    fn hint(&self, peer: &UserId, addrs: &[String]) {
+        hint(&self.dialer, peer, addrs);
+    }
+
+    /// The session, to read it.
+    pub fn with<T>(&self, f: impl FnOnce(&mut Live) -> T) -> T {
+        f(&mut lock(&self.live))
+    }
+
+    /// Host a session for `project`, with `sounds` (each sound's bytes). Returns the link to share.
+    pub fn host(&self, id: &str, project: &Project, sounds: Vec<Vec<u8>>, with_addrs: bool) -> Result<String, String> {
+        let addrs = if with_addrs { self.addrs() } else { vec![] };
+        let mut live = lock(&self.live);
+        live.set_addrs(addrs);
+        live.host(id, encode(project), now_ms()).map_err(|e| e.to_string())?;
+        drop(live);
+        self.put_sounds(sounds);
+        let link = lock(&self.live).share_link(now_ms()).map_err(|e| e.to_string())?;
+        Ok(link.to_string())
+    }
+
+    /// Join with a link's text.
+    pub fn join(&self, link: &str) -> Result<(), String> {
+        let link: JoinLink = link.parse().map_err(|e| format!("not a join link: {e}"))?;
+        self.joined.store(true, Ordering::Relaxed);
+        if let Some(h) = &link.host {
+            self.hint(h, &link.addrs);
+        }
+        let addrs = self.addrs();
+        let mut live = lock(&self.live);
+        live.set_addrs(addrs);
+        live.join(link, now_ms())
+    }
+
+    fn put_sounds(&self, sounds: Vec<Vec<u8>>) {
+        let mut s = lock(&self.sounds);
+        for b in sounds {
+            s.entry(ContentRef::of(&b)).or_insert(b);
+        }
+    }
+
+    /// As host: the current project. Sounds it uses that were not sent yet come from `sound`.
+    /// Returns the revision, or `None` when not hosting.
+    pub fn publish(&self, project: &Project, sound: impl Fn(&ContentRef) -> Option<Vec<u8>>) -> Option<u64> {
+        let have: Vec<ContentRef> = sounds_of(project).into_iter().filter(|r| !lock(&self.sounds).contains_key(r)).collect();
+        self.put_sounds(have.iter().filter_map(&sound).collect());
+        lock(&self.live).publish(encode(project))
+    }
+
+    /// Whether this node hosts the session now.
+    pub fn is_host(&self) -> bool {
+        lock(&self.live).is_host()
+    }
+
+    /// Everyone in the session.
+    pub fn people(&self) -> Vec<LivePerson> {
+        lock(&self.live).people(now_ms())
+    }
+
+    /// As host: let a waiting person in.
+    pub fn approve(&self, user: &UserId) -> Result<(), String> {
+        let mut live = lock(&self.live);
+        live.session_mut().ok_or("not hosting")?.approve(user, now_ms()).map_err(|e| e.to_string())
+    }
+
+    /// As host: remove a member (their next request is refused and their session ends).
+    pub fn kick(&self, user: &UserId) -> Result<(), String> {
+        let mut live = lock(&self.live);
+        live.session_mut().ok_or("not hosting")?.kick(user, now_ms()).map_err(|e| e.to_string())
+    }
+
+    /// Leave: a host hands the session to the next member first. Waits up to two seconds.
+    pub fn leave(&self) {
+        let next = lock(&self.live).leave(now_ms());
+        if let Some((to, req)) = next {
+            let addrs = lock(&self.live).addrs_of(&to);
+            self.hint(&to, &addrs);
+            let client = self.client.clone();
+            let r = self.rt.block_on(async move { tokio::time::timeout(Duration::from_secs(2), call(&client, &to, &req)).await });
+            let _ = self.tx.send(Incoming::Note(match r {
+                Ok(Ok(_)) => "live: left".into(),
+                Ok(Err(e)) => format!("live: leaving: {e:?}"),
+                Err(_) => "live: leaving: no answer".into(),
+            }));
+        }
+    }
+
+    /// What arrived since the last call.
+    pub fn poll(&self) -> Vec<Incoming> {
+        self.rx.try_iter().collect()
+    }
+
+    fn drive(&self) {
+        let (live, client, dialer, tx, sounds, joined) =
+            (self.live.clone(), self.client.clone(), self.dialer.clone(), self.tx.clone(), self.sounds.clone(), self.joined.clone());
+        self.rt.spawn(async move {
+            // sounds fetched from the host; served on if this node becomes host
+            let mut fetched: HashMap<ContentRef, Vec<u8>> = HashMap::new();
+            // a project whose sounds have not all arrived yet
+            let mut pending: Option<Project> = None;
+            let mut was_host = false;
+            loop {
+                tokio::time::sleep(Duration::from_millis(PULL_MS as u64)).await;
+                let mut events = Vec::new();
+                events.extend(lock(&live).tick(now_ms()));
+                let next = lock(&live).next_call();
+                if let Some((to, req)) = next {
+                    let r = call(&client, &to, &req).await;
+                    events.extend(lock(&live).on_answer(r, now_ms()));
+                }
+                // a handover sent to this node arrives as a request, not an answer
+                let is_host = lock(&live).is_host();
+                if is_host
+                    && !was_host
+                    && lock(&live).host_id().is_some()
+                    && !events.contains(&LiveEvent::BecameHost)
+                    && joined.load(Ordering::Relaxed)
+                {
+                    events.push(LiveEvent::BecameHost);
+                }
+                was_host = is_host;
+                for e in events {
+                    after_event(&live, &dialer, &e);
+                    match &e {
+                        LiveEvent::BecameHost => {
+                            let mut s = lock(&sounds);
+                            for (k, v) in fetched.drain() {
+                                s.entry(k).or_insert(v);
+                            }
+                            pending = None;
+                        }
+                        LiveEvent::Updated(_) => {
+                            let state = lock(&live).state().map(|(s, _)| s.to_vec());
+                            match state.as_deref().and_then(decode) {
+                                Some(p) => pending = Some(p),
+                                None => {
+                                    let _ = tx.send(Incoming::Note("live: the host sent a project this version cannot read".into()));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    let _ = tx.send(Incoming::Event(e));
+                }
+                let Some(project) = pending.take() else { continue };
+                let host = lock(&live).host_id().cloned();
+                let mut missing = 0;
+                for r in sounds_of(&project) {
+                    if fetched.contains_key(&r) {
+                        continue;
+                    }
+                    match fetch(&client, host.as_ref(), &r).await {
+                        Some(b) => {
+                            fetched.insert(r, b);
+                        }
+                        None => missing += 1,
+                    }
+                }
+                if missing > 0 {
+                    let _ = tx.send(Incoming::Note(format!("live: {missing} sounds not here yet; trying again")));
+                    pending = Some(project);
+                    continue;
+                }
+                let bytes = sounds_of(&project).iter().filter_map(|r| fetched.get(r).cloned()).collect();
+                let _ = tx.send(Incoming::Project(Box::new(project), bytes));
+            }
+        });
+    }
+}
+
+fn hint(dialer: &NetDialer<String, String>, peer: &UserId, addrs: &[String]) {
+    let Ok(p) = peer.as_str().parse::<PeerId>() else { return };
+    let addrs: Vec<_> = addrs.iter().filter_map(|a| a.parse().ok()).collect();
+    if !addrs.is_empty() {
+        dialer.hint(p, addrs);
+    }
+}
+
+/// After a host change, dial the new host at the addresses it gave.
+fn after_event(live: &Mutex<Live>, dialer: &NetDialer<String, String>, e: &LiveEvent) {
+    if let LiveEvent::HostMoved(to) = e {
+        let addrs = lock(live).addrs_of(to);
+        hint(dialer, to, &addrs);
+    }
+}
+
+async fn fetch(client: &Client, host: Option<&UserId>, r: &ContentRef) -> Option<Vec<u8>> {
+    let host = host?;
+    let s = client.session::<SoundReq, SoundResp>(host.as_str(), &sounds_protocol()).await.ok()?;
+    match s.call(&SoundReq::Get { id: r.to_hex() }).await.ok()? {
+        SoundResp::Bytes(b) if ContentRef::of(&b) == *r => Some(b),
+        _ => None,
+    }
+}
