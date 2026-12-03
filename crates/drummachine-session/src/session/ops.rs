@@ -334,6 +334,8 @@ impl Session {
     /// Plays the step loop, the newest pass, or the song.
     pub fn set_view(&mut self, view: View) -> Result<(), CoreError> {
         let old = self.view;
+        // picking what plays leaves a selected pass
+        self.selected = None;
         self.view = view;
         if self.view != old && self.rec.is_some() {
             self.discard_recording();

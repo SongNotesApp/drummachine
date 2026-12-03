@@ -8,6 +8,7 @@ mod follow;
 mod history;
 mod ops;
 mod recording;
+mod selection;
 mod typing;
 pub use typing::{Field, MAX_LATENCY_MS, number_text};
 
@@ -75,6 +76,8 @@ pub struct Session {
     external: bool,
     transport_request: Option<bool>,
     view: View,
+    /// The pass picked on the timeline (R2a): it plays alone and the loop strip shows it. See `selection`.
+    selected: Option<drummachine_core::model::PassId>,
     armed: bool,
     rec: Option<recording::Active>,
     last_frame: Option<u64>,
@@ -123,6 +126,7 @@ impl Session {
             external: false,
             transport_request: None,
             view: View::Loop,
+            selected: None,
             armed: false,
             rec: None,
             last_frame: None,
@@ -273,6 +277,9 @@ impl Session {
 
     /// What plays now, as a loop source.
     fn source(&self) -> LoopSource {
+        if let Some(id) = self.selected_pass() {
+            return LoopSource::Pass(id);
+        }
         match self.view {
             View::Loop => LoopSource::Loop,
             View::Pass => match self.project.last_pass() {
@@ -291,6 +298,10 @@ impl Session {
 
     /// Builds the scene for what plays and swaps it in. The transport keeps its place; ringing sounds finish.
     fn resync(&mut self) -> Result<(), CoreError> {
+        // a selected pass that is gone (removed, undone, or replaced by a follower update) is no longer selected
+        if self.selected.is_some() && self.selected_pass().is_none() {
+            self.selected = None;
+        }
         let source = self.source();
         self.last_frame = None;
         self.live.set_source(&self.project, self.store.as_ref(), &self.registry, &source)

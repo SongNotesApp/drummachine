@@ -52,6 +52,8 @@ enum Menu {
     Format,
     /// A fixed-choice setting of the plugin at `index` on pad `pad`.
     Param { pad: usize, index: usize, name: &'static str },
+    /// The selected pass's menu (mute or remove it).
+    Pass,
 }
 
 /// Positions on a plugin number's slider: the ends and nineteen between, the same notches as − and +.
@@ -777,9 +779,11 @@ impl DrumMachine {
     fn loop_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let s = &self.session;
         let loop_ = &s.project().loop_;
-        let steps = loop_.steps();
+        // with a pass selected the strip shows its hits over its own length (view only); else the step loop
+        let selected = s.selected_pass();
+        let steps = s.strip_steps();
         let per_beat = u32::from(loop_.subdivision.max(1));
-        let beats = u32::from(loop_.beats);
+        let beats = s.strip_beats();
         let per_bar = per_beat * u32::from(drummachine_core::BEATS_PER_BAR);
         let resolution = loop_.resolution();
         let mut steps_row = div()
@@ -788,7 +792,12 @@ impl DrumMachine {
             .flex_wrap()
             .items_center()
             .gap_1()
-            .child(div().text_xs().text_color(rgb(DIM)).child("Loop strip"))
+            .child(div().text_xs().text_color(rgb(if selected.is_some() { BUTTON_ON } else { DIM })).child(
+                match selected.and_then(|id| s.pass_number(id)) {
+                    Some(n) => format!("Loop strip: pass {n} (view only)"),
+                    None => "Loop strip".to_string(),
+                },
+            ))
             .child(div().w(px(12.0)))
             .child(div().text_xs().text_color(rgb(DIM)).child("Bars"))
             .child(
@@ -830,12 +839,12 @@ impl DrumMachine {
                 .text_xs(),
             )
             .child(self.button("add-pad-wav", "+ Pad from WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)).text_xs());
-        let playhead = (s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
+        let playhead = (selected.is_some() || s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
         let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().flex_none().h(px(self.session.loop_strip_height()));
         for i in 0..s.pad_count() {
             let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
             for step in 0..steps {
-                let on = s.step_is_on(i, step);
+                let on = s.strip_is_on(i, step);
                 let beat = step / per_beat;
                 cells = cells.child(
                     div()
@@ -859,8 +868,7 @@ impl DrumMachine {
                             MouseButton::Left,
                             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                 cx.stop_propagation();
-                                let r = this.session.toggle_step(i, step);
-                                this.session.note(r);
+                                this.session.click_strip(i, step);
                                 cx.notify();
                             }),
                         ),
@@ -1068,10 +1076,12 @@ impl DrumMachine {
         let blocks = s.timeline_blocks();
         let end = blocks.iter().map(|b| b.start + b.beats).fold(f64::from(s.project().loop_.beats), f64::max);
         let total = end.ceil().max(1.0);
-        let playhead = (s.view() == View::Song).then(|| s.playhead_beats()).flatten().map(|b| (b / total) as f32);
+        let selected = s.selected_pass();
+        let playhead = (selected.is_none() && s.view() == View::Song).then(|| s.playhead_beats()).flatten().map(|b| (b / total) as f32);
         let mut lane = div().relative().h(px(34.0)).w_full().rounded_sm().bg(rgb(STEP_OFF));
         for (n, b) in blocks.iter().enumerate() {
             let id = b.id;
+            let picked = selected == Some(id);
             lane = lane.child(
                 div()
                     .id(("pass", n))
@@ -1081,8 +1091,8 @@ impl DrumMachine {
                     .left(relative((b.start / total) as f32))
                     .w(relative((b.beats / total) as f32))
                     .rounded_sm()
-                    .border_1()
-                    .border_color(rgb(0x14161a))
+                    .border_2()
+                    .border_color(rgb(if picked { PLAYHEAD } else { 0x14161a }))
                     .bg(rgb(if b.muted { 0x3a3f4b } else { 0x3d6fb6 }))
                     .opacity(if b.muted { 0.6 } else { 1.0 })
                     .overflow_hidden()
@@ -1094,15 +1104,20 @@ impl DrumMachine {
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
-                            this.session.toggle_pass_muted(id);
+                            this.menu = None;
+                            this.session.select_pass(Some(id));
                             cx.notify();
                         }),
                     )
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            // a right click selects the pass and opens its menu
                             cx.stop_propagation();
-                            this.session.delete_pass(id);
+                            if this.session.selected_pass() != Some(id) {
+                                this.session.select_pass(Some(id));
+                            }
+                            this.menu = (this.session.selected_pass() == Some(id)).then_some(Menu::Pass);
                             cx.notify();
                         }),
                     )
@@ -1115,7 +1130,7 @@ impl DrumMachine {
         let hint = if blocks.is_empty() {
             "Timeline: arm Record (Ctrl+R) and play to record a pass"
         } else {
-            "Timeline: click a pass to mute it, right-click to remove it"
+            "Timeline: click a pass to select it (it plays alone and shows on the loop strip); its menu mutes or removes it"
         };
         div()
             .flex_none()
@@ -1128,6 +1143,38 @@ impl DrumMachine {
             .child(div().text_xs().text_color(rgb(DIM)).child(hint))
             .child(self.ruler(total as u32))
             .child(lane)
+            .children(self.pass_bar(cx))
+    }
+
+    /// Under the timeline while a pass is selected: what is selected, its menu (mute or unmute, remove) and Deselect.
+    fn pass_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let s = &self.session;
+        let id = s.selected_pass()?;
+        let n = s.pass_number(id)?;
+        let muted = s.project().pass(id).is_some_and(|p| p.muted);
+        let options = vec![(if muted { "Unmute" } else { "Mute" }.to_string(), false), ("Remove".to_string(), false)];
+        let menu = self.dropdown("pass-menu", Menu::Pass, format!("Pass {n}"), options, cx, move |t, i| match i {
+            0 => {
+                t.session.toggle_pass_muted(id);
+            }
+            _ => {
+                t.session.delete_pass(id);
+            }
+        });
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .mt_1()
+                .text_xs()
+                .child(menu)
+                .child(div().text_color(rgb(DIM)).child(if muted { "selected: plays alone (muted in the song)" } else { "selected: plays alone" }))
+                .child(self.button("pass-deselect", "Deselect", false, BUTTON_ON, cx, |t, _| {
+                    t.session.select_pass(None);
+                })),
+        )
     }
 
     fn conflict_bar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {

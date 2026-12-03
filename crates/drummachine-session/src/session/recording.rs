@@ -61,6 +61,14 @@ impl Session {
     }
 
     pub(super) fn start_recording(&mut self) {
+        // (select_pass refuses while recording; a selection made before arming ends when the recording starts)
+        if self.selected.take().is_some()
+            && let Err(e) = self.resync()
+        {
+            self.message = Some(e.to_string());
+            self.armed = false;
+            return;
+        }
         // Recording builds on the newest pass if there is one, else the step loop; the song view is not a loop of its own.
         if self.view == View::Song {
             self.view = if self.project.last_pass().is_some() { View::Pass } else { View::Loop };

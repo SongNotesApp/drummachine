@@ -1347,3 +1347,82 @@ fn the_recording_delay_the_pad_count_and_a_pad_name_are_typed() {
     r.session.set_export_format(drummachine_core::ExportFormat::Flac);
     assert_eq!(r.session.export_format(), drummachine_core::ExportFormat::Flac);
 }
+
+#[test]
+fn a_selected_pass_plays_alone_shows_its_hits_on_the_strip_and_the_strip_is_view_only() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("a"); // pass 1: the loop and a clap
+    r.run(LOOP_FRAMES - 10_000 + 2_000);
+    r.run(10_000);
+    r.tap("s"); // pass 2: pass 1 and a tom
+    r.run(LOOP_FRAMES + 2_000);
+    r.session.toggle_arm();
+    r.run(LOOP_FRAMES + 2_000);
+    assert_eq!(r.session.rec_state(), RecState::Off);
+    let ids: Vec<_> = r.session.timeline_blocks().iter().map(|b| b.id).collect();
+    assert_eq!(ids.len(), 2);
+    r.session.set_view(View::Song).unwrap();
+    assert_eq!(r.session.play_beats(), 8.0);
+    let tom = 5;
+    let lit = |s: &Session, pad: usize| (0..s.strip_steps()).filter(|st| s.strip_is_on(pad, *st)).count();
+    assert_eq!(lit(&r.session, tom), 0, "the step loop has no tom");
+
+    // Select pass 2: it alone plays, over its own length, and its tom shows on the strip.
+    assert!(r.session.select_pass(Some(ids[1])));
+    assert_eq!(r.session.selected_pass(), Some(ids[1]));
+    assert_eq!(r.session.play_beats(), 4.0, "the pass alone, not the song");
+    assert_eq!(r.session.strip_steps(), 16);
+    assert_eq!(lit(&r.session, tom), 1);
+    // Pass 1 has no tom.
+    assert!(r.session.select_pass(Some(ids[0])));
+    assert_eq!(lit(&r.session, tom), 0);
+    assert!(lit(&r.session, 4) >= 1, "its clap");
+    // Solo plays a muted pass too.
+    assert!(r.session.toggle_pass_muted(ids[0]));
+    r.run(1_000);
+    let loudest = (0..LOOP_FRAMES / 1000).map(|_| r.block(1000)).fold(0.0f32, f32::max);
+    assert!(loudest > 0.0, "the selected pass sounds though muted");
+    // The strip is view only while a pass is selected.
+    let before = r.session.project().loop_.hits.clone();
+    assert!(!r.session.click_strip(tom, 3));
+    assert_eq!(r.session.project().loop_.hits, before);
+    assert!(r.session.message().unwrap().contains("view only"));
+    // Selecting it again clears the selection: the song plays again and the strip edits the loop.
+    assert!(r.session.select_pass(Some(ids[0])));
+    assert_eq!(r.session.selected_pass(), None);
+    assert_eq!(r.session.play_beats(), 8.0);
+    assert!(r.session.click_strip(tom, 3));
+    assert!(r.session.step_is_on(tom, 3));
+
+    // Removing the selected pass ends the selection; so does picking a view.
+    assert!(r.session.select_pass(Some(ids[1])));
+    assert!(r.session.delete_pass(ids[1]));
+    assert_eq!(r.session.selected_pass(), None);
+    assert!(r.session.select_pass(Some(ids[0])));
+    r.session.set_view(View::Loop).unwrap();
+    assert_eq!(r.session.selected_pass(), None);
+}
+
+#[test]
+fn arming_a_recording_ends_the_selection_and_selecting_is_refused_while_recording() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES - 10_000 + 2_000);
+    r.session.toggle_arm();
+    r.run(LOOP_FRAMES + 2_000);
+    assert_eq!(r.session.rec_state(), RecState::Off);
+    let id = r.session.timeline_blocks()[0].id;
+    r.session.stop();
+    assert!(r.session.select_pass(Some(id)));
+    r.session.toggle_arm();
+    r.session.toggle_play(); // playing from the start while armed starts the recording
+    assert_eq!(r.session.selected_pass(), None, "the recording builds on the newest pass, not a soloed one");
+    assert!(!r.session.select_pass(Some(id)));
+    assert!(r.session.message().unwrap().contains("Stop the recording"));
+}
