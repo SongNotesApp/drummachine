@@ -2,6 +2,20 @@
 
 Running notes, newest first.
 
+## 2026-12-03: P6b live sessions and P6c listen-along
+
+- What changed:
+  - `drummachine-session`: read-only follow mode (`set_read_only`, `follow`, `missing_sounds`, `put_sound`, `sound`). While following, edits, snap, grid, undo, delete and arming are refused with "Read only: …"; pads and play still work.
+  - `drummachine-live` (new crate, no window, no audio device): a weirdnet-net node running the `/songnotes/live` protocol from weirdnet-songnotes 0.6 (standalone host mode: the drum machine hosts with its own identity, members join by a `weirdnet-songnotes://` link). The session state is the project as JSON; the sounds go separately over `/drummachine/sounds/1`, served only to members and checked by hash. A member is let in by the host, follows the project read-only, and takes over as host when the host leaves (signed handover) or is lost (the standby handover, after 6 s). Kick ends the member's session. Identity key: `identity.key` next to the settings file (`DRUMMACHINE_IDENTITY` overrides), mode 0600.
+  - Listen-along (P6c): `bus::wrap` puts a tap and a mix around the engine's render callback (rtrb rings, no locks or allocation on the audio thread). The host streams its master out as raw PCM f32, 10 ms frames, over weirdnet-audio-stream 0.1 (stream `master`; stream metadata names the app, class and project; each frame carries the sender's wall-clock time in its metadata so a listener on agreeing clocks measures the one-way delay). Only session members may subscribe. Members mix it in after a 40 ms prebuffer. The take (up to 120 s) stays as the recorded, seekable stream `master-take` when streaming stops.
+  - Desktop: a session row in the header (Share copies the link; Let in; Stream for the host, Listen for members; who is online; Leave), `--share` and `--join LINK`, leave on quit and on `DRUMMACHINE_EXIT_AFTER_MS`. `DRUMMACHINE_LOG` prints `live: …` lines, including listen statistics every 2 s.
+  - The workspace carries the vendored libp2p-swarm patch (see `vendor/README.md`), the same as the collab app, so GPUI and weirdnet-net share one lock file.
+  - CI: frees runner disk space and uses line-table debug info (the first run with weirdnet-net passed every check but its cache save ran out of disk).
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace`. drummachine-live loopback tests on real nodes: join, approval, project and all 8 sounds arrive, a host change arrives, graceful handover, a lost host replaced by the standby, kick; listen-along: a member hears the tone, a member that subscribes and never reads costs the other nothing (0 missed), a stranger is refused, the take plays from 1 s in. Virtual display (`scripts/virtual/run-live.sh`, two instances, private PipeWire null sink): 17 of 17 checks.
+- Measured (two processes on alien-blue over loopback, direct path, 6.7 s of stream): one-way network delay mean 0.42 ms, min 0.34, max 0.73; jitter 1.94 ms; 0 gaps, 0 underruns, 0 dropped. What a listener hears is that plus the 40 ms prebuffer plus its device buffer.
+- Not measured or not done: a relayed path (no relay is reachable from alien-blue's test setup; the stats line reports `path=direct|relayed`); two separate machines; a member re-listening automatically after a host change (they press Listen again); kick and approve-one-person in the window (Let in admits everyone waiting); collab-app-managed sessions (C5).
+- Next: P6d record-along (recorded streams first), then P6e.
+
 ## 2026-12-02: P7, the Android app (emulator-verified); P8 packages verified
 
 - What changed:
