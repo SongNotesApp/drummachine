@@ -1,9 +1,15 @@
-//! Typed values: a field takes digits key by key on the desktop (no pad plays while it is open) or a whole text on the phone, and
-//! Enter applies it, limited to the allowed range with a message saying so. The tempo and the loop's bars are typed here.
+//! Typed values: a field takes keys one by one on the desktop (no pad plays while it is open) or a whole text on the phone, and
+//! Enter applies it, limited to the allowed range with a message saying so. Every number the window shows can be typed here: the
+//! tempo, the loop's bars, the recording delay, the pad count and a plugin's number settings, and a pad's name is typed too.
 use super::Session;
 use drummachine_core::hotkeys::Modifiers;
+use drummachine_core::model::{MAX_KEYS, Param};
 use drummachine_core::time::Tempo;
 use drummachine_core::{CoreError, Loop};
+use weirdnet_audio_plugin::ParamKind;
+
+/// The longest recording delay, in milliseconds.
+pub const MAX_LATENCY_MS: f64 = 500.0;
 
 /// A field a value can be typed into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,32 +18,64 @@ pub enum Field {
     Tempo,
     /// The loop's length in bars (whole bars).
     Bars,
+    /// The recording delay in milliseconds (a point allowed).
+    Latency,
+    /// How many pads the project has (whole pads; fewer removes pads from the end, which Undo brings back).
+    Pads,
+    /// A number setting of the plugin at `index` on pad `pad` (a point and a minus sign allowed).
+    Param { pad: usize, index: usize, name: &'static str },
+    /// The name of pad `pad` (text).
+    PadName { pad: usize },
 }
 
 impl Field {
-    fn noun(self) -> &'static str {
+    fn noun(self) -> String {
         match self {
-            Field::Tempo => "tempo",
-            Field::Bars => "loop length",
-        }
-    }
-
-    fn example(self) -> &'static str {
-        match self {
-            Field::Tempo => "a number such as 96 or 92.5",
-            Field::Bars => "a whole number of bars such as 2",
+            Field::Tempo => "tempo".into(),
+            Field::Bars => "loop length".into(),
+            Field::Latency => "recording delay".into(),
+            Field::Pads => "pad count".into(),
+            Field::Param { name, .. } => format!("value for {name}"),
+            Field::PadName { .. } => "pad name".into(),
         }
     }
 
     fn takes_point(self) -> bool {
-        matches!(self, Field::Tempo)
+        matches!(self, Field::Tempo | Field::Latency | Field::Param { .. })
+    }
+
+    fn takes_minus(self) -> bool {
+        matches!(self, Field::Param { .. })
+    }
+
+    fn is_text(self) -> bool {
+        matches!(self, Field::PadName { .. })
+    }
+
+    fn max_len(self) -> usize {
+        match self {
+            Field::PadName { .. } => 32,
+            Field::Param { .. } => MAX_TYPED + 2, // a minus sign and a fraction, such as -59.125
+            _ => MAX_TYPED,
+        }
     }
 }
 
 const MAX_TYPED: usize = 7;
 
-fn number_text(v: f64) -> String {
-    if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v}") }
+/// A number as a field shows it: no trailing zeros.
+pub fn number_text(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{v:.0}")
+    } else {
+        let s = format!("{v:.3}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 impl Session {
@@ -51,27 +89,72 @@ impl Session {
         self.typing().filter(|(f, _)| *f == field).map(|(_, t)| t)
     }
 
+    /// What a field takes, for its messages.
+    fn example(&self, field: Field) -> String {
+        match field {
+            Field::Tempo => "a number such as 96 or 92.5".into(),
+            Field::Bars => format!("a whole number of bars from 1 to {}", Loop::MAX_BARS),
+            Field::Latency => format!("milliseconds from 0 to {MAX_LATENCY_MS}"),
+            Field::Pads => format!("a whole number of pads from 1 to {MAX_KEYS}"),
+            Field::Param { pad, index, name } => match self.param_range(pad, index, name) {
+                Some((min, max, _)) => format!("a number from {} to {}", number_text(min), number_text(max)),
+                None => "a number".into(),
+            },
+            Field::PadName { .. } => "1 to 32 characters".into(),
+        }
+    }
+
+    /// The range and unit of a number setting of a plugin (None when it is not a number or is gone).
+    fn param_range(&self, pad: usize, index: usize, name: &str) -> Option<(f64, f64, &'static str)> {
+        let p = self.params_of(pad, index).ok()?.into_iter().find(|p| p.name == name)?;
+        matches!(p.kind, ParamKind::Float).then_some((p.min, p.max, p.unit))
+    }
+
+    /// The current value of `field` as text.
+    fn field_text(&self, field: Field) -> Option<String> {
+        Some(match field {
+            Field::Tempo => number_text(self.project.tempo.bpm),
+            Field::Bars => number_text(self.project.loop_.bars()),
+            Field::Latency => number_text(self.settings.record.latency_ms),
+            Field::Pads => self.pad_count().to_string(),
+            Field::Param { pad, index, name } => match self.params_of(pad, index).ok()?.into_iter().find(|p| p.name == name)?.value {
+                Param::Float(x) => number_text((x * 1000.0).round() / 1000.0),
+                _ => return None,
+            },
+            Field::PadName { pad } => self.project.keys.get(pad)?.label.clone(),
+        })
+    }
+
     /// Opens `field` holding its current value: held pads are released, and no pad key plays until Enter or Escape.
     pub fn begin_typing(&mut self, field: Field) {
         if self.learn.is_some() || self.conflict.is_some() {
             return;
         }
+        let Some(text) = self.field_text(field) else { return };
         self.tracker.focus_lost(&mut self.scratch);
         self.dispatch();
-        let text = match field {
-            Field::Tempo => number_text(self.project.tempo.bpm),
-            Field::Bars => number_text(self.project.loop_.bars()),
-        };
         self.typing = Some((field, text));
         self.message = Some(format!("Type a {}, Enter to apply, Escape to cancel", field.noun()));
     }
 
-    /// Sets `field` from a whole text (the phone has no key-by-key field). Returns whether it was taken; text that is not a number
-    /// sets a message and returns false.
+    /// Whether `text` could be a value of `field` (the characters it takes; the range is checked on Enter).
+    fn well_formed(field: Field, text: &str) -> bool {
+        if field.is_text() {
+            return !text.is_empty() && text.chars().count() <= field.max_len();
+        }
+        let body = if field.takes_minus() { text.strip_prefix('-').unwrap_or(text) } else { text };
+        !body.is_empty()
+            && text.len() <= field.max_len()
+            && body.chars().all(|c| c.is_ascii_digit() || (c == '.' && field.takes_point()))
+            && body.matches('.').count() <= 1
+    }
+
+    /// Sets `field` from a whole text (the phone has no key-by-key field). Returns whether it was taken; text that is not a value
+    /// of the field sets a message and returns false.
     pub fn apply_typed(&mut self, field: Field, text: &str) -> bool {
         let typed = text.trim();
-        if typed.is_empty() || typed.len() > MAX_TYPED || !typed.chars().all(|c| c.is_ascii_digit() || (c == '.' && field.takes_point())) {
-            self.message = Some(format!("'{typed}' is not a {}; type {}", field.noun(), field.example()));
+        if !Self::well_formed(field, typed) {
+            self.message = Some(format!("'{typed}' is not a {}; type {}", field.noun(), self.example(field)));
             return false;
         }
         self.typing = Some((field, typed.to_string()));
@@ -84,32 +167,43 @@ impl Session {
     /// Leaves the open field without changing anything.
     pub fn cancel_typing(&mut self) {
         if let Some((f, _)) = self.typing.take() {
-            let noun = f.noun();
-            self.message = Some(format!("{}{} unchanged", noun[..1].to_uppercase(), &noun[1..]));
+            self.message = Some(format!("{} unchanged", capitalised(&f.noun())));
         }
     }
 
-    /// A key while a field is open: digits (and one point where it takes one) type, Backspace deletes, Enter applies, Escape
-    /// cancels, the rest is ignored (so no pad plays).
+    /// A key while a field is open: digits (and one point, or a leading minus, where the field takes one) type, a name takes
+    /// letters, digits, spaces and - _ . ' too; Backspace deletes, Enter applies, Escape cancels, the rest is ignored (so no pad
+    /// plays).
     pub(super) fn typing_key(&mut self, key: &str, mods: Modifiers) {
         let Some((field, text)) = self.typing.as_mut() else { return };
+        let field = *field;
         if mods.control || mods.platform || mods.alt {
             return;
         }
+        let full = text.chars().count() >= field.max_len();
         match key {
             "escape" => self.cancel_typing(),
             "enter" => self.commit_typing(),
             "backspace" => {
                 text.pop();
             }
-            "." if field.takes_point() && !text.contains('.') && text.len() < MAX_TYPED => text.push('.'),
-            k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() && text.len() < MAX_TYPED => text.push_str(k),
+            "space" if field.is_text() && !full => text.push(' '),
+            "." if field.takes_point() && !text.contains('.') && !full => text.push('.'),
+            "-" if field.takes_minus() && text.is_empty() => text.push('-'),
+            k if k.chars().count() == 1 && !full => {
+                let c = k.chars().next().unwrap_or(' ');
+                if c.is_ascii_digit() {
+                    text.push(c);
+                } else if field.is_text() && (c.is_alphanumeric() || "-_.'".contains(c)) {
+                    text.extend(if mods.shift { c.to_uppercase().collect::<Vec<_>>() } else { vec![c] });
+                }
+            }
             _ => {}
         }
     }
 
-    /// Applies the open field: held to the allowed range (with a message saying so); text that is not a number is refused and the
-    /// field stays open.
+    /// Applies the open field: held to the allowed range (with a message saying so); text that is not a value of the field is
+    /// refused and the field stays open.
     fn commit_typing(&mut self) {
         let Some((field, text)) = self.typing.clone() else { return };
         let typed = text.trim();
@@ -117,8 +211,17 @@ impl Session {
             self.cancel_typing();
             return;
         }
-        let Some(value) = typed.parse::<f64>().ok().filter(|v| v.is_finite() && (field.takes_point() || v.fract() == 0.0)) else {
-            self.message = Some(format!("'{typed}' is not a {}; type {}", field.noun(), field.example()));
+        if let Field::PadName { pad } = field {
+            self.typing = None;
+            if self.rename_pad(pad, typed).is_ok() {
+                self.message = Some(format!("Pad {} is {typed}", pad + 1));
+            }
+            return;
+        }
+        let Some(value) =
+            typed.parse::<f64>().ok().filter(|v| v.is_finite() && Self::well_formed(field, typed) && (field.takes_point() || v.fract() == 0.0))
+        else {
+            self.message = Some(format!("'{typed}' is not a {}; type {}", field.noun(), self.example(field)));
             return;
         };
         self.typing = None;
@@ -139,6 +242,39 @@ impl Session {
                     self.message = Some(format!("Loop limited to {bars} bars (allowed 1 to {})", Loop::MAX_BARS));
                 }
             }
+            Field::Latency => {
+                let ms = value.clamp(0.0, MAX_LATENCY_MS);
+                self.set_latency_ms(ms);
+                self.message = Some(if ms != value {
+                    format!("Recording delay limited to {} ms (allowed 0 to {MAX_LATENCY_MS})", number_text(ms))
+                } else {
+                    format!("Recording delay {} ms", number_text(ms))
+                });
+            }
+            Field::Pads => {
+                let n = value.clamp(1.0, MAX_KEYS as f64) as usize;
+                let before = self.pad_count();
+                if self.set_pad_count(n).is_ok() {
+                    self.message = Some(match (n as f64 != value, n < before) {
+                        (true, _) => format!("Pads limited to {n} (allowed 1 to {MAX_KEYS})"),
+                        (false, true) => format!("{n} pads: removed {} from the end (Undo brings them back)", before - n),
+                        (false, false) => format!("{n} pads"),
+                    });
+                }
+            }
+            Field::Param { pad, index, name } => {
+                let Some((min, max, unit)) = self.param_range(pad, index, name) else { return };
+                let x = value.clamp(min, max);
+                if self.set_param(pad, index, name, Param::Float(x)).is_ok() {
+                    let unit = if unit.is_empty() { String::new() } else { format!(" {unit}") };
+                    self.message = Some(if x != value {
+                        format!("{name} limited to {}{unit} (allowed {} to {})", number_text(x), number_text(min), number_text(max))
+                    } else {
+                        format!("{name} {}{unit}", number_text(x))
+                    });
+                }
+            }
+            Field::PadName { .. } => {}
         }
     }
 

@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Every shown value is editable (B). A typed field (click, type, Enter) is now on the recording delay, the pad count, every plugin number setting (with a minus sign and a point) and the pad names, as well as the tempo and Bars. Plugin numbers keep − and + and gain a click-or-drag slider. The snap grid, the export format and plugin choice settings are dropdown lists, and on/off settings are On and Off buttons. Out-of-range values are held to the range with a message. Undo merges quick changes to one setting only. Session: `Field::{Latency, Pads, Param, PadName}`, `set_param`, `set_export_format`, `MAX_LATENCY_MS`, `number_text`.
+
 - Loop length in bars (A). The loop strip has a **Bars** control: − and +, or click the number and type 1 to 16. A multi-bar loop records multi-bar passes, and Song and Export cover every pass. A longer loop repeats the pattern, a shorter one cuts it, and the newest pass is laid over a new length so the next pass builds on it. The tempo and bars fields share one typed-field mechanism (`Session::{begin_typing, apply_typed, typed, cancel_typing}`, `Field`); the old tempo calls remain. Core: `Project::set_loop_bars`, `Loop::{bars, MAX_BARS}`, `tile`.
 
 - Collab mode follows the session (CA, weirdnet-songnotes 0.11).

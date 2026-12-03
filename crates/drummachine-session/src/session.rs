@@ -9,7 +9,7 @@ mod history;
 mod ops;
 mod recording;
 mod typing;
-pub use typing::Field;
+pub use typing::{Field, MAX_LATENCY_MS, number_text};
 
 use drummachine_core::content::ContentStore;
 use drummachine_core::hotkeys::{HotkeyMap, HotkeyTracker, Modifiers, PadEvent, PadId};

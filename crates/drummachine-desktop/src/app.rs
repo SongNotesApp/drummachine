@@ -2,20 +2,22 @@
 //! to the [`Session`] and draws what the session says; the rules it follows are in the library and tested there.
 
 use crate::live::Collab;
+use drummachine_core::ExportFormat;
 use drummachine_core::hotkeys::Modifiers;
 use drummachine_core::model::Param;
 use drummachine_core::quantize::Grid;
 use drummachine_core::record::RecordMode;
 use drummachine_desktop::audio::Audio;
 use drummachine_desktop::layout::{bar_of_beat, beat_labels};
-use drummachine_desktop::session::{Command, Field, RecState, Session, View};
+use drummachine_desktop::session::{Command, Field, RecState, Session, View, number_text};
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
     App, Context, CursorStyle, Decorations, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, SharedString, Stateful, Styled, Window, div,
-    prelude::*, px, relative, rgb,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, SharedString, Stateful, Styled, Window,
+    anchored, deferred, div, point, prelude::*, px, relative, rgb,
 };
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 const BAR: f32 = 32.0;
@@ -41,6 +43,20 @@ const STEP_OFF: u32 = 0x262a33;
 const STEP_OFF_ALT: u32 = 0x2e333e;
 const PLAYHEAD: u32 = 0x58c4dd;
 
+/// The open dropdown list: one at a time, closed by a pick or a click elsewhere.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    /// The snap grid for recorded presses.
+    Grid,
+    /// The format new exports start with.
+    Format,
+    /// A fixed-choice setting of the plugin at `index` on pad `pad`.
+    Param { pad: usize, index: usize, name: &'static str },
+}
+
+/// Positions on a plugin number's slider: the ends and nineteen between, the same notches as − and +.
+const SLIDER_STOPS: usize = 21;
+
 /// What the open parameter panel is about.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
@@ -62,6 +78,7 @@ pub struct DrumMachine {
     /// A drag of the loop strip's bottom edge: the pointer y and the rows height where it began.
     strip_drag: Option<(f32, f32)>,
     panel: Option<Panel>,
+    menu: Option<Menu>,
     logged: Option<String>,
     pending_logged: usize,
     collab: Collab,
@@ -82,17 +99,6 @@ fn grid_name(g: Grid) -> &'static str {
     }
 }
 
-fn next_grid(g: Grid) -> Grid {
-    match g {
-        Grid::Quarter => Grid::Eighth,
-        Grid::Eighth => Grid::Sixteenth,
-        Grid::Sixteenth => Grid::ThirtySecond,
-        Grid::ThirtySecond => Grid::EighthTriplet,
-        Grid::EighthTriplet => Grid::SixteenthTriplet,
-        Grid::SixteenthTriplet => Grid::Quarter,
-    }
-}
-
 impl DrumMachine {
     pub fn new(session: Session, audio: Audio, status: String, tiling: bool, latency_log: bool, collab: Collab, cx: &mut Context<Self>) -> Self {
         DrumMachine {
@@ -105,6 +111,7 @@ impl DrumMachine {
             bar_pressed: false,
             strip_drag: None,
             panel: None,
+            menu: None,
             logged: None,
             pending_logged: 0,
             collab,
@@ -450,7 +457,15 @@ impl DrumMachine {
             self.button("file-save", "Save", false, BUTTON_ON, cx, |t, cx| t.save_project(cx)).into_any_element(),
             self.button("file-export", format!("Export {}", self.session.export_format().label()), false, BUTTON_ON, cx, |t, cx| t.export_mix(cx))
                 .into_any_element(),
-            self.button("file-format", "Format", false, BUTTON_ON, cx, |t, _| t.session.cycle_export_format()).into_any_element(),
+            self.dropdown(
+                "file-format",
+                Menu::Format,
+                self.session.export_format().label(),
+                ExportFormat::ALL.iter().map(|f| (f.label().to_string(), *f == self.session.export_format())).collect(),
+                cx,
+                |t, i| t.session.set_export_format(ExportFormat::ALL[i]),
+            )
+            .into_any_element(),
         ]);
         let r2 = row(vec![
             div().text_color(rgb(DIM)).text_sm().child("Plays").into_any_element(),
@@ -473,7 +488,15 @@ impl DrumMachine {
             div().text_color(rgb(DIM)).text_sm().child("Snap").into_any_element(),
             self.button("snap", if q.enabled { "On" } else { "Off" }, q.enabled, BUTTON_ON, cx, move |t, _| t.session.set_snap(!q.enabled))
                 .into_any_element(),
-            self.button("grid", grid_name(q.grid), false, BUTTON_ON, cx, move |t, _| t.session.set_grid(next_grid(q.grid))).into_any_element(),
+            self.dropdown(
+                "grid",
+                Menu::Grid,
+                grid_name(q.grid),
+                Grid::ALL.iter().map(|g| (grid_name(*g).to_string(), *g == q.grid)).collect(),
+                cx,
+                |t, i| t.session.set_grid(Grid::ALL[i]),
+            )
+            .into_any_element(),
             self.button("resnap", "Snap again", false, BUTTON_ON, cx, |t, _| {
                 t.session.requantize_last_pass();
             })
@@ -487,12 +510,13 @@ impl DrumMachine {
                 t.session.toggle_record_mode()
             })
             .into_any_element(),
-            div().text_color(rgb(DIM)).text_sm().child(format!("delay {:.0} ms", s.settings().record.latency_ms)).into_any_element(),
+            div().text_color(rgb(DIM)).text_sm().child("delay").into_any_element(),
             self.button("lat-", "−", false, BUTTON_ON, cx, |t, _| {
                 let ms = t.session.settings().record.latency_ms - 5.0;
                 t.session.set_latency_ms(ms);
             })
             .into_any_element(),
+            self.number_field("lat-field", Field::Latency, number_text(s.settings().record.latency_ms), "ms", cx).text_sm().into_any_element(),
             self.button("lat+", "+", false, BUTTON_ON, cx, |t, _| {
                 let ms = t.session.settings().record.latency_ms + 5.0;
                 t.session.set_latency_ms(ms);
@@ -555,14 +579,10 @@ impl DrumMachine {
                     .items_center()
                     .gap_1()
                     .child(
-                        div()
+                        self.typed_box(("pad-name", i), Field::PadName { pad: i }, s.pad_label(i).to_string(), "", false, cx)
                             .flex_1()
                             .min_w_0()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(s.pad_label(i).to_string()),
+                            .text_sm(),
                     )
                     .child(
                         self.button(("remove-pad", i), "✕", false, BUTTON_ON, cx, move |t, _| {
@@ -673,28 +693,43 @@ impl DrumMachine {
                 p = p.child(div().text_sm().text_color(rgb(TEXT)).child(format!("{} on {}", short(&step.plugin), s.pad_label(pad))));
                 for (n, v) in params.into_iter().enumerate() {
                     let name = v.name;
-                    let shown = match &v.value {
-                        Param::Float(x) => format!("{x:.1}{}", if v.unit.is_empty() { String::new() } else { format!(" {}", v.unit) }),
-                        Param::Bool(b) => (if *b { "on" } else { "off" }).to_string(),
-                        Param::Choice(c) => c.clone(),
-                    };
-                    p = p.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .child(div().text_sm().text_color(rgb(DIM)).child(name))
+                    let mut row = div().flex().flex_row().items_center().gap_1().child(div().text_sm().text_color(rgb(DIM)).child(name));
+                    row = match &v.value {
+                        // a number: − and +, the typed field and the slider
+                        Param::Float(x) => row
                             .child(self.button(("pm", n), "−", false, BUTTON_ON, cx, move |t, _| {
                                 let r = t.session.nudge_param(pad, index, name, -1);
                                 t.session.note(r);
                             }))
-                            .child(div().min_w(px(64.0)).text_sm().text_color(rgb(TEXT)).child(shown))
+                            .child(
+                                self.number_field(("pf", n), Field::Param { pad, index, name }, number_text((x * 10.0).round() / 10.0), v.unit, cx)
+                                    .text_sm(),
+                            )
                             .child(self.button(("pp", n), "+", false, BUTTON_ON, cx, move |t, _| {
                                 let r = t.session.nudge_param(pad, index, name, 1);
                                 t.session.note(r);
-                            })),
-                    );
+                            }))
+                            .child(self.slider(n, pad, index, name, v.min, v.max, *x, cx)),
+                        Param::Bool(b) => {
+                            let b = *b;
+                            row.child(self.button(("pb", n), if b { "On" } else { "Off" }, b, BUTTON_ON, cx, move |t, _| {
+                                let r = t.session.set_param(pad, index, name, Param::Bool(!b));
+                                t.session.note(r);
+                            }))
+                        }
+                        Param::Choice(c) => {
+                            let options: Vec<&'static str> = match &v.kind {
+                                weirdnet_audio_plugin::ParamKind::Choice(o) => o.to_vec(),
+                                _ => Vec::new(),
+                            };
+                            let list = options.iter().map(|o| (o.to_string(), o == c)).collect();
+                            row.child(self.dropdown(("pc", n), Menu::Param { pad, index, name }, c.clone(), list, cx, move |t, i| {
+                                let r = t.session.set_param(pad, index, name, Param::Choice(options[i].to_string()));
+                                t.session.note(r);
+                            }))
+                        }
+                    };
+                    p = p.child(row);
                 }
                 let last = s.project().keys[pad].chain.len().saturating_sub(1);
                 p = p
@@ -786,7 +821,7 @@ impl DrumMachine {
         // Adding pads lives here, always in view (the pad columns scroll sideways once there are more than fit).
         steps_row = steps_row
             .child(div().w(px(12.0)))
-            .child(div().text_xs().text_color(rgb(DIM)).child(format!("{} pads", s.pad_count())))
+            .child(self.number_field("pads-field", Field::Pads, s.pad_count().to_string(), "pads", cx).text_xs())
             .child(
                 self.button("add-pad", "+ Pad", false, BUTTON_ON, cx, |t, _| {
                     let r = t.session.add_pad(None);
@@ -880,7 +915,92 @@ impl DrumMachine {
     }
 
     /// A value shown as a number that takes a typed one: click it, type, Enter applies, Escape (or a click elsewhere) cancels.
-    fn number_field(&self, id: &'static str, which: Field, value: String, unit: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn number_field(&self, id: impl Into<gpui::ElementId>, which: Field, value: String, unit: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.typed_box(id, which, value, unit, true, cx)
+    }
+
+    /// A fixed choice: the button shows the current one and opens the list under it; a click on one picks it, a click elsewhere
+    /// closes the list.
+    fn dropdown(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        which: Menu,
+        current: impl Into<SharedString>,
+        options: Vec<(String, bool)>,
+        cx: &mut Context<Self>,
+        pick: impl Fn(&mut Self, usize) + 'static,
+    ) -> Div {
+        let open = self.menu == Some(which);
+        let current: SharedString = current.into();
+        let mut d = div().flex().flex_col().child(self.button(id, format!("{current} ▾"), open, BUTTON_ON, cx, move |t, _| {
+            t.session.cancel_typing();
+            t.menu = if t.menu == Some(which) { None } else { Some(which) };
+        }));
+        if open {
+            let pick = Rc::new(pick);
+            let mut list = div().flex().flex_col().min_w(px(72.0)).p_1().gap(px(2.0)).rounded_md().bg(rgb(BAR_BG)).border_1().border_color(rgb(LINE));
+            for (i, (label, on)) in options.into_iter().enumerate() {
+                let pick = pick.clone();
+                list = list.child(self.button(("menu-item", i), label, on, BUTTON_ON, cx, move |t, _| {
+                    t.menu = None;
+                    pick(t, i);
+                }));
+            }
+            d = d.child(deferred(anchored().offset(point(px(0.0), px(26.0))).snap_to_window().child(list)).with_priority(1));
+        }
+        d
+    }
+
+    /// A plugin number's slider: click or drag along it. Its stops are the ends and the − and + notches between; a drag is one
+    /// change for undo.
+    #[allow(clippy::too_many_arguments)]
+    fn slider(&self, n: usize, pad: usize, index: usize, name: &'static str, min: f64, max: f64, x: f64, cx: &mut Context<Self>) -> Div {
+        let at = if max > min { ((x - min) / (max - min) * (SLIDER_STOPS - 1) as f64).round() as usize } else { 0 };
+        let mut track = div().flex().flex_row().items_center().w(px(SLIDER_STOPS as f32 * 5.0)).h(px(16.0)).ml_1();
+        for k in 0..SLIDER_STOPS {
+            let value = min + (max - min) * k as f64 / (SLIDER_STOPS - 1) as f64;
+            let set = move |this: &mut Self| {
+                let r = this.session.set_param(pad, index, name, Param::Float(value));
+                this.session.note(r);
+            };
+            track = track.child(
+                div()
+                    .id(("slide", n * 100 + k))
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .cursor(CursorStyle::PointingHand)
+                    .child(div().w_full().h(px(if k == at { 14.0 } else { 6.0 })).bg(rgb(if k <= at { BUTTON_ON } else { BUTTON })))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            set(this);
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                        if ev.pressed_button == Some(MouseButton::Left) {
+                            set(this);
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        track
+    }
+
+    /// A value that takes a typed one; numbers sit to the right (`end`), names to the left.
+    fn typed_box(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        which: Field,
+        value: String,
+        unit: &'static str,
+        end: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let editing = self.session.typed(which);
         let label = match editing {
             Some(text) => format!("{text}\u{258f}"),
@@ -896,7 +1016,11 @@ impl DrumMachine {
             .rounded_md()
             .cursor(CursorStyle::IBeam)
             .text_color(rgb(TEXT))
-            .child(div().min_w(px(34.0)).flex().justify_end().child(label))
+            .child(if end {
+                div().min_w(px(34.0)).flex().justify_end().child(label)
+            } else {
+                div().min_w_0().whitespace_nowrap().text_ellipsis().child(label)
+            })
             .child(div().text_color(rgb(DIM)).child(unit))
             .on_mouse_down(
                 MouseButton::Left,
@@ -1070,6 +1194,7 @@ impl Render for DrumMachine {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     this.session.cancel_typing();
+                    this.menu = None;
                     cx.notify();
                 }),
             )

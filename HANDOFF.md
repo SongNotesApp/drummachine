@@ -2,6 +2,19 @@
 
 Running notes, newest first.
 
+## 2026-12-03: (B) every shown value editable, drum machine desktop
+
+- The brief said the plugin sliders stay. The desktop had no sliders: plugin numbers had − and + only. Those stay, and a click-or-drag slider (21 stops) is now beside each one.
+- What changed:
+  - Session: `Field::{Latency, Pads, Param{pad,index,name}, PadName{pad}}` join Tempo and Bars. Numbers are held to range with a message, a plugin number takes a minus sign and a point, and a name takes text. Also `set_param`, `set_export_format`, `MAX_LATENCY_MS` and `number_text`.
+  - Undo: quick changes merge only within one setting of one plugin (`history::setting`). Before, any two settings changed within 1.5 s were one undo.
+  - Desktop: `typed_box` and `number_field` (generic ids), plus `dropdown` (a deferred, anchored list; one open at a time, closed by a pick or a click elsewhere) and `slider`. Dropdowns: the snap grid (was a cycling chip), the export format (was a Format cycling button) and plugin choices. Bools are On and Off. Typed: the delay, the pad count, plugin numbers and pad names.
+  - Read-only by design: the playhead, the waveform, the record state, the session status and pass hit counts.
+- Checked:
+  - Session tests `a_plugin_number_is_typed_with_a_minus…` and `the_recording_delay_the_pad_count_and_a_pad_name_are_typed`. The workspace has 230 tests, all passing.
+  - In the private virtual display: target_db typed -6.5, a slider click set pan to -0.8, a drag set ceiling_db to -45, and one undo took back only the last setting. Delay typed 12 ms, pad 1 renamed Boom, the pad count typed 10, and the target list picked rms, the format list FLAC and the grid list 1/32.
+- Next: B in the controller, monitor and collab apps, then P7.
+
 ## 2026-12-03: (A) loop length in bars; the one-bar export report
 
 - The report: a one-bar loop at 160 BPM, several trips recorded, and an export of 1.5 s.

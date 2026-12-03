@@ -1271,3 +1271,79 @@ fn after_a_length_change_the_newest_pass_repeats_to_the_new_length_and_the_next_
     assert_eq!(p.passes[1].hits.len(), 2 * first + 1, "the first pass twice and the new tom");
     assert_eq!(p.timeline.passes[1].start, 3_840, "the second pass follows the first");
 }
+
+#[test]
+fn a_plugin_number_is_typed_with_a_minus_and_held_to_its_range_and_choices_and_switches_are_set() {
+    let mut r = rig(false);
+    r.session.add_plugin(0, "weirdnet.levels").unwrap();
+    let f = Field::Param { pad: 0, index: 0, name: "target_db" };
+    r.session.begin_typing(f);
+    assert_eq!(r.session.typed(f), Some("-1"), "the field opens on the current value");
+    for k in ["backspace", "backspace", "-", "6", ".", "5", "x", "enter"] {
+        r.session.key_down(k, NONE, false);
+    }
+    let value = |s: &Session, name: &str| s.params_of(0, 0).unwrap().into_iter().find(|p| p.name == name).unwrap().value;
+    assert_eq!(value(&r.session, "target_db"), Param::Float(-6.5));
+    assert_eq!(r.session.message(), Some("target_db -6.5 dBFS"));
+    assert!(r.session.apply_typed(f, "12"));
+    assert_eq!(value(&r.session, "target_db"), Param::Float(0.0));
+    assert!(r.session.message().unwrap().contains("limited to 0 dBFS (allowed -60 to 0)"), "{:?}", r.session.message());
+    assert!(!r.session.apply_typed(f, "--3"));
+    assert!(!r.session.apply_typed(f, "abc"));
+    assert!(r.session.message().unwrap().contains("a number from -60 to 0"));
+    // a choice from its list, and a switch
+    r.session.set_param(0, 0, "target", Param::Choice("rms".into())).unwrap();
+    assert_eq!(value(&r.session, "target"), Param::Choice("rms".into()));
+    assert!(r.session.set_param(0, 0, "target", Param::Choice("loud".into())).is_err(), "only a listed choice");
+    r.session.add_plugin(0, "weirdnet.gain").unwrap();
+    r.session.set_param(0, 1, "invert", Param::Bool(true)).unwrap();
+    assert_eq!(r.session.params_of(0, 1).unwrap().into_iter().find(|p| p.name == "invert").unwrap().value, Param::Bool(true));
+    // a switch or a choice is not typed
+    r.session.begin_typing(Field::Param { pad: 0, index: 0, name: "target" });
+    assert_eq!(r.session.typing(), None);
+    // quick changes to one setting are one undo; another setting is its own
+    let depth = r.session.undo_depth();
+    for x in [-10.0, -20.0, -30.0] {
+        r.session.set_param(0, 0, "target_db", Param::Float(x)).unwrap();
+    }
+    r.session.set_param(0, 0, "pan", Param::Float(0.5)).unwrap();
+    assert_eq!(r.session.undo_depth(), depth + 2);
+    r.session.undo();
+    assert_eq!(r.session.message(), Some("Undid the pan setting change (pad 1, plugin 1)"));
+    assert_eq!(value(&r.session, "target_db"), Param::Float(-30.0));
+    r.session.undo();
+    assert_eq!(value(&r.session, "target_db"), Param::Float(0.0), "the slide and the typed value before it merge only when quick");
+}
+
+#[test]
+fn the_recording_delay_the_pad_count_and_a_pad_name_are_typed() {
+    let mut r = rig(false);
+    assert!(r.session.apply_typed(Field::Latency, "12.5"));
+    assert_eq!(r.session.settings().record.latency_ms, 12.5);
+    assert!(r.session.apply_typed(Field::Latency, "900"));
+    assert_eq!(r.session.settings().record.latency_ms, MAX_LATENCY_MS);
+    assert!(r.session.message().unwrap().contains("limited to 500 ms"));
+    assert!(r.session.apply_typed(Field::Pads, "10"));
+    assert_eq!(r.session.pad_count(), 10);
+    assert!(r.session.apply_typed(Field::Pads, "3"));
+    assert_eq!(r.session.pad_count(), 3);
+    assert!(r.session.message().unwrap().contains("removed 7 from the end (Undo brings them back)"));
+    r.session.undo();
+    assert_eq!(r.session.pad_count(), 10);
+    let name = Field::PadName { pad: 1 };
+    r.session.begin_typing(name);
+    assert_eq!(r.session.typed(name), Some("Snare"));
+    for _ in 0..5 {
+        r.session.key_down("backspace", NONE, false);
+    }
+    let shift = Modifiers { shift: true, ..NONE };
+    r.session.key_down("b", shift, false);
+    for k in ["i", "g", "space", "s", "n", "a", "r", "e", "2"] {
+        r.session.key_down(k, NONE, false);
+    }
+    r.session.key_down("enter", NONE, false);
+    assert_eq!(r.session.pad_label(1), "Big snare2");
+    assert_eq!(r.session.message(), Some("Pad 2 is Big snare2"));
+    r.session.set_export_format(drummachine_core::ExportFormat::Flac);
+    assert_eq!(r.session.export_format(), drummachine_core::ExportFormat::Flac);
+}

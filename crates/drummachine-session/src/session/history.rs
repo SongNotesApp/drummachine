@@ -11,12 +11,18 @@ use std::time::{Duration, Instant};
 /// The most changes kept for undo.
 pub const MAX_UNDO: usize = 100;
 
-/// Repeats of one nudge (the tempo, a plugin setting) this close together are one change for undo.
+/// Repeats of one nudge (the tempo, one plugin setting: nudged, typed or slid) this close together are one change for undo.
 const MERGE: Duration = Duration::from_millis(1500);
 
 /// Changes whose quick repeats merge.
 pub(super) const TEMPO: &str = "the tempo change";
-pub(super) const SETTING: &str = "the setting change";
+/// Changes to one setting of one plugin are named `setting(...)`, and only repeats of that one merge.
+pub(super) const SETTING: &str = "setting change";
+
+/// The undo name of a change to setting `name` of the plugin at `index` on pad `pad`.
+pub(super) fn setting(pad: usize, index: usize, name: &str) -> String {
+    format!("the {name} {SETTING} (pad {}, plugin {})", pad + 1, index + 1)
+}
 
 pub(super) struct Snapshot {
     what: String,
@@ -36,7 +42,7 @@ impl Session {
     pub(super) fn remember(&mut self, what: &str, before: Project, keys: Option<Option<BTreeMap<u32, String>>>) {
         let now = Instant::now();
         if let Some(top) = self.history.last_mut()
-            && (what == TEMPO || what == SETTING)
+            && (what == TEMPO || what.contains(SETTING))
             && top.what == what
             && top.keys.is_none()
             && now.duration_since(top.at) < MERGE

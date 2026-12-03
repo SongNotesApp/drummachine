@@ -271,9 +271,18 @@ impl Session {
     }
 
     pub fn nudge_param(&mut self, pad: usize, index: usize, name: &str, direction: i32) -> Result<Param, CoreError> {
-        self.edit(history::SETTING, |s| {
+        self.edit(&history::setting(pad, index, name), |s| {
             let key = key_id(s, pad)?;
             edit::nudge_param(&mut s.project, &s.registry, key, index, name, direction)
+        })
+    }
+
+    /// Sets a setting of the plugin at `index` on pad `pad`: a typed or slid number, a switch, or a choice from its list. Values out
+    /// of range, of the wrong kind or not in the list are refused. Quick changes to settings are one change for undo.
+    pub fn set_param(&mut self, pad: usize, index: usize, name: &str, value: Param) -> Result<(), CoreError> {
+        self.edit(&history::setting(pad, index, name), |s| {
+            let key = key_id(s, pad)?;
+            edit::set_param(&mut s.project, &s.registry, key, index, name, value)
         })
     }
 
@@ -318,7 +327,7 @@ impl Session {
     }
 
     pub fn set_latency_ms(&mut self, ms: f64) {
-        self.settings.record.latency_ms = ms.clamp(0.0, 500.0);
+        self.settings.record.latency_ms = ms.clamp(0.0, super::typing::MAX_LATENCY_MS);
         self.save_settings();
     }
 
@@ -515,6 +524,12 @@ impl Session {
     /// The format new exports start with (the file dialog's suggested name uses it).
     pub fn export_format(&self) -> ExportFormat {
         self.export_format
+    }
+
+    /// Sets the format new exports start with (WAV, FLAC, MP3 or Opus).
+    pub fn set_export_format(&mut self, format: ExportFormat) {
+        self.export_format = format;
+        self.message = Some(format!("Exports are {} files", self.export_format.label()));
     }
 
     /// Moves to the next format in WAV, FLAC, MP3, Opus.

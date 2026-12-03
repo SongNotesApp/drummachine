@@ -43,9 +43,20 @@ Export (header, or Ctrl+E) writes the format the file name's extension asks for:
 
 ## What is on screen
 
-Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, Format); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (Bars, Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the timeline strip; the status line.
+Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, the format list); what plays (Loop, Newest pass, Song); Snap (on, the grid list, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, which can be typed, with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (Bars, Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the timeline strip; the status line.
 Shortcuts: Ctrl+R arms recording, Ctrl+Z undoes the newest change, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
 Click a pad's key chip and press a key to rebind it; a key another pad has asks to swap or take it; Escape cancels. Bindings are saved in the local settings.
+
+## Typed values and lists
+
+Every value the window shows can be changed where it is shown:
+
+- **Numbers take typing.** Click the tempo, the Bars, the recording delay (ms), the pad count, or a plugin's number setting, then type and press Enter. Escape or a click elsewhere cancels, and no pad plays while you type. A value outside the allowed range is held to it, and the status line says so (for example "target_db limited to 0 dBFS (allowed -60 to 0)"). A plugin setting takes a minus sign and a point. Typing fewer pads removes pads from the end, and Undo brings them back.
+- **Plugin numbers** keep − and +. A slider beside each one sets the value by click or drag; its 21 stops are the ends and the − and + steps between. Quick changes to one setting (nudged, typed or slid) are one change for Undo, and a change to another setting is its own.
+- **Fixed choices are lists.** The snap grid, the export format and a plugin's choice settings (the levels target, the frequencies type, quality, mode) open a list under the button. Pick one, or click elsewhere to close it. A plugin's on/off settings (invert, preserve_length) are On and Off buttons.
+- **Pad names are typed.** Click a pad's name at the top of its column, type up to 32 characters (letters, digits, spaces and - _ . '), then press Enter.
+
+The values that stay read-only are readouts and states, not settings: the playhead position, the waveform, the record state, the session status, and a pass's hit count. They change by playing, recording or joining.
 
 ## Bars
 
