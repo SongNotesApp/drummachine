@@ -42,6 +42,10 @@ pub struct Collab {
     mode_ro: Option<String>,
     /// Ducking under talkback (C6) in collab mode: the ducker and the gain last sent.
     duck: Option<(weirdnet_audio_engine::talkback::Ducker, f32, std::time::Instant)>,
+    /// Following the session transport in collab mode (CA).
+    suite: Option<drummachine_live::suite::SuiteFollow>,
+    /// The session's tempo as this window last took or sent it.
+    session_bpm: Option<f64>,
 }
 
 /// How far the music ducks while someone talks on talkback, from `DRUMMACHINE_DUCK_DB` (default 6 dB; 0 is off).
@@ -209,6 +213,8 @@ impl Collab {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         mode.register(net)?;
+        mode.set_clock(std::sync::Arc::new(drummachine_live::suite::SuiteFollow::engine_clock(session.live())));
+        self.suite = Some(drummachine_live::suite::SuiteFollow::new(256, session.bpm()));
         self.say(&format!("collab mode for {}", mode.project()));
         self.mode = Some(mode);
         self.apply_gates(session);
@@ -422,6 +428,81 @@ impl Collab {
 
 /// Record-along.
 impl Collab {
+    /// In collab mode, once the host's collab app answers: the engine follows the session transport, and Play and Stop
+    /// ask the host to start or stop it (cheap; call on every poll). Returns whether what the window shows changed.
+    pub fn follow_session(&mut self, session: &mut Session) -> bool {
+        let (Some(mode), Some(suite)) = (self.mode.as_mut(), self.suite.as_mut()) else { return false };
+        if !mode.has_session() {
+            return false;
+        }
+        let mut changed = false;
+        let may = matches!(mode.gate(weirdnet_songnotes::perm::TRANSPORT_CONTROL), weirdnet_songnotes::stage::Gate::Allowed);
+        let plan = mode.follower().plan().map(|p| (p.rolling, p.bpm_at(0)));
+        if !session.external_transport() {
+            session.stop();
+            session.set_external_transport(true);
+            println!("follow the session transport");
+            changed = true;
+            // a stopped session takes this window's tempo when it may; otherwise this window takes the session's
+            if let (Some((false, _)), true, Some(net)) = (plan, may, self.net.as_ref())
+                && mode.control(net, weirdnet_songnotes::transport::Control::Tempo { bpm: session.bpm() }).is_ok()
+            {
+                suite.set_bpm(session.bpm());
+                self.session_bpm = Some(session.bpm());
+            }
+        }
+        if let Some(sent) = self.session_bpm
+            && (session.bpm() - sent).abs() > 1e-9
+            && let Some(net) = self.net.as_ref()
+        {
+            // a tempo edit here retimes the session when it may, else goes back
+            if may && mode.control(net, weirdnet_songnotes::transport::Control::Tempo { bpm: session.bpm() }).is_ok() {
+                println!("asked the host for tempo {}", session.bpm());
+                self.session_bpm = Some(session.bpm());
+            } else {
+                let _ = session.set_bpm(sent);
+                session.set_message("The session's tempo is set by those who may control the transport");
+            }
+            changed = true;
+        }
+        if let Some(play) = session.take_transport_request()
+            && let Some(net) = self.net.as_ref()
+        {
+            let c = if play { weirdnet_songnotes::transport::Control::Start } else { weirdnet_songnotes::transport::Control::Stop };
+            match mode.control(net, c) {
+                Ok(()) => println!("asked the host to {}", if play { "start" } else { "stop" }),
+                Err(e) => {
+                    println!("session transport: {e}");
+                    session.set_message(format!("The session transport: {e}"));
+                    changed = true;
+                }
+            }
+        }
+        let step = {
+            let f = mode.follower();
+            suite.tick(session.live(), &f)
+        };
+        match step {
+            Some(drummachine_live::suite::Step::Tempo(bpm)) => {
+                let _ = session.set_bpm(bpm);
+                self.session_bpm = Some(bpm);
+                println!("session tempo {bpm}");
+                changed = true;
+            }
+            Some(drummachine_live::suite::Step::Did(a)) => {
+                println!("session {a:?}");
+                changed = true;
+            }
+            None => {}
+        }
+        let rolling = mode.follower().plan().is_some_and(|p| p.rolling);
+        if rolling != session.is_playing() {
+            session.show_playing(rolling);
+            changed = true;
+        }
+        changed
+    }
+
     /// Post the engine's transport to the audio side (cheap; call on every poll).
     pub fn post_transport(&mut self, session: &Session) {
         if let Some(a) = self.run.tick(session.live(), self.shared.as_deref()) {

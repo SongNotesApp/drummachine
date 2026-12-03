@@ -151,6 +151,30 @@ fn a_key_repeat_does_not_press_again() {
 }
 
 #[test]
+fn with_the_session_transport_play_and_stop_are_requests_and_the_display_follows_it() {
+    let mut r = rig(false);
+    r.session.set_external_transport(true);
+    r.session.key_down("space", NONE, false);
+    assert!(!r.session.is_playing(), "the engine is not started here");
+    assert_eq!(r.session.take_transport_request(), Some(true));
+    assert_eq!(r.session.take_transport_request(), None);
+    r.session.toggle_arm();
+    r.session.show_playing(true);
+    assert!(r.session.is_playing());
+    assert_eq!(r.session.rec_state(), RecState::Recording, "starting from the top while armed records, as Play does");
+    r.session.stop();
+    assert_eq!(r.session.take_transport_request(), Some(false));
+    assert!(r.session.is_playing(), "still rolling until the session stops");
+    r.session.show_playing(false);
+    assert!(!r.session.is_playing());
+    assert_eq!(r.session.rec_state(), RecState::Armed, "the pass ended with the session");
+    r.session.set_external_transport(false);
+    r.session.toggle_play();
+    assert!(r.session.is_playing(), "back to local play");
+    assert_eq!(r.session.take_transport_request(), None);
+}
+
+#[test]
 fn space_toggles_the_loop_and_escape_is_panic() {
     let mut r = rig(false);
     assert!(!r.session.is_playing());

@@ -19,6 +19,11 @@
 //! as a device with 1024 frames of output latency would (its output delayed by that much) and reports it as the port's latency
 //! record, `latency=1024` after the address in its link file. A sink takes `--from NODE` (default `dm`).
 //!
+//! CA: `send --collab PROJECT` is the drum machine as a stage app of a collab project. It registers with this machine's collab
+//! app (the owner-only local registry; `--registry DIR` for another), which reports it to the host with its peer id. Instead of
+//! the allow file, only peers the host says may `route.connect` to this user's audio may listen (asked every 5 s, failing
+//! closed). With `--transport collab` it follows the session transport the host's collab app serves.
+//!
 //! On two machines, start the sender with `--listen /ip4/0.0.0.0/tcp/PORT` and copy the link file (one line: peer id and
 //! address) to the other machine, editing the address if needed; copy the sink's printed peer id into the allow file.
 use drummachine_live::clocked::Clocked;
@@ -36,6 +41,9 @@ use weirdnet_audio_stream::remote::{LinkState, Peers, RemoteExecutor, RemoteOpti
 use weirdnet_net::{DiscoveryMode, Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::Client;
 use weirdnet_service::net::NetDialer;
+use weirdnet_songnotes::perm::ROUTE_CONNECT;
+use weirdnet_songnotes::service::RE_AUTH_MS;
+use weirdnet_songnotes::stage::PeerGate;
 use weirdnet_songnotes::transport::service::sync;
 use weirdnet_songnotes::transport::{Ready, SYNC_MS, TransportFollower};
 
@@ -103,8 +111,20 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     let registry = weirdnet_audio_plugin::Registry::with_builtins();
     let (mut live, audio) = drummachine_core::Live::new(SinkConfig::new(rate, 2), EngineOptions::default()).map_err(|e| e.to_string())?;
     live.set_project(&project, &store, &registry).map_err(|e| e.to_string())?;
+    let collab = match arg(args, "--collab") {
+        Some(p) => Some(join_collab(args, &node, rt, &p)?),
+        None => None,
+    };
     let suite = match arg(args, "--transport") {
-        Some(t) => Some(follow_transport(&node, rt, &t, &live)?),
+        Some(t) if t == "collab" => {
+            let c = collab.as_ref().ok_or("--transport collab needs --collab PROJECT")?;
+            Some(follow_host(&node, rt, &c.host, &c.host_addrs, &live)?)
+        }
+        Some(t) => {
+            let line = std::fs::read_to_string(&t).map_err(|e| format!("{t}: {e} (start the transport host first)"))?;
+            let (peer, addr) = line.trim().split_once(' ').ok_or("a bad transport link file")?;
+            Some(follow_host(&node, rt, peer, &[addr.to_string()], &live)?)
+        }
         None => {
             live.play();
             None
@@ -121,7 +141,15 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     let control = Arc::new(Mutex::new(control));
     let _device = Clocked::start(raudio.into_render(), rate, 2, 256, drift);
     let allow_file = allow.clone();
+    let gate = collab.as_ref().map(|c| c.gate.clone());
     let auth = Arc::new(move |peer: &PeerId, _: &StreamId| {
+        if let Some(g) = &gate {
+            let r = g.lock().unwrap_or_else(|e| e.into_inner()).check(&peer.to_string(), now_ms());
+            if let Err(e) = &r {
+                println!("refused {peer}: {e}");
+            }
+            return r.map(|_| ());
+        }
         let listed = std::fs::read_to_string(&allow_file).unwrap_or_default();
         if listed.lines().any(|l| l.trim() == peer.to_string()) { Ok(()) } else { Err("no route.connect for this peer".to_string()) }
     });
@@ -169,16 +197,80 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
 }
 
 /// Syncs with the transport host in `link` (peer id and address) every 250 ms on the engine's clock.
-fn follow_transport(
+fn now_ms() -> i64 {
+    weirdnet_songnotes::live::service::now_ms()
+}
+
+/// Being a stage app of a collab project: the registry entry (kept while it runs), the host and who may listen.
+struct Collab {
+    _entry: weirdnet_songnotes::local::Registered,
+    host: String,
+    host_addrs: Vec<String>,
+    gate: Arc<Mutex<PeerGate>>,
+}
+
+fn join_collab(args: &[String], node: &Arc<Node<String, String>>, rt: &tokio::runtime::Runtime, project: &str) -> Result<Collab, String> {
+    use weirdnet_songnotes::local::{self, COLLAB_APP, Entry, Registry};
+    let dir = arg(args, "--registry").map(std::path::PathBuf::from).unwrap_or_else(Registry::default_dir);
+    let registry = Registry::open(&dir).map_err(|e| e.to_string())?;
+    let addrs: Vec<String> = node.reachable_addrs().into_iter().filter(|a| !a.contains("p2p-circuit")).collect();
+    let me = Entry {
+        instance: format!("route_link-{}", std::process::id()),
+        app: "drummachine".into(),
+        pid: std::process::id(),
+        peer: node.peer_id().to_string(),
+        addrs,
+        since_ms: now_ms().max(0) as u64,
+    };
+    let entry = registry.register(&me).map_err(|e| e.to_string())?;
+    let collab = registry.of_app(COLLAB_APP).into_iter().max_by_key(|e| e.since_ms).ok_or("the collab app is not running")?;
+    let dialer = Arc::new(NetDialer::new(node.clone()));
+    let hint = |peer: &str, addrs: &[String]| {
+        if let Ok(p) = peer.parse::<PeerId>() {
+            dialer.hint(p, addrs.iter().filter_map(|a| a.parse::<Multiaddr>().ok()).collect());
+        }
+    };
+    hint(&collab.peer, &collab.addrs);
+    let client = Client::new(dialer.clone());
+    let view = rt
+        .block_on(local::view_from(&client, &collab, project, "drummachine", weirdnet_songnotes::Activity::Active))
+        .map_err(|e| format!("the collab app: {e}"))?;
+    let host = view.view.host.to_string();
+    println!("collab project {project}: you are {} in {}, host {host}", short(&view.me.to_string()), view.view.title);
+    let gate = Arc::new(Mutex::new(PeerGate::new(ROUTE_CONNECT)));
+    let (g, project) = (gate.clone(), project.to_string());
+    rt.spawn(async move {
+        loop {
+            // the view keeps this app's presence (and so its peer) fresh at the host; then who may listen
+            let _ = local::view_from(&client, &collab, &project, "drummachine", weirdnet_songnotes::Activity::Active).await;
+            match local::peers_from(&client, &collab, &project, ROUTE_CONNECT).await {
+                Ok(rows) => {
+                    let line: Vec<String> =
+                        rows.iter().map(|r| format!("{}:{}={}", r.app, short(&r.peer), if r.right.allowed() { "yes" } else { "no" })).collect();
+                    println!("may listen: {}", if line.is_empty() { "nobody".into() } else { line.join(" ") });
+                    g.lock().unwrap_or_else(|e| e.into_inner()).apply(&rows, now_ms());
+                }
+                Err(e) => eprintln!("who may listen: {e}"),
+            }
+            tokio::time::sleep(Duration::from_millis(RE_AUTH_MS as u64)).await;
+        }
+    });
+    Ok(Collab { _entry: entry, host, host_addrs: view.host_addrs, gate })
+}
+
+fn short(id: &str) -> &str {
+    &id[id.len().saturating_sub(6)..]
+}
+
+fn follow_host(
     node: &Arc<Node<String, String>>,
     rt: &tokio::runtime::Runtime,
-    link: &str,
+    peer: &str,
+    addrs: &[String],
     live: &drummachine_core::Live,
 ) -> Result<Arc<Mutex<TransportFollower>>, String> {
-    let line = std::fs::read_to_string(link).map_err(|e| format!("{link}: {e} (start the transport host first)"))?;
-    let (peer, addr) = line.trim().split_once(' ').ok_or("a bad transport link file")?;
     let dialer = Arc::new(NetDialer::new(node.clone()));
-    dialer.hint(peer.parse().map_err(|e| format!("{e:?}"))?, vec![addr.parse().map_err(|e| format!("{e}"))?]);
+    dialer.hint(peer.parse().map_err(|e| format!("{e:?}"))?, addrs.iter().filter_map(|a| a.parse::<Multiaddr>().ok()).collect());
     let client = Client::new(dialer);
     let f = Arc::new(Mutex::new(TransportFollower::new()));
     f.lock().unwrap_or_else(|e| e.into_inner()).set_ready(Ready {

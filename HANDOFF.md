@@ -2,6 +2,21 @@
 
 Running notes, newest first.
 
+## 2026-12-03: CA in the drum machine: following the session, and who may listen
+
+- What changed:
+  - `CollabMode` (drummachine-live) keeps the host and its addresses from the local view. Each tick it:
+    - syncs the session transport every `SYNC_MS` on the engine clock (`set_clock`);
+    - sends `control` (gated by `transport.control`);
+    - refreshes a `PeerGate` for `route.connect` every `RE_AUTH_MS`, retrying after 1 s on an error.
+  - `Session::{set_external_transport, take_transport_request, show_playing}`: Play and Stop become requests. The display follows the session, and an armed recording starts or ends with it.
+  - The desktop's `Collab::follow_session` runs every poll (4 ms), with `SuiteFollow` moving the engine.
+  - `route_link send --collab PROJECT [--registry DIR] [--transport collab]`.
+- Checks:
+  - `tests/collab.rs`: against a stand-in collab app and a real transport host under the host's key, the follower syncs and the gate allows the allowed peer and refuses the others. `control(Start)` rolls the host's transport.
+  - A session test covers the external transport.
+  - The workspace passes fmt, clippy and tests.
+
 ## 2026-12-03: route_link names and a simulated device latency (for the monitor, S1b)
 
 - What changed: `route_link send --name NAME` publishes `NAME/out` (default `dm`), so two instances can be heard side by side. `--device-latency FRAMES` delays the output by that much, as a device with that output latency would play it (a preallocated delay line, nothing allocated while rendering), and writes `latency=FRAMES` after the address in the link file as the port's reported latency record. `sink --from NODE` picks the sender's node (default `dm`).

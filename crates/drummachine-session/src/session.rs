@@ -69,6 +69,9 @@ pub struct Session {
     sounding: BTreeSet<KeyId>,
     playing: bool,
     at_start: bool,
+    /// The session transport drives playback (collab mode, CA): Play and Stop become requests.
+    external: bool,
+    transport_request: Option<bool>,
     view: View,
     armed: bool,
     rec: Option<recording::Active>,
@@ -115,6 +118,8 @@ impl Session {
             sounding: BTreeSet::new(),
             playing: false,
             at_start: true,
+            external: false,
+            transport_request: None,
             view: View::Loop,
             armed: false,
             rec: None,
@@ -433,7 +438,50 @@ impl Session {
         }
     }
 
+    /// Let the session transport drive playback (collab mode, CA). While on, Play, Pause, Stop and Space do not touch
+    /// the engine: they leave a request for [`Session::take_transport_request`], and [`Session::show_playing`] reports
+    /// what the session does.
+    pub fn set_external_transport(&mut self, on: bool) {
+        self.external = on;
+        self.transport_request = None;
+    }
+
+    /// Whether the session transport drives playback.
+    pub fn external_transport(&self) -> bool {
+        self.external
+    }
+
+    /// The last Play (`true`) or Stop (`false`) asked for while the session transport drives playback.
+    pub fn take_transport_request(&mut self) -> Option<bool> {
+        self.transport_request.take()
+    }
+
+    /// The session transport is rolling or not (the engine was moved by the follower). Starting from the top while armed
+    /// begins the recording, as Play does; stopping ends it and keeps what it has.
+    pub fn show_playing(&mut self, rolling: bool) {
+        if rolling == self.playing {
+            return;
+        }
+        self.last_frame = None;
+        if rolling {
+            if self.at_start && self.armed && self.rec.is_none() {
+                self.start_recording();
+            }
+            self.at_start = false;
+        } else {
+            if let Some(active) = self.rec.take() {
+                self.finish_recording(active);
+            }
+            self.at_start = true;
+        }
+        self.playing = rolling;
+    }
+
     pub fn toggle_play(&mut self) {
+        if self.external {
+            self.transport_request = Some(!self.playing);
+            return;
+        }
         if self.playing {
             self.live.pause();
             self.last_frame = None;
@@ -451,6 +499,10 @@ impl Session {
 
     /// Stops and returns to the start. A recording in progress ends here and keeps what it has.
     pub fn stop(&mut self) {
+        if self.external {
+            self.transport_request = Some(false);
+            return;
+        }
         if let Some(active) = self.rec.take() {
             self.finish_recording(active);
         }

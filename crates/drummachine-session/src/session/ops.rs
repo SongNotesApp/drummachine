@@ -552,7 +552,9 @@ impl Session {
             self.message = Some(e.to_string());
             return Err(e);
         }
-        self.stop();
+        if !self.external {
+            self.stop();
+        }
         self.discard_recording();
         self.project = project;
         self.clear_history();

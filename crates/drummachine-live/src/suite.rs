@@ -39,6 +39,11 @@ impl SuiteFollow {
         SuiteFollow { run: FollowRun::new(tolerance), segment: None, bpm, rolling: false }
     }
 
+    /// The project now plays at `bpm` (set here, not from the plan), so the plan's segment at that tempo needs no change.
+    pub fn set_bpm(&mut self, bpm: f64) {
+        self.bpm = bpm;
+    }
+
     /// A clock that reads the same as `live`'s engine clock (`Engine::now_ns`), for the songnotes
     /// follower's syncs, which run on another thread.
     pub fn engine_clock(live: &Live) -> impl Fn() -> u64 + Send + Sync + 'static {

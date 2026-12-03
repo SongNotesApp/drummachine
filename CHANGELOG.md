@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Collab mode follows the session (CA, weirdnet-songnotes 0.11).
+  - Once the collab app answers, the drum machine follows the session transport the host's collab app serves. Play, Pause, Space and Stop ask the host to start or stop it, which needs `transport.control`; without it they say why.
+  - A stopped session takes this window's tempo when this side may control it. Later tempo edits retime the session, or go back with a message.
+  - `CollabMode::listeners()` keeps who may `route.connect` to your audio (asked every 5 s, failing closed). `route_link send --collab PROJECT` uses it instead of the allow file, and `--transport collab` follows the host. The library pieces are `CollabMode::{set_clock, has_session, follower, control, listeners}` and `Session::{set_external_transport, take_transport_request, show_playing}`.
+
 - `route_link send --name` and `--device-latency` (a simulated output device with its latency record), for recording two instances in the monitor.
 
 - Follow the session transport (S4): `route_link send --transport LINKFILE` starts, changes tempo and stops with a weirdnet-songnotes transport host, on a bar, lined up with other stage apps on the same session.

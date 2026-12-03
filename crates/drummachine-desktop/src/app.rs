@@ -143,6 +143,9 @@ impl DrumMachine {
                             cx.notify();
                         }
                         this.collab.post_transport(&this.session);
+                        if this.collab.follow_session(&mut this.session) {
+                            cx.notify();
+                        }
                         if n.is_multiple_of(25) && this.collab.tick(&mut this.session) {
                             cx.notify();
                         }

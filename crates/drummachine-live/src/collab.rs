@@ -11,11 +11,22 @@
 //!   else hands the link back to copy.
 //!
 //! There is no call here that changes a role, a link or a grant: the local channel has none.
+//!
+//! CA: once the collab app has answered, the drum machine also follows the session transport the
+//! host's collab app serves (every [`SYNC_MS`], on the clock given to [`CollabMode::set_clock`]),
+//! asks the host to start or stop it ([`CollabMode::control`], allowed by `transport.control`), and
+//! keeps who may `route.connect` to its audio in a [`PeerGate`] (every [`RE_AUTH_MS`]) for a
+//! stream authoriser ([`CollabMode::listeners`]).
 use crate::LiveNet;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use weirdnet_songnotes::local::{self, COLLAB_APP, Entry, LocalView, Registry};
+use weirdnet_songnotes::perm::ROUTE_CONNECT;
+use weirdnet_songnotes::service::PeerRight;
 use weirdnet_songnotes::service::RE_AUTH_MS;
+use weirdnet_songnotes::stage::PeerGate;
 use weirdnet_songnotes::stage::{Gate, Source, Stage, StripEntry, default_store};
+use weirdnet_songnotes::transport::{Control, Plan, SYNC_MS, TransportFollower};
 use weirdnet_songnotes::{Activity, DeepLink, Panel, ProjectId, UserId};
 
 /// The drum machine's name to the collab app and the host.
@@ -33,6 +44,49 @@ pub enum Opened {
 }
 
 type Pending = tokio::task::JoinHandle<Result<LocalView, String>>;
+type Task<T> = Option<tokio::task::JoinHandle<Result<T, String>>>;
+
+/// A clock for the transport follower (ns); the engine's, so the plan lands on the engine's timeline.
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+fn reason(e: weirdnet_service::ServiceError) -> String {
+    match e {
+        weirdnet_service::ServiceError::Refused { reason } => reason,
+        weirdnet_service::ServiceError::App { code, .. } => code,
+        other => other.to_string(),
+    }
+}
+
+/// The session transport and the listener gate (CA).
+struct Suite {
+    host: Option<(String, Vec<String>)>,
+    clock: Option<Clock>,
+    follower: Arc<Mutex<TransportFollower>>,
+    syncing: Task<bool>,
+    sync_ms: i64,
+    controlling: Task<Plan>,
+    listeners: Arc<Mutex<PeerGate>>,
+    peers: Task<Vec<PeerRight>>,
+    peers_ms: i64,
+    error: Option<String>,
+}
+
+impl Default for Suite {
+    fn default() -> Self {
+        Suite {
+            host: None,
+            clock: None,
+            follower: Arc::new(Mutex::new(TransportFollower::new())),
+            syncing: None,
+            sync_ms: i64::MIN / 2,
+            controlling: None,
+            listeners: Arc::new(Mutex::new(PeerGate::new(ROUTE_CONNECT))),
+            peers: None,
+            peers_ms: i64::MIN / 2,
+            error: None,
+        }
+    }
+}
 
 /// The drum machine's side of a collab-managed project.
 pub struct CollabMode {
@@ -48,6 +102,7 @@ pub struct CollabMode {
     talk: Option<tokio::task::JoinHandle<bool>>,
     talk_ms: i64,
     talking: bool,
+    suite: Suite,
     _entry: Option<local::Registered>,
 }
 
@@ -88,6 +143,7 @@ impl CollabMode {
             talk: None,
             talk_ms: i64::MIN / 2,
             talking: false,
+            suite: Suite::default(),
             _entry: None,
         })
     }
@@ -139,6 +195,7 @@ impl CollabMode {
             }
         }
         self.poll_talking(net, now);
+        changed |= self.poll_suite(net, now);
         if self.pending.is_none() && now - self.asked_ms >= RE_AUTH_MS {
             self.asked_ms = now;
             match self.collab() {
@@ -188,7 +245,104 @@ impl CollabMode {
         self.talking
     }
 
+    fn poll_suite(&mut self, net: &LiveNet, now: i64) -> bool {
+        let mut changed = false;
+        let s = &mut self.suite;
+        if s.syncing.as_ref().is_some_and(|h| h.is_finished()) {
+            let r = net.block_on(s.syncing.take().expect("syncing")).map_err(|e| e.to_string()).and_then(|r| r);
+            match r {
+                Ok(plan_changed) => {
+                    changed |= plan_changed || s.error.is_some();
+                    s.error = None;
+                }
+                Err(e) => {
+                    changed |= s.error.as_deref() != Some(e.as_str());
+                    s.error = Some(format!("session transport: {e}"));
+                }
+            }
+        }
+        if s.controlling.as_ref().is_some_and(|h| h.is_finished()) {
+            let r = net.block_on(s.controlling.take().expect("controlling")).map_err(|e| e.to_string()).and_then(|r| r);
+            if let Err(e) = r {
+                s.error = Some(format!("the host did not start or stop: {e}"));
+            }
+            changed = true;
+        }
+        if s.peers.as_ref().is_some_and(|h| h.is_finished()) {
+            match net.block_on(s.peers.take().expect("peers")).map_err(|e| e.to_string()).and_then(|r| r) {
+                Ok(rows) => s.listeners.lock().unwrap_or_else(|e| e.into_inner()).apply(&rows, now),
+                Err(e) => {
+                    // the gate keeps its last answer until that is too old; try again sooner
+                    s.peers_ms = now - RE_AUTH_MS + 1000;
+                    s.error = Some(format!("who may listen: {e}"));
+                    changed = true;
+                }
+            }
+        }
+        if let (Some((host, addrs)), Some(clock)) = (s.host.clone(), s.clock.clone())
+            && s.syncing.is_none()
+            && now - s.sync_ms >= SYNC_MS as i64
+        {
+            s.sync_ms = now;
+            net.hint_peer(&host, &addrs);
+            let (client, f) = (net.client().clone(), s.follower.clone());
+            s.syncing =
+                Some(net.spawn(async move { weirdnet_songnotes::transport::service::sync(&client, &host, &f, &*clock).await.map_err(reason) }));
+        }
+        if s.peers.is_none()
+            && now - s.peers_ms >= RE_AUTH_MS
+            && let Some(e) = self.registry.as_ref().and_then(|r| r.of_app(COLLAB_APP).into_iter().max_by_key(|e| e.since_ms))
+        {
+            s.peers_ms = now;
+            net.hint_peer(&e.peer, &e.addrs);
+            let (client, project) = (net.client().clone(), self.project.to_string());
+            s.peers = Some(net.spawn(async move { local::peers_from(&client, &e, &project, ROUTE_CONNECT).await.map_err(reason) }));
+        }
+        changed
+    }
+
+    /// Follow the session transport on `clock` (the engine's: see `SuiteFollow::engine_clock`).
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.suite.clock = Some(clock);
+    }
+
+    /// The session transport as last synced (None until the host answered).
+    pub fn follower(&self) -> std::sync::MutexGuard<'_, TransportFollower> {
+        self.suite.follower.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the session transport is known (the host's collab app answered a sync).
+    pub fn has_session(&self) -> bool {
+        self.follower().plan().is_some()
+    }
+
+    /// Why the session transport is not followed or did not do what was asked, if so.
+    pub fn session_error(&self) -> Option<&str> {
+        self.suite.error.as_deref()
+    }
+
+    /// Ask the host to start, stop or retime the session (it needs `transport.control`). The answer arrives on a tick.
+    pub fn control(&mut self, net: &LiveNet, c: Control) -> Result<(), String> {
+        let (host, addrs) = self.suite.host.clone().ok_or("the host is not known yet")?;
+        if let Gate::Locked { why, .. } = self.gate(weirdnet_songnotes::perm::TRANSPORT_CONTROL) {
+            return Err(why.join("; "));
+        }
+        net.hint_peer(&host, &addrs);
+        let (client, f) = (net.client().clone(), self.suite.follower.clone());
+        self.suite.controlling =
+            Some(net.spawn(async move { weirdnet_songnotes::transport::service::control(&client, &host, &f, c).await.map_err(reason) }));
+        Ok(())
+    }
+
+    /// Who may `route.connect` to this drum machine's audio, as the host last said: give it to a stream authoriser.
+    pub fn listeners(&self) -> Arc<Mutex<PeerGate>> {
+        self.suite.listeners.clone()
+    }
+
     fn take(&mut self, v: LocalView, now: i64) {
+        if !v.host_addrs.is_empty() || self.suite.host.is_none() {
+            self.suite.host = Some((v.view.host.to_string(), v.host_addrs.clone()));
+        }
         let fresh = || Stage::new(APP, v.me.clone(), self.project.clone(), v.view.host.clone());
         let mut stage = match self.stage.take() {
             Some(s) if s.host() == &v.view.host && s.cert().is_none_or(|c| c.user == v.me) => s,
