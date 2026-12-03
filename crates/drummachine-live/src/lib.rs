@@ -9,16 +9,21 @@
 //! needs while it follows.
 #![forbid(unsafe_code)]
 
+pub mod bus;
 pub mod identity;
+pub mod listen;
 
+use bus::Ends;
 use drummachine_core::Project;
 use drummachine_core::content::ContentRef;
+use listen::ListenStats;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use weirdnet_audio_stream::{Hub, Publisher, StreamId, StreamInfo, SubscribeOptions};
 use weirdnet_net::{DiscoveryMode, Handler, Keypair, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::net::{NetDialer, Server};
 use weirdnet_service::{Access, Admitted, Client, ProtocolId, Service, ServiceError, SessionOptions};
@@ -148,6 +153,13 @@ pub struct LiveNet {
     rx: mpsc::Receiver<Incoming>,
     tx: mpsc::Sender<Incoming>,
     joined: Arc<AtomicBool>,
+    hub: Arc<Hub>,
+    ends: Option<Arc<Mutex<Ends>>>,
+    stream_stop: Option<Arc<AtomicBool>>,
+    publisher: Option<Publisher>,
+    listen_stop: Option<Arc<AtomicBool>>,
+    listen_stats: Arc<Mutex<ListenStats>>,
+    _streams: weirdnet_audio_stream::net::Server,
     _server: Server,
 }
 
@@ -178,13 +190,49 @@ impl LiveNet {
             )
             .start()
             .map_err(|e| e.to_string())?;
+        let hub = Arc::new(Hub::new());
+        let auth_live = live.clone();
+        let auth = move |peer: &PeerId, _: &StreamId| {
+            let l = lock(&auth_live);
+            let p = peer.to_string();
+            if l.is_host() && l.people(0).iter().any(|m| m.user.as_str() == p) { Ok(()) } else { Err("not-member".to_string()) }
+        };
+        let streams = weirdnet_audio_stream::net::serve(&node, hub.clone(), Arc::new(auth)).map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
         let client = Client::new(dialer.clone());
         let (tx, rx) = mpsc::channel();
         drop(_guard);
-        let net = LiveNet { live, sounds, node, dialer, client, rt, rx, tx, joined: Arc::default(), _server: server };
+        let net = LiveNet {
+            live,
+            sounds,
+            node,
+            dialer,
+            client,
+            rt,
+            rx,
+            tx,
+            joined: Arc::default(),
+            hub,
+            ends: None,
+            stream_stop: None,
+            publisher: None,
+            listen_stop: None,
+            listen_stats: Arc::default(),
+            _streams: streams,
+            _server: server,
+        };
         net.drive();
         Ok(net)
+    }
+
+    /// The weirdnet-net node (to open other streams on it).
+    pub fn node(&self) -> &Arc<Node<String, String>> {
+        &self.node
+    }
+
+    /// Run a future on this node's runtime.
+    pub fn block_on<F: std::future::Future>(&self, f: F) -> F::Output {
+        self.rt.block_on(f)
     }
 
     /// This node's user id.
@@ -389,5 +437,102 @@ async fn fetch(client: &Client, host: Option<&UserId>, r: &ContentRef) -> Option
     match s.call(&SoundReq::Get { id: r.to_hex() }).await.ok()? {
         SoundResp::Bytes(b) if ContentRef::of(&b) == *r => Some(b),
         _ => None,
+    }
+}
+
+/// Listen-along.
+impl LiveNet {
+    /// The audio side, from [`bus::wrap`]. Without it there is nothing to stream or play.
+    pub fn set_bus(&mut self, ends: Ends) {
+        self.ends = Some(Arc::new(Mutex::new(ends)));
+    }
+
+    /// As host: stream the master out to members. Returns the stream info.
+    pub fn stream_on(&mut self) -> Result<StreamInfo, String> {
+        if !self.is_host() {
+            return Err("only the host streams".into());
+        }
+        let ends = self.ends.clone().ok_or("no audio output")?;
+        self.stream_off();
+        let (rate, ch) = {
+            let e = lock(&ends);
+            (e.sample_rate, e.channels)
+        };
+        let project = lock(&self.live).project().map(|p| p.to_string()).unwrap_or_default();
+        let meta = listen::StreamMeta { app: APP.into(), class: "master".into(), project };
+        let info = StreamInfo::pcm_f32(listen::MASTER, "Master out", rate, ch).with_meta(serde_json::to_vec(&meta).unwrap_or_default());
+        let publisher = Publisher::new(info.clone());
+        self.hub.publish(&publisher);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.publisher = Some(publisher.clone());
+        self.rt.spawn(listen::pump(ends, publisher, self.hub.clone(), stop.clone()));
+        self.stream_stop = Some(stop);
+        Ok(info)
+    }
+
+    /// Stop streaming; the take stays available as [`listen::TAKE`].
+    pub fn stream_off(&mut self) {
+        self.publisher = None;
+        if let Some(s) = self.stream_stop.take() {
+            s.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the master out is being streamed.
+    pub fn streaming(&self) -> bool {
+        self.stream_stop.is_some()
+    }
+
+    /// Who listens now, as the publisher sees them (queue depth, drops).
+    pub fn listeners(&self) -> Vec<weirdnet_audio_stream::ListenerInfo> {
+        if !self.streaming() {
+            return vec![];
+        }
+        self.publisher.as_ref().map(Publisher::listeners).unwrap_or_default()
+    }
+
+    /// As member: hear the host's master out (or its take from `start`, with [`listen::TAKE`]).
+    pub fn listen_on(&mut self, stream: &str, start: weirdnet_audio_stream::Start) -> Result<(), String> {
+        let ends = self.ends.clone().ok_or("no audio output")?;
+        let host = lock(&self.live).host_id().cloned().ok_or("not in a session")?;
+        if self.is_host() {
+            return Err("the host hears itself".into());
+        }
+        self.listen_off();
+        let addrs: Vec<weirdnet_net::Multiaddr> = lock(&self.live).addrs_of(&host).iter().filter_map(|a| a.parse().ok()).collect();
+        let relayed = !addrs.is_empty() && addrs.iter().all(|a| a.to_string().contains("p2p-circuit"));
+        let peer: PeerId = host.as_str().parse().map_err(|_| "bad host id")?;
+        let node = self.node.clone();
+        let id = StreamId::new(stream);
+        let opts = SubscribeOptions { start, ..Default::default() };
+        let sub = self
+            .rt
+            .block_on(async move {
+                tokio::time::timeout(Duration::from_secs(5), weirdnet_audio_stream::net::Subscriber::connect(&node, peer, &addrs, &id, opts)).await
+            })
+            .map_err(|_| "no answer from the host".to_string())?
+            .map_err(|e| e.to_string())?;
+        *lock(&self.listen_stats) = ListenStats { relayed, ..Default::default() };
+        let stop = Arc::new(AtomicBool::new(false));
+        self.rt.spawn(listen::play(sub, ends, self.listen_stats.clone(), stop.clone()));
+        self.listen_stop = Some(stop);
+        Ok(())
+    }
+
+    /// Stop listening.
+    pub fn listen_off(&mut self) {
+        if let Some(s) = self.listen_stop.take() {
+            s.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether listening is on.
+    pub fn listening(&self) -> bool {
+        self.listen_stop.is_some()
+    }
+
+    /// What the listener measured so far.
+    pub fn listen_stats(&self) -> ListenStats {
+        lock(&self.listen_stats).clone()
     }
 }
