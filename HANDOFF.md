@@ -2,6 +2,16 @@
 
 Running notes, newest first.
 
+## 2026-12-03: (P7) the phone panels
+
+- What changed:
+  - Bridge (`crates/drummachine-bridge/src/api/mod.rs`): undo, bars, steps per bar, `type_value` over the session's typed fields (`Session::field_text` is now public), add and remove pads, `pad_detail` with the plugin chain and its settings, plugin add, remove, move, bypass and set, the timeline (`PassBlock`), pass mute and delete, `collab_status`. `Snapshot` gained bars, resolution, undo label, latency, read-only and max pads. Bindings regenerated.
+  - Flutter (`app/lib`): `ui/pad_sheet.dart`, `ui/timeline.dart` (Loop and Timeline pages), `ui/collaborators.dart`, `ui/fields.dart` (typed values), and new `transport.dart`, `pad_grid.dart` (long press, Edit pads, banks, add tile), `loop_strip.dart` (scrolls sideways) and `app.dart` (phone portrait, landscape rail, tablet). `refresh` skips a rebuild when nothing changed (`sameSnapshot`, `sameDetail`), which also lets uiautomator read the screen. `main.dart` turns semantics on with `--dart-define=DM_SEMANTICS=true`.
+  - `scripts/android/run-phone.sh` + `ui.sh`: the emulator (or USB phone) check. The emulator runs under `env -i` with a private `XDG_RUNTIME_DIR`. On exit it stops the qemu it started (matched by AVD and port), because `emu kill` can answer OK and leave qemu running.
+- Checked: 27 widget tests; bridge tests `api.rs` and `panels.rs`; `run-phone.sh` on the headless emulator, 27 of 27 passing (`~/logs/p7b/run8`), with screenshots there.
+- Not built on the phone: collab sessions (the slide-over says so), loading sounds, export other than WAV. Real-phone latency is still Michael's to check.
+- Next: R2 (pass selection; loop bank and arrangement timeline).
+
 ## 2026-12-03: (B) every shown value editable, drum machine desktop
 
 - The brief said the plugin sliders stay. The desktop had no sliders: plugin numbers had − and + only. Those stay, and a click-or-drag slider (21 stops) is now beside each one.

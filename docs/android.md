@@ -8,7 +8,7 @@ app/ (Flutter, Dart)  --flutter_rust_bridge-->  crates/drummachine-bridge  -->  
 
 ## Pieces
 
-- `crates/drummachine-bridge` (package `drummachine_bridge`, with an underscore on purpose: cargokit looks for `lib<package>.so` and cargo writes the file with underscores). The Session is not `Send`, so it lives on one control thread that polls every 20 ms; each bridge call sends a closure to that thread and waits for the reply. `src/api/mod.rs` is the only module flutter_rust_bridge scans; shared state is kept out of it (`host.rs`, `audio.rs`). Calls: start, snapshot (pads, lit pads, loop strip, transport, tempo, message), `touch_down`/`touch_up`/`release_touches` per finger, transport, tempo typed as text, step toggle, save, export (WAV only).
+- `crates/drummachine-bridge` (package `drummachine_bridge`, with an underscore on purpose: cargokit looks for `lib<package>.so` and cargo writes the file with underscores). The Session is not `Send`, so it lives on one control thread that polls every 20 ms; each bridge call sends a closure to that thread and waits for the reply. `src/api/mod.rs` is the only module flutter_rust_bridge scans; shared state is kept out of it (`host.rs`, `audio.rs`). Calls: start, snapshot (pads, lit pads, loop strip, transport, tempo, bars, steps per bar, undo label, message), `touch_down`/`touch_up`/`release_touches` per finger, transport, tempo typed as text, step toggle, save, export (WAV only); and for the panels: undo, bars, steps per bar, typed values (`type_value`), add and remove pads, the pad detail and plugin chain, the timeline, pass mute and delete.
 - `app/lib`: `backend.dart` (a `DrumBackend` interface, the real one over the bridge, a fake for widget tests), `ui/pad_grid.dart` (each pad is its own `Listener`, so a finger belongs to the pad it went down on and a cancel releases like a lift; several fingers play several pads), `ui/loop_strip.dart` (tap a step), `ui/transport.dart` (play, stop, record, undo, tempo with `-`/`+` and a typed value, a menu with save and export), `app.dart` (lifecycle: going to the background releases every pad and saves).
 - `app/android`: `MainActivity.kt` loads `drummachine_bridge` and calls `nativeInit` (the JavaVM and `ndk_context` step cpal's AAudio backend needs). minSdk 26 (libaaudio). `copy-libcxx.sh` copies `libc++_shared.so` from the NDK into `android/app/src/main/jniLibs` (git-ignored) because signalsmith-stretch is C++.
 - Project data lives in the app's files directory (`files/project`); an export is written to `files/mix.wav`.
@@ -32,6 +32,20 @@ adb shell am start -n app.songnotes.drummachine/.MainActivity
 After changing `crates/drummachine-bridge/src/api`, regenerate the bindings with `flutter_rust_bridge_codegen generate` (config: `app/flutter_rust_bridge.yaml`) and commit `frb_generated.rs` and `app/lib/src/rust`.
 
 Headless emulator (no window, no audio, nothing written to the AVD): `env -i HOME=$HOME PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:/usr/bin:/bin emulator -avd Medium_Phone_API_37.0 -no-window -no-audio -read-only -no-snapshot -no-boot-anim -gpu swiftshader_indirect`, then `adb wait-for-device` and poll `sys.boot_completed`. Logcat lines tagged `flutter` carry `DM engine:` (the audio device) and `DM message:` (the status line).
+
+## The phone panels
+
+- **Transport** (top in portrait, a left rail in landscape on a phone): play, stop, record, undo (its tooltip names what it takes back), Panic, the tempo and **Bars** (`-`/`+`, or tap the number and type), steps per bar (a list of the offered grids, 1/4 to 1/16T), **People** and the menu (save, export, Edit pads, Add a pad, Pad count…, Recording delay…, the play view, Lock screen).
+- **Pads**: a tap plays, a long press (400 ms) opens the pad's sheet. More pads than fit go into banks with tabs (A, B, ...); the grid never scrolls. **Edit pads** mode (menu): a tap selects instead of playing, the `G` badge toggles the gate, and a `+` tile adds a pad.
+- **Pad sheet** (a bottom sheet; its handle or a drag takes it to full height): the name (tap, type), the sound's waveform, Gate and Follow tempo, Export sound, Remove pad, and the plugin chain: Add from the list, move up or down, bypass, remove, and every setting: numbers as a slider plus a typed value (a minus sign and a point allowed, held to the range with a message), on/off as a switch, fixed choices as a list.
+- **Loop and Timeline** (two pages under the pads; swipe or tap the dots): the step grid scrolls sideways when the loop has more steps than fit; the timeline shows each recorded pass as a block with its hit count, and a block's menu mutes or deletes it.
+- **Collaborators** (People): a slide-over that dims and blocks the pads in portrait and leaves them live in landscape. Sessions are not built on the phone yet, so it says so; a session is hosted or joined from the desktop.
+- **Lock screen** (menu): the controls stop taking touches; the pads, Panic and Unlock stay live.
+- **Tablet** (shortest side 600 dp or more): the loop strip and the timeline side by side, and in landscape the collaborators panel is always shown.
+
+## The emulator check
+
+`scripts/android/run-phone.sh` builds a debug APK with semantics on (`--dart-define=DM_SEMANTICS=true`, so `uiautomator` can see the widgets), boots `Medium_Phone_API_37.0` headless if no emulator is up (under `env -i` with a private `XDG_RUNTIME_DIR`: no window, no audio, read only, no snapshot), installs a fresh copy and drives the panels through the real app and engine. Each step is checked against the app's `DM message:` lines in logcat and leaves a screenshot. It writes `report.txt`, screenshots and `logcat.txt` to `$OUT` (default `./phone-run`) and stops the emulator it started (`KEEP_EMULATOR=1` leaves it). `NO_BUILD=1` reuses the last APK; `PHONE=1` runs the same on a phone over USB (arm64), changing the phone's screen size for the tablet step and putting it back.
 
 ## Try it on your phone (about 10 minutes)
 
@@ -58,9 +72,9 @@ You need an Android phone (8.0 or newer, 64-bit), a USB cable and alien-blue. No
 
 ## What was checked
 
-- Rust: the bridge's integration test drives the API on a silent engine on Linux; the session tests cover the touch API.
-- Dart: 12 widget tests with a fake backend (pads with several fingers, cancel releases, tempo dialog, rotation, background release and save).
-- Emulator (x86_64 debug build, headless, 2 Dec 2026): the app starts and AAudio opens (`cpal AAudio: Default Device (F32) at 48000 Hz`); a held pad lights; play moves the playhead; tapping a step toggles it; a typed tempo (140) applies; Save and Export mix write files (`files/project/...`, `files/mix.wav`); the project comes back after a force stop; landscape lays out side by side. Screenshots from the run are in `~/logs/p7/` on alien-blue (not in the repo).
+- Rust: the bridge's integration tests (`tests/api.rs`, `tests/panels.rs`) drive the API on a silent engine on Linux: bars, steps per bar, undo, typed values, add and remove pads, the pad detail and plugin chain, the timeline and pass mute and delete. The session tests cover the touch API.
+- Dart: 27 widget tests with a fake backend (pads with several fingers, cancel releases, tempo and bars, steps per bar, undo, long press, the pad sheet and its plugins, Edit pads, the timeline, the collaborators slide-over, landscape, tablet, pad count, the recording delay, the lock, rotation, background release and save).
+- Emulator (x86_64 debug build, headless, 3 Dec 2026, `scripts/android/run-phone.sh`, 27 checks, all passing): `cpal AAudio: Default Device (F32) at 48000 Hz`; + makes two bars; 1/8T from the list; Undo takes it back; 3 bars typed; a long press opens the sheet; a pad renamed by typing; the sheet to full height; pitch added from the list; -3 st typed, 30 held to the range with a message; preserve_length is a switch and a choice is a list; Edit pads adds a pad; a recorded pass shows on the timeline and is muted from its menu; the slide-over in portrait and landscape; the lock; the tablet layouts; and the name and the added pad come back after a force stop. Earlier (2 Dec): a held pad lights, play moves the playhead, a step toggles, a typed tempo, Save and Export mix write files.
 - An arm64 release APK builds.
 
 ## Not verified (Michael's, on a real phone)
@@ -68,5 +82,5 @@ You need an Android phone (8.0 or newer, 64-bit), a USB cable and alien-blue. No
 - Output latency and glitches on real hardware (the emulator has no audio at all, so nothing here proves sound or timing).
 - Whether Flutter's pointer path is tight enough for playing pads, or a native touch view is needed. The `DrumBackend` seam keeps that change inside `pad_grid.dart`.
 - Several real fingers at once (covered by widget and Rust tests, not by hardware).
-- Export other than WAV on mobile (not offered: ffmpeg is never bundled), sound import, plugin panels, key rebinding (no keyboard), the pass list and the timeline view: left to the desktop for now.
+- Export other than WAV on mobile (not offered: ffmpeg is never bundled), sound import and key rebinding (no keyboard): left to the desktop for now. Collab sessions on the phone (the slide-over only says so).
 - Play Store packaging, signing and a release channel (`release.toml` keeps Android opted out).
