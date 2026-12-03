@@ -10,7 +10,7 @@ Running notes, newest first.
   - `scripts/android/run-phone.sh` + `ui.sh`: the emulator (or USB phone) check. The emulator runs under `env -i` with a private `XDG_RUNTIME_DIR`. On exit it stops the qemu it started (matched by AVD and port), because `emu kill` can answer OK and leave qemu running.
 - Checked: 27 widget tests; bridge tests `api.rs` and `panels.rs`; `run-phone.sh` on the headless emulator, 27 of 27 passing (`~/logs/p7b/run8`), with screenshots there.
 - Not built on the phone: collab sessions (the slide-over says so), loading sounds, export other than WAV. Real-phone latency is still Michael's to check.
-- Next: R2 (pass selection; loop bank and arrangement timeline).
+- Next: R2 (pass selection; loop bank and arrangement timeline). Queued, low priority: a plain warning in the desktop when the default output is muted or has changed (a reported silent start turned out to be a muted output, not a bug).
 
 ## 2026-12-03: (B) every shown value editable, drum machine desktop
 
