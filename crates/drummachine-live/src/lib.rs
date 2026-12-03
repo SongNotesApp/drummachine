@@ -9,9 +9,12 @@
 //! needs while it follows.
 #![forbid(unsafe_code)]
 
+pub mod align;
 pub mod bus;
+pub mod consent;
 pub mod identity;
 pub mod listen;
+pub mod stage;
 
 use bus::Ends;
 use drummachine_core::Project;
