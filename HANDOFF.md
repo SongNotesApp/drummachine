@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-03: the output warning (low priority, after R2b)
+
+- `drummachine_desktop::output_watch`: a thread runs `wpctl get-volume` and `wpctl inspect` on `@DEFAULT_AUDIO_SINK@` every 2 s, read only. It warns when the sink is muted, at zero volume, or its `node.name` differs from the one seen first. The title bar shows the warning in amber with Dismiss (hidden until the text changes). The watch runs only for device outputs, and `DRUMMACHINE_OUTPUT_WATCH=0` turns it off. With `DRUMMACHINE_LOG` it prints `output warning: ...`.
+- Checked: 3 unit tests (parsers and the warning rules), and `DRIVER=drive-output.sh` on the private PipeWire (6 of 6: mute, unmute, a second private sink made default, Dismiss). It never ran against the live session.
+- Not covered: hosts without PipeWire or `wpctl` (no warning), and a stream that does not follow the new default (the warning says only that it changed).
+
 ## 2026-12-03: (R2b) the loop bank and the arrangement
 
 - Core (`bank.rs`): `SavedLoop` (a name and a copy of the strip: beats, steps per beat, hits), `Clip` (a saved loop on a bar), `Arrangement` (one lane; clips may overlap and then mix). Limits: 64 saved loops, 256 clips, bar 999, 40-char names. `LoopSource::Arrangement` and `Target::Arrangement`. Both are project fields skipped in the file when empty, so older files are unchanged. Removing a pad drops its hits from saved loops (and Undo brings them back).
