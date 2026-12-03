@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-03: weirdnet-audio-stream 0.3
+
+- What changed: `route_link` and the desktop use weirdnet-audio-stream 0.3 (0.3.1). Its sender stamps `epoch_ns` on the frame it reads, no longer a block early, and re-sends it every second. The controller's S3 proof aligns this stream with another to within about 2 ms (see the controller's HANDOFF).
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace`.
+
 ## 2026-12-03: the drum machine's output routed to another process (S2)
 
 - What changed: weirdnet-audio-engine 0.5 (the router) and weirdnet-audio-stream 0.2 with feature `route` (the remote executor). New example `drummachine-live --example route_link`, with two roles:
