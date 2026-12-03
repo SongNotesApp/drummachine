@@ -2,6 +2,7 @@
 //! into a ring (the tap, read by the network side to stream it) and adds samples from another ring (the mix, filled by a subscription
 //! to someone else's master out). No locks and no allocation in the callback.
 
+use crate::align::{Mode, Source};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -24,7 +25,67 @@ pub struct Shared {
     pub played: AtomicU64,
     /// Samples rendered in all (the audio clock).
     pub rendered: AtomicU64,
+    /// The transport, posted by the window from the engine's timing: at output frame `xport_output` the transport was at
+    /// `xport_transport` (absolute frames since play), while `playing`.
+    pub xport_output: AtomicU64,
+    pub xport_transport: AtomicU64,
+    pub playing: AtomicBool,
+    pub loop_frames: AtomicU64,
+    pub bar_frames: AtomicU64,
+    pub loop_ticks: AtomicU64,
+    /// Copy your own voices, with their loop positions, into the dry tap.
+    pub dry_on: AtomicBool,
+    /// Live input frames dropped because their slot had passed.
+    pub late: AtomicU64,
 }
+
+impl Shared {
+    /// Post the transport (call often from the window; the engine timing is good to a block).
+    pub fn set_transport(&self, output_frame: u64, transport_frame: u64, playing: bool, loop_frames: u64, bar_frames: u64, loop_ticks: u64) {
+        self.loop_ticks.store(loop_ticks, Ordering::Relaxed);
+        self.xport_output.store(output_frame, Ordering::Relaxed);
+        self.xport_transport.store(transport_frame, Ordering::Relaxed);
+        self.loop_frames.store(loop_frames, Ordering::Relaxed);
+        self.bar_frames.store(bar_frames, Ordering::Relaxed);
+        self.playing.store(playing, Ordering::Relaxed);
+    }
+}
+
+/// What the network side tells the stream input.
+pub enum Input {
+    /// Add or replace the source in a slot.
+    Source {
+        slot: usize,
+        mode: Mode,
+    },
+    /// A recorded take for a slot, its first sample at `start_frame` on your loop.
+    Take {
+        slot: usize,
+        samples: Vec<f32>,
+        start_frame: u64,
+    },
+    /// A live frame for a slot, played at `at` (your absolute frames) plus the bar delay.
+    Frame {
+        slot: usize,
+        at: u64,
+        samples: Vec<f32>,
+    },
+    Bars {
+        slot: usize,
+        bars: u32,
+    },
+    Gain {
+        slot: usize,
+        gain: f32,
+        mute: bool,
+    },
+    Remove {
+        slot: usize,
+    },
+}
+
+/// Slots for collaborators' inputs.
+pub const SLOTS: usize = 4;
 
 /// The network side's ends of the rings.
 pub struct Ends {
@@ -32,6 +93,13 @@ pub struct Ends {
     pub tap: Consumer<f32>,
     /// Samples to play, interleaved, while [`Shared::listening`].
     pub mix: Producer<f32>,
+    /// Your voices while [`Shared::dry_on`] and playing: each block's absolute start position and length, then its samples in `dry`.
+    pub dry_at: Consumer<(u64, u32)>,
+    pub dry: Consumer<f32>,
+    /// Commands for the stream input.
+    pub input: Producer<Input>,
+    /// Buffers the audio thread is done with, to free here.
+    pub spent: Consumer<Vec<f32>>,
     pub shared: Arc<Shared>,
     pub sample_rate: u32,
     pub channels: u16,
@@ -45,13 +113,32 @@ pub fn wrap(mut render: Render, sample_rate: u32, channels: u16) -> (Render, End
     let cap = sample_rate as usize * channels as usize * 2;
     let (mut tap_p, tap_c) = RingBuffer::<f32>::new(cap);
     let (mix_p, mut mix_c) = RingBuffer::<f32>::new(cap);
+    let (mut dry_p, dry_c) = RingBuffer::<f32>::new(cap);
+    let (mut dry_at_p, dry_at_c) = RingBuffer::<(u64, u32)>::new(1024);
+    let (input_p, mut input_c) = RingBuffer::<Input>::new(1024);
+    let (mut spent_p, spent_c) = RingBuffer::<Vec<f32>>::new(4096);
+    let mut sources: [Option<Source>; SLOTS] = Default::default();
+    let ch = channels as usize;
     let shared = Arc::new(Shared::default());
     let s = shared.clone();
     let prebuffer = (sample_rate * PREBUFFER_MS / 1000) as usize * channels as usize;
     let mut started = false;
     let wrapped: Render = Box::new(move |out: &mut [f32]| {
         render(out);
-        s.rendered.fetch_add(out.len() as u64, Ordering::Relaxed);
+        let block_start = s.rendered.fetch_add(out.len() as u64, Ordering::Relaxed) / ch as u64;
+        let frames = (out.len() / ch) as u64;
+        let local = s.playing.load(Ordering::Relaxed).then(|| {
+            let (xo, xt) = (s.xport_output.load(Ordering::Relaxed), s.xport_transport.load(Ordering::Relaxed));
+            (xt as i64 + block_start as i64 - xo as i64).max(0) as u64
+        });
+        // samples first, then the header: the reader takes a header only once its samples are there
+        if let (true, Some(at)) = (s.dry_on.load(Ordering::Relaxed), local)
+            && dry_at_p.slots() > 0
+            && let Ok(chunk) = dry_p.write_chunk_uninit(out.len())
+        {
+            chunk.fill_from_iter(out.iter().copied());
+            let _ = dry_at_p.push((at, frames as u32));
+        }
         if s.tap_on.load(Ordering::Relaxed) {
             let n = out.len().min(tap_p.slots());
             if let Ok(chunk) = tap_p.write_chunk_uninit(n) {
@@ -61,6 +148,49 @@ pub fn wrap(mut render: Render, sample_rate: u32, channels: u16) -> (Render, End
                 s.tap_dropped.fetch_add((out.len() - n) as u64, Ordering::Relaxed);
             }
         }
+        // the stream input: collaborators aligned to your loop (after the taps, so your dry stream stays yours)
+        while let Ok(cmd) = input_c.pop() {
+            match cmd {
+                Input::Source { slot, mode } if slot < SLOTS => sources[slot] = Some(Source::new(mode, channels)),
+                Input::Take { slot, samples, start_frame } if slot < SLOTS => {
+                    let lf = s.loop_frames.load(Ordering::Relaxed);
+                    if let Some(src) = sources[slot].as_mut()
+                        && lf > 0
+                    {
+                        src.set_take(&samples, start_frame, lf);
+                    }
+                    let _ = spent_p.push(samples);
+                }
+                Input::Frame { slot, at, samples } if slot < SLOTS => match sources[slot].as_mut() {
+                    Some(src) => src.push(at, samples),
+                    None => {
+                        let _ = spent_p.push(samples);
+                    }
+                },
+                Input::Bars { slot, bars } if slot < SLOTS => {
+                    if let Some(src) = sources[slot].as_mut() {
+                        src.set_bars(bars);
+                    }
+                }
+                Input::Gain { slot, gain, mute } if slot < SLOTS => {
+                    if let Some(src) = sources[slot].as_mut() {
+                        src.gain = gain;
+                        src.mute = mute;
+                    }
+                }
+                Input::Remove { slot } if slot < SLOTS => sources[slot] = None,
+                _ => {}
+            }
+        }
+        let (lf, bf) = (s.loop_frames.load(Ordering::Relaxed), s.bar_frames.load(Ordering::Relaxed));
+        let mut late = 0;
+        for src in sources.iter_mut().flatten() {
+            src.render_into(out, local, lf, bf, &mut |v| {
+                let _ = spent_p.push(v);
+            });
+            late += src.late;
+        }
+        s.late.store(late, Ordering::Relaxed);
         if !s.listening.load(Ordering::Relaxed) {
             started = false;
             let n = mix_c.slots();
@@ -89,7 +219,7 @@ pub fn wrap(mut render: Render, sample_rate: u32, channels: u16) -> (Render, End
             started = false;
         }
     });
-    (wrapped, Ends { tap: tap_c, mix: mix_p, shared, sample_rate, channels })
+    (wrapped, Ends { tap: tap_c, mix: mix_p, dry_at: dry_at_c, dry: dry_c, input: input_p, spent: spent_c, shared, sample_rate, channels })
 }
 
 #[cfg(test)]

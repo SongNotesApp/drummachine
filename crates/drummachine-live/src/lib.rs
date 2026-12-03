@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod align;
+pub mod along;
 pub mod bus;
 pub mod consent;
 pub mod identity;
@@ -145,6 +146,9 @@ impl Default for NetConfig {
     }
 }
 
+/// A play-along input: its stop switch, its statistics and whose it is.
+type AlongSlot = (Arc<AtomicBool>, Arc<Mutex<along::AlongStats>>, String);
+
 /// A live session on a weirdnet-net node, driven on its own runtime.
 pub struct LiveNet {
     live: Arc<Mutex<Live>>,
@@ -162,6 +166,9 @@ pub struct LiveNet {
     publisher: Option<Publisher>,
     listen_stop: Option<Arc<AtomicBool>>,
     listen_stats: Arc<Mutex<ListenStats>>,
+    dry_stop: Option<Arc<AtomicBool>>,
+    last_loop: Arc<Mutex<along::LastLoop>>,
+    along: [Option<AlongSlot>; bus::SLOTS],
     _streams: weirdnet_audio_stream::net::Server,
     _server: Server,
 }
@@ -198,7 +205,8 @@ impl LiveNet {
         let auth = move |peer: &PeerId, _: &StreamId| {
             let l = lock(&auth_live);
             let p = peer.to_string();
-            if l.is_host() && l.people(0).iter().any(|m| m.user.as_str() == p) { Ok(()) } else { Err("not-member".to_string()) }
+            // the host serves its roster; a member serves the people in the host's last feed (record-along: dry streams both ways)
+            if l.active() && l.people(0).iter().any(|m| m.user.as_str() == p) { Ok(()) } else { Err("not-member".to_string()) }
         };
         let streams = weirdnet_audio_stream::net::serve(&node, hub.clone(), Arc::new(auth)).map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
@@ -221,6 +229,9 @@ impl LiveNet {
             publisher: None,
             listen_stop: None,
             listen_stats: Arc::default(),
+            dry_stop: None,
+            last_loop: Arc::default(),
+            along: Default::default(),
             _streams: streams,
             _server: server,
         };
@@ -537,5 +548,117 @@ impl LiveNet {
     /// What the listener measured so far.
     pub fn listen_stats(&self) -> ListenStats {
         lock(&self.listen_stats).clone()
+    }
+}
+
+/// Record-along.
+impl LiveNet {
+    fn stage_meta(&self, kind: stage::StageKind) -> Option<stage::StageStreamMeta> {
+        let ends = self.ends.as_ref()?;
+        let e = lock(ends);
+        let g = along::grid(&e)?;
+        let bar_secs = g.bar_frames() as f64 / f64::from(e.sample_rate);
+        drop(e);
+        // one lock at a time: a temporary guard in the tail expression would still be held by `self.me()`
+        let project = lock(&self.live).project().map(|p| p.to_string()).unwrap_or_default();
+        let me = self.me().to_string();
+        Some(stage::StageStreamMeta {
+            app: APP.into(),
+            project,
+            tempo_bpm: 4.0 * 60.0 / bar_secs,
+            beats_per_bar: 4,
+            loop_bars: g.loop_bars,
+            loop_ticks: g.loop_ticks,
+            kind,
+            lineage: vec![me],
+            start_tick: None,
+        })
+    }
+
+    /// Stream your own voices, stamped with loop positions (stream [`along::DRY`]).
+    pub fn dry_on(&mut self) -> Result<(), String> {
+        let ends = self.ends.clone().ok_or("no audio output")?;
+        self.dry_off();
+        let meta = self.stage_meta(stage::StageKind::Dry).ok_or("no loop yet")?;
+        let (rate, ch) = {
+            let e = lock(&ends);
+            (e.sample_rate, e.channels)
+        };
+        let info = StreamInfo::pcm_f32(along::DRY, "Dry out", rate, ch).with_meta(serde_json::to_vec(&meta).unwrap_or_default());
+        let publisher = Publisher::new(info);
+        self.hub.publish(&publisher);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.rt.spawn(along::pump_dry(ends, publisher, self.last_loop.clone(), stop.clone()));
+        self.dry_stop = Some(stop);
+        Ok(())
+    }
+
+    pub fn dry_off(&mut self) {
+        if let Some(s) = self.dry_stop.take() {
+            s.store(true, Ordering::Relaxed);
+            self.hub.remove(&StreamId::new(along::DRY));
+        }
+    }
+
+    pub fn dry_streaming(&self) -> bool {
+        self.dry_stop.is_some()
+    }
+
+    /// Publish your last loop of dry audio as the stamped recorded take [`along::DRY_TAKE`]. Returns its length in frames.
+    pub fn publish_take(&self) -> Result<u64, String> {
+        let ends = self.ends.as_ref().ok_or("no audio output")?;
+        let meta = self.stage_meta(stage::StageKind::Dry).ok_or("no loop yet")?;
+        let e = lock(ends);
+        along::publish_take(&self.hub, &e, &lock(&self.last_loop), meta)
+    }
+
+    /// Play `user`'s take (`Mode::Recorded`, stream [`along::DRY_TAKE`]) or live dry stream (other modes) aligned to your loop.
+    /// Returns the slot. Recording what you hear with their audio in it needs [`consent::may_record`].
+    pub fn play_along(&mut self, user: &UserId, mode: align::Mode) -> Result<usize, String> {
+        let ends = self.ends.clone().ok_or("no audio output")?;
+        if user == &self.me() {
+            return Err("that is you".into());
+        }
+        let slot = self.along.iter().position(Option::is_none).ok_or("every input slot is in use")?;
+        let addrs: Vec<weirdnet_net::Multiaddr> = lock(&self.live).addrs_of(user).iter().filter_map(|a| a.parse().ok()).collect();
+        let peer: PeerId = user.as_str().parse().map_err(|_| "bad id")?;
+        let (id, start) = match mode {
+            align::Mode::Recorded => (along::DRY_TAKE, weirdnet_audio_stream::Start::FromStart),
+            _ => (along::DRY, weirdnet_audio_stream::Start::Live),
+        };
+        let node = self.node.clone();
+        let sid = StreamId::new(id);
+        let opts = SubscribeOptions { start, ..Default::default() };
+        let sub = self
+            .rt
+            .block_on(async move {
+                tokio::time::timeout(Duration::from_secs(5), weirdnet_audio_stream::net::Subscriber::connect(&node, peer, &addrs, &sid, opts)).await
+            })
+            .map_err(|_| "no answer".to_string())?
+            .map_err(|e| e.to_string())?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stats: Arc<Mutex<along::AlongStats>> = Arc::default();
+        self.rt.spawn(along::play_along(sub, slot, mode, ends, stats.clone(), stop.clone()));
+        self.along[slot] = Some((stop, stats, user.to_string()));
+        Ok(slot)
+    }
+
+    /// Stop playing a slot.
+    pub fn stop_along(&mut self, slot: usize) {
+        if let Some((s, _, _)) = self.along.get_mut(slot).and_then(Option::take) {
+            s.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// The play-along slots: who, and what was measured.
+    pub fn along(&self) -> Vec<(usize, String, along::AlongStats)> {
+        self.along.iter().enumerate().filter_map(|(i, a)| a.as_ref().map(|(_, s, u)| (i, u.clone(), lock(s).clone()))).collect()
+    }
+
+    /// The input slot's gain and mute.
+    pub fn set_along_gain(&self, slot: usize, gain: f32, mute: bool) {
+        if let Some(e) = &self.ends {
+            let _ = lock(e).input.push(bus::Input::Gain { slot, gain, mute });
+        }
     }
 }

@@ -32,19 +32,23 @@ pub struct StageStreamMeta {
     pub start_tick: Option<u64>,
 }
 
-/// Where a frame's first sample belongs on the sender's loop.
+/// Where a frame's first sample belongs on the sender's loop: the sender's frame within its loop and its loop length, so a
+/// listener at any sample rate places it by ratio, exactly when the rates match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopMarker {
     pub loop_index: u32,
-    pub tick: u64,
+    pub frame: u64,
+    pub loop_frames: u64,
 }
 
-/// Frame metadata: the send time (8 bytes, microseconds since the Unix epoch), then an optional loop marker (4 + 8 bytes).
+/// Frame metadata: the send time (8 bytes, microseconds since the Unix epoch), then an optional loop marker (4 + 8 + 8 bytes,
+/// little endian).
 pub fn frame_meta(marker: Option<LoopMarker>) -> Vec<u8> {
     let mut v = wall_us().to_le_bytes().to_vec();
     if let Some(m) = marker {
         v.extend_from_slice(&m.loop_index.to_le_bytes());
-        v.extend_from_slice(&m.tick.to_le_bytes());
+        v.extend_from_slice(&m.frame.to_le_bytes());
+        v.extend_from_slice(&m.loop_frames.to_le_bytes());
     }
     v
 }
@@ -53,8 +57,9 @@ pub fn frame_meta(marker: Option<LoopMarker>) -> Vec<u8> {
 pub fn marker_of(f: &Frame) -> Option<LoopMarker> {
     let m = f.meta.as_ref()?;
     let loop_index = u32::from_le_bytes(m.get(8..12)?.try_into().ok()?);
-    let tick = u64::from_le_bytes(m.get(12..20)?.try_into().ok()?);
-    Some(LoopMarker { loop_index, tick })
+    let frame = u64::from_le_bytes(m.get(12..20)?.try_into().ok()?);
+    let loop_frames = u64::from_le_bytes(m.get(20..28)?.try_into().ok()?);
+    (loop_frames > 0).then_some(LoopMarker { loop_index, frame, loop_frames })
 }
 
 /// A loop in one side's frames.
@@ -77,33 +82,31 @@ impl Grid {
     }
     /// A marker as an absolute position in this side's frames.
     pub fn abs(&self, m: LoopMarker) -> u64 {
-        u64::from(m.loop_index) * self.loop_frames + self.tick_to_frame(m.tick)
+        u64::from(m.loop_index) * self.loop_frames + self.within(m)
+    }
+    /// A marker's place within this side's loop.
+    pub fn within(&self, m: LoopMarker) -> u64 {
+        if m.loop_frames == self.loop_frames {
+            return m.frame;
+        }
+        ((u128::from(m.frame) * u128::from(self.loop_frames) + u128::from(m.loop_frames) / 2) / u128::from(m.loop_frames)) as u64
     }
     /// The marker for an absolute position in this side's frames.
     pub fn marker(&self, abs: u64) -> LoopMarker {
-        LoopMarker { loop_index: (abs / self.loop_frames.max(1)) as u32, tick: self.frame_to_tick(abs) }
+        LoopMarker { loop_index: (abs / self.loop_frames.max(1)) as u32, frame: abs % self.loop_frames.max(1), loop_frames: self.loop_frames }
     }
 }
 
-/// A dry take as a recorded stream: interleaved f32 `samples` whose first sample belongs at `start_tick`, stamped with `meta`
-/// (`meta.start_tick` is set). 10 ms frames, each with its loop marker.
-pub fn take_stream(
-    id: &str,
-    samples: &[f32],
-    sample_rate: u32,
-    channels: u16,
-    grid: Grid,
-    mut meta: StageStreamMeta,
-    start_tick: u64,
-) -> MemorySource {
-    meta.start_tick = Some(start_tick);
+/// A dry take as a recorded stream: interleaved f32 `samples` whose first sample belongs at `start_frame` on the loop, stamped
+/// with `meta` (`meta.start_tick` is set, for people and other apps). 10 ms frames, each with its exact loop marker.
+pub fn take_stream(id: &str, samples: &[f32], sample_rate: u32, channels: u16, grid: Grid, mut meta: StageStreamMeta, start: u64) -> MemorySource {
+    meta.start_tick = Some(grid.frame_to_tick(start));
     let frames = samples.len() / channels.max(1) as usize;
     let mut info = StreamInfo::pcm_f32(id, "Dry take", sample_rate, channels).with_meta(serde_json::to_vec(&meta).unwrap_or_default());
     info.kind = StreamKind::Recorded { duration_ticks: frames as u64 };
     info.id = StreamId::new(id);
     let mut rec = Recording::new(info);
     let per = (sample_rate / 100) as usize;
-    let start = grid.tick_to_frame(start_tick);
     for (i, chunk) in samples.chunks(per * channels as usize).enumerate() {
         let pts = (i * per) as u64;
         let mut f = Frame::pcm_f32(i as u64, pts, channels, chunk);

@@ -23,12 +23,16 @@ fn meta(lineage: Vec<String>) -> StageStreamMeta {
     }
 }
 
+fn l_grid_check() -> Grid {
+    Grid { loop_frames: 176_400, loop_ticks: 7680, loop_bars: 2 }
+}
+
 #[test]
 fn a_dry_take_lines_up_exactly_on_a_listener_at_another_sample_rate() {
     // the sender: 48 kHz, a two-bar loop at 120 BPM is 4 s; the take starts on bar 2 (tick 3840)
     let s_grid = Grid { loop_frames: 192_000, loop_ticks: 7680, loop_bars: 2 };
     let take: Vec<f32> = (0..96_000).map(|i| if i % 24_000 == 0 { 1.0 } else { 0.0 }).collect(); // a click on every beat of bar 2
-    let mut src = take_stream("ben-take-1", &take, 48_000, 1, s_grid, meta(vec!["ben".into()]), 3840);
+    let mut src = take_stream("ben-take-1", &take, 48_000, 1, s_grid, meta(vec!["ben".into()]), 96_000);
     let info = src.info().clone();
     let stamp: StageStreamMeta = serde_json::from_slice(info.meta.as_ref().unwrap()).unwrap();
     assert_eq!(stamp.start_tick, Some(3840), "the take carries its stamp");
@@ -36,7 +40,8 @@ fn a_dry_take_lines_up_exactly_on_a_listener_at_another_sample_rate() {
     while let Some(f) = src.read() {
         frames.push(f);
     }
-    assert_eq!(marker_of(&frames[0]), Some(LoopMarker { loop_index: 0, tick: 3840 }));
+    assert_eq!(marker_of(&frames[0]), Some(LoopMarker { loop_index: 0, frame: 96_000, loop_frames: 192_000 }));
+    assert_eq!(l_grid_check().within(marker_of(&frames[0]).unwrap()), 88_200, "placed by ratio on a 44.1 kHz loop");
 
     // the listener runs at 44.1 kHz: the same loop is 176 400 frames; it lays the take out by its stamp
     let l_grid = Grid { loop_frames: 176_400, loop_ticks: 7680, loop_bars: 2 };

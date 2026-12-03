@@ -107,6 +107,11 @@ impl Source {
 
     /// Add this source to `out` (interleaved), a block that starts at your absolute position `local` (`None` while stopped).
     pub fn render(&mut self, out: &mut [f32], local: Option<u64>, loop_frames: u64, bar_frames: u64) {
+        self.render_into(out, local, loop_frames, bar_frames, &mut drop);
+    }
+
+    /// As [`Source::render`], handing every finished chunk to `spent` (the audio thread passes them back to be freed elsewhere).
+    pub fn render_into(&mut self, out: &mut [f32], local: Option<u64>, loop_frames: u64, bar_frames: u64, spent: &mut dyn FnMut(Vec<f32>)) {
         let ch = self.channels;
         let n = (out.len() / ch) as u64;
         let g = if self.mute { 0.0 } else { self.gain };
@@ -126,7 +131,9 @@ impl Source {
             }
             Mode::LiveBars(_) => {
                 let Some(l) = local else {
-                    self.chunks.clear();
+                    while let Some(c) = self.chunks.pop_front() {
+                        spent(c.samples);
+                    }
                     return;
                 };
                 let delay = u64::from(self.bars) * bar_frames;
@@ -137,7 +144,9 @@ impl Source {
                     if start + len <= l {
                         // its slot has passed: drop it, never play it late
                         self.late += 1;
-                        self.chunks.pop_front();
+                        if let Some(c) = self.chunks.pop_front() {
+                            spent(c.samples);
+                        }
                         continue;
                     }
                     if start >= end {
@@ -153,7 +162,9 @@ impl Source {
                     }
                     self.played += to - from;
                     if start + len <= end {
-                        self.chunks.pop_front();
+                        if let Some(c) = self.chunks.pop_front() {
+                            spent(c.samples);
+                        }
                     } else {
                         break;
                     }
@@ -168,7 +179,7 @@ impl Source {
                     self.flowing = true;
                     // a negative trim starts that much further into what is buffered
                     self.skip = trim.min(0).unsigned_abs();
-                    self.drop_skipped();
+                    self.drop_skipped(spent);
                 }
                 let mut i = 0u64;
                 while i < n {
@@ -188,7 +199,9 @@ impl Source {
                     self.skip += take;
                     self.played += take;
                     if self.skip == len {
-                        self.chunks.pop_front();
+                        if let Some(c) = self.chunks.pop_front() {
+                            spent(c.samples);
+                        }
                         self.skip = 0;
                     }
                 }
@@ -196,14 +209,16 @@ impl Source {
         }
     }
 
-    fn drop_skipped(&mut self) {
+    fn drop_skipped(&mut self, spent: &mut dyn FnMut(Vec<f32>)) {
         while let Some(c) = self.chunks.front() {
             let len = (c.samples.len() / self.channels) as u64;
             if self.skip < len {
                 break;
             }
             self.skip -= len;
-            self.chunks.pop_front();
+            if let Some(c) = self.chunks.pop_front() {
+                spent(c.samples);
+            }
         }
     }
 }
