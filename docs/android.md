@@ -33,6 +33,29 @@ After changing `crates/drummachine-bridge/src/api`, regenerate the bindings with
 
 Headless emulator (no window, no audio, nothing written to the AVD): `env -i HOME=$HOME PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:/usr/bin:/bin emulator -avd Medium_Phone_API_37.0 -no-window -no-audio -read-only -no-snapshot -no-boot-anim -gpu swiftshader_indirect`, then `adb wait-for-device` and poll `sys.boot_completed`. Logcat lines tagged `flutter` carry `DM engine:` (the audio device) and `DM message:` (the status line).
 
+## Try it on your phone (about 10 minutes)
+
+You need an Android phone (8.0 or newer, 64-bit), a USB cable and alien-blue. Nothing leaves the phone; you read the log over USB.
+
+1. Developer mode, once: Settings, About phone, tap Build number seven times; Settings, System, Developer options, USB debugging on; plug the phone into alien-blue and allow "USB debugging" (tick "Always allow"). `adb devices` must list the phone with `device` after its serial (not `unauthorized`).
+2. Install the prebuilt arm64 release (22.2 MB, SHA-256 `06600010dc35770c1d8cc5c82b58dc30979c82b408f0a6b26a8e619bbdf61556`; it was built from 211f951):
+   ```sh
+   adb install -r ~/dm-android-apk/drummachine-0.0.1-arm64-release.apk
+   adb logcat -c
+   adb shell am start -n app.songnotes.drummachine/.MainActivity
+   adb logcat -s flutter:I        # leave running; Ctrl-C when done
+   ```
+   If that file is gone, rebuild it from `app/` with the commands under "Build and run" (`./copy-libcxx.sh`, `flutter pub get`, `flutter build apk --release --target-platform android-arm64`; the APK lands in `app/build/app/outputs/flutter-apk/app-release.apk`, about a minute after the first build).
+3. Check, in this order: the log prints `DM engine: cpal AAudio: ...` (the phone's output opened; if it prints an error or the app closes at start, send `adb logcat -d | tail -80`); tap pads, you should hear them; press play, the loop strip's playhead moves and the beat sounds; tap a step in the strip to toggle it; tap the BPM number, type a tempo, Set; hold two or three pads with different fingers; rotate the phone; menu, Save project, then swipe the app away and reopen it, the project should come back; menu, Export mix writes `mix.wav` (the log prints its path).
+4. Remove it afterwards with `adb uninstall app.songnotes.drummachine`.
+
+### What to report back
+
+- Touch-to-sound latency: how it feels (instant, slightly late, clearly late) when you play a beat at normal speed, on speakers or wired headphones, and say which. This app has no built-in latency counter yet. For a number, run the spike 7 tap test in [spikes/android-bridge-phone.md](spikes/android-bridge-phone.md) on the same phone (it prints a measured touch-to-sound figure); that figure decides whether the Flutter pointer path is good enough or the pad grid needs a native touch view.
+- Any dropouts, clicks or crackle while the loop plays, and whether they change with the tempo or with several pads held.
+- Whether several fingers play several pads, and whether a finger sliding between pads misbehaves.
+- The phone model and Android version, and the `DM engine:` log line.
+
 ## What was checked
 
 - Rust: the bridge's integration test drives the API on a silent engine on Linux; the session tests cover the touch API.
