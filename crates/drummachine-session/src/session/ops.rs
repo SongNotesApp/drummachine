@@ -1,14 +1,14 @@
 //! Editing the project from the interface: sounds, chains, steps, tempo, passes, files and pad keys. Each edit that changes what plays
 //! rebuilds the scene (off the audio thread) and swaps it in; a failed edit leaves the project as it was and sets the message.
 
-use super::{Session, View};
+use super::{Session, View, history};
 use drummachine_core::edit;
 use drummachine_core::file;
 use drummachine_core::hotkeys::{BindError, Modifiers, PadId};
 use drummachine_core::model::{Origin, Param, PassId};
 use drummachine_core::quantize::Grid;
 use drummachine_core::render::{RenderSpec, Tail, Target, render};
-use drummachine_core::{CoreError, ExportFormat, KeyId, Trigger};
+use drummachine_core::{CoreError, ExportFormat, KeyId, RemovedPad, Resnapped, Trigger};
 use std::path::Path;
 use weirdnet_media::ffmpeg::Exec;
 
@@ -28,16 +28,24 @@ fn key_id(s: &Session, pad: usize) -> Result<KeyId, CoreError> {
 }
 
 impl Session {
-    /// Runs an edit that changes the project, then rebuilds what plays. The project is put back if the edit or the rebuild fails.
-    fn edit<T>(&mut self, f: impl FnOnce(&mut Session) -> Result<T, CoreError>) -> Result<T, CoreError> {
+    /// Runs an edit that changes the project, then rebuilds what plays. The project is put back if the edit or the rebuild fails;
+    /// otherwise the project as it was is kept for undo under `what`.
+    fn edit<T>(&mut self, what: &str, f: impl FnOnce(&mut Session) -> Result<T, CoreError>) -> Result<T, CoreError> {
+        self.edit_keeping(what, false, f)
+    }
+
+    /// [`Session::edit`] for a change that moves pad keys too (adding or removing a pad, `keys`): undo puts the keys back with it.
+    fn edit_keeping<T>(&mut self, what: &str, keys: bool, f: impl FnOnce(&mut Session) -> Result<T, CoreError>) -> Result<T, CoreError> {
         if let Some(e) = self.refused() {
             return Err(e);
         }
         let before = self.project.clone();
+        let filed = keys.then(|| self.filed_keys());
         let result = f(self).and_then(|v| self.resync().map(|()| v));
         match result {
             Ok(v) => {
                 self.dirty = true;
+                self.remember(what, before, filed);
                 Ok(v)
             }
             Err(e) => {
@@ -53,7 +61,7 @@ impl Session {
 
     /// Sets the tempo. A recording in progress is discarded: its ticks would not match the new loop length.
     pub fn set_bpm(&mut self, bpm: f64) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit(history::TEMPO, |s| {
             s.discard_recording();
             s.project.set_tempo(bpm)
         })
@@ -146,7 +154,7 @@ impl Session {
     }
 
     pub fn set_pad_count(&mut self, count: usize) -> Result<(), CoreError> {
-        let r = self.edit(|s| {
+        let r = self.edit("the pad count change", |s| {
             s.discard_recording();
             s.project.set_pad_count(count)
         });
@@ -154,8 +162,92 @@ impl Session {
         r
     }
 
+    /// Sets the step resolution, the loop's steps per bar (1/16 is 16): the strip, the keyboard's snap and what plays follow it.
+    /// Loop steps off a coarser grid move to its nearest step (see `Project::set_resolution`); recorded passes are left as played.
+    pub fn set_resolution(&mut self, grid: Grid) -> Result<Resnapped, CoreError> {
+        let r = self.edit("the steps per bar change", |s| s.project.set_resolution(grid))?;
+        let mut m = format!("{}: {} steps a bar", grid.name(), self.project.loop_.steps_per_bar());
+        if r.moved > 0 {
+            m += &format!(", {} loop steps moved to the new grid", r.moved);
+        }
+        if r.merged > 0 {
+            m += &format!(", {} landed on another and merged", r.merged);
+        }
+        self.message = Some(m);
+        Ok(r)
+    }
+
+    /// The step resolution, when it is one of the offered grids.
+    pub fn resolution(&self) -> Option<Grid> {
+        self.project.loop_.resolution()
+    }
+
+    /// Adds a pad at the end: empty, or with the WAV at `path` as its sound (the pad is named after the file). The other pads keep
+    /// their keys; the new one gets the first key of the default layout that no pad has. Returns its index.
+    pub fn add_pad(&mut self, path: Option<&Path>) -> Result<usize, CoreError> {
+        let sound = match path {
+            Some(p) => {
+                let bytes = std::fs::read(p).inspect_err(|e| self.message = Some(e.to_string()))?;
+                let name = p.file_stem().and_then(|n| n.to_str()).unwrap_or("Sound").to_string();
+                Some((bytes, name, Origin::Disk(p.display().to_string())))
+            }
+            None => None,
+        };
+        let map = self.tracker.map().clone();
+        self.edit_keeping("adding the pad", true, |s| {
+            s.settings.remember_project(&s.project_id, &s.project, &map);
+            let key = s.project.add_pad(sound.as_ref().map_or("", |(_, name, _)| name.as_str()))?;
+            if let Some((bytes, name, origin)) = sound {
+                edit::load_sound(&mut s.project, s.store.as_mut(), key, &name, &bytes, Some(origin))?;
+            }
+            Ok(())
+        })?;
+        let pad = self.pad_count() - 1;
+        self.rebuild_keys();
+        let mut map = self.tracker.map().clone();
+        if map.key_of(PadId(pad as u16)).is_none() {
+            let defaults = drummachine_core::hotkeys::HotkeyMap::default_qwerty(32);
+            let free = (0..32).filter_map(|p| defaults.key_of(PadId(p))).find(|k| map.pad_for(k).is_none()).map(str::to_string);
+            if let Some(k) = free {
+                let _ = map.bind(&k, PadId(pad as u16));
+            }
+        }
+        self.tracker.set_map(map.clone(), &mut self.scratch);
+        self.dispatch();
+        self.settings.remember_project(&self.project_id, &self.project, &map);
+        self.save_settings();
+        let key = map.key_of(PadId(pad as u16)).map_or("no key".to_string(), str::to_uppercase);
+        self.message = Some(format!("Added pad {} ({}), key {key}", pad + 1, self.pad_label(pad)));
+        Ok(pad)
+    }
+
+    /// Removes pad `pad` with its loop steps and its hits in recorded passes (the passes stay on the timeline). The pads after it
+    /// move up one and keep their keys. A recording in progress is dropped. Undo brings it all back.
+    pub fn remove_pad(&mut self, pad: usize) -> Result<RemovedPad, CoreError> {
+        let label = self.key_at(pad).map(|_| self.pad_label(pad).to_string()).unwrap_or_default();
+        let map = self.tracker.map().clone();
+        let r = self.edit_keeping("removing the pad", true, |s| {
+            let key = key_id(s, pad)?;
+            s.discard_recording();
+            s.settings.remember_project(&s.project_id, &s.project, &map);
+            s.project.remove_pad(key)
+        })?;
+        self.cancel_learn();
+        self.touched.clear();
+        self.mouse_pad = None;
+        self.sounding.clear();
+        self.rebuild_keys();
+        self.save_settings();
+        let mut m = format!("Removed pad {} ({label})", pad + 1);
+        if r.loop_hits + r.pass_hits > 0 {
+            m += &format!(" with {} loop steps and {} hits in {} passes", r.loop_hits, r.pass_hits, r.passes);
+        }
+        self.message = Some(m + ": Undo brings it back");
+        Ok(r)
+    }
+
     pub fn set_loop_shape(&mut self, beats: u16, subdivision: u8) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit("the loop length change", |s| {
             s.discard_recording();
             s.project.set_loop_shape(beats, subdivision)
         })
@@ -163,7 +255,7 @@ impl Session {
 
     /// Switches loop step `step` of pad `pad` on or off and returns whether it is on.
     pub fn toggle_step(&mut self, pad: usize, step: u32) -> Result<bool, CoreError> {
-        self.edit(|s| {
+        self.edit("the step", |s| {
             let key = key_id(s, pad)?;
             s.project.toggle_step(key, step)
         })
@@ -174,14 +266,14 @@ impl Session {
     }
 
     pub fn rename_pad(&mut self, pad: usize, label: &str) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit("the rename", |s| {
             let key = key_id(s, pad)?;
             edit::set_label(&mut s.project, key, label)
         })
     }
 
     pub fn set_trigger(&mut self, pad: usize, trigger: Trigger) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit("the trigger change", |s| {
             let key = key_id(s, pad)?;
             edit::set_trigger(&mut s.project, key, trigger)
         })
@@ -190,7 +282,7 @@ impl Session {
     /// Turns follow-tempo on or off for pad `pad`'s sound (see `edit::set_follow_tempo`).
     pub fn toggle_follow(&mut self, pad: usize) -> Result<(), CoreError> {
         let on = !self.pad_follows(pad);
-        self.edit(|s| {
+        self.edit("follow tempo", |s| {
             let key = key_id(s, pad)?;
             edit::set_follow_tempo(&mut s.project, key, on, drummachine_core::model::StretchQuality::Good)
         })?;
@@ -214,7 +306,7 @@ impl Session {
         let bytes = std::fs::read(path)?;
         let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Sound").to_string();
         let origin = Origin::Disk(path.display().to_string());
-        self.edit(|s| {
+        self.edit("loading the sound", |s| {
             let key = key_id(s, pad)?;
             edit::load_sound(&mut s.project, s.store.as_mut(), key, &name, &bytes, Some(origin)).map(|_| ())
         })?;
@@ -223,7 +315,7 @@ impl Session {
     }
 
     pub fn clear_sound(&mut self, pad: usize) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit("clearing the sound", |s| {
             let key = key_id(s, pad)?;
             edit::clear_sound(&mut s.project, key)
         })
@@ -231,35 +323,35 @@ impl Session {
 
     /// Adds the plugin `plugin` to the end of pad `pad`'s chain.
     pub fn add_plugin(&mut self, pad: usize, plugin: &str) -> Result<usize, CoreError> {
-        self.edit(|s| {
+        self.edit("adding the plugin", |s| {
             let key = key_id(s, pad)?;
             edit::add_plugin(&mut s.project, &s.registry, key, plugin)
         })
     }
 
     pub fn remove_plugin(&mut self, pad: usize, index: usize) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit("removing the plugin", |s| {
             let key = key_id(s, pad)?;
             edit::remove_plugin(&mut s.project, key, index)
         })
     }
 
     pub fn move_plugin(&mut self, pad: usize, from: usize, to: usize) -> Result<(), CoreError> {
-        self.edit(|s| {
+        self.edit("moving the plugin", |s| {
             let key = key_id(s, pad)?;
             edit::move_plugin(&mut s.project, key, from, to)
         })
     }
 
     pub fn toggle_bypass(&mut self, pad: usize, index: usize) -> Result<bool, CoreError> {
-        self.edit(|s| {
+        self.edit("the bypass", |s| {
             let key = key_id(s, pad)?;
             edit::toggle_bypass(&mut s.project, key, index)
         })
     }
 
     pub fn nudge_param(&mut self, pad: usize, index: usize, name: &str, direction: i32) -> Result<Param, CoreError> {
-        self.edit(|s| {
+        self.edit(history::SETTING, |s| {
             let key = key_id(s, pad)?;
             edit::nudge_param(&mut s.project, &s.registry, key, index, name, direction)
         })
@@ -283,6 +375,7 @@ impl Session {
         if self.refused().is_some() {
             return;
         }
+        self.checkpoint("the snap change");
         self.project.quantize.enabled = on;
         self.dirty = true;
     }
@@ -291,6 +384,7 @@ impl Session {
         if self.refused().is_some() {
             return;
         }
+        self.checkpoint("the snap grid change");
         self.project.quantize.grid = grid;
         self.dirty = true;
     }
@@ -326,10 +420,12 @@ impl Session {
         if self.refused().is_some() {
             return false;
         }
-        if self.project.undo_last_pass().is_none() {
+        if self.project.passes.is_empty() {
             self.message = Some("No pass to undo".into());
             return false;
         }
+        self.checkpoint("removing the newest pass");
+        self.project.undo_last_pass();
         self.after_pass_change("Removed the newest pass");
         true
     }
@@ -338,9 +434,11 @@ impl Session {
         if self.refused().is_some() {
             return false;
         }
-        if !self.project.delete_pass(id) {
+        if self.project.pass(id).is_none() {
             return false;
         }
+        self.checkpoint("removing the pass");
+        self.project.delete_pass(id);
         self.after_pass_change("Removed the pass");
         true
     }
@@ -350,6 +448,7 @@ impl Session {
             return false;
         }
         let Some(now) = self.project.pass(id).map(|p| !p.muted) else { return false };
+        self.checkpoint(if now { "muting the pass" } else { "unmuting the pass" });
         self.project.set_pass_muted(id, now);
         self.after_pass_change(if now { "Muted the pass" } else { "Unmuted the pass" });
         true
@@ -361,6 +460,7 @@ impl Session {
             return false;
         }
         let Some(id) = self.project.last_pass().map(|p| p.id) else { return false };
+        self.checkpoint("snapping the pass again");
         let moved = self.project.requantize_pass(id).unwrap_or(0);
         self.after_pass_change(&format!("Snapped again: {moved} hits moved"));
         true
@@ -372,6 +472,7 @@ impl Session {
             return false;
         }
         let Some(id) = self.project.last_pass().map(|p| p.id) else { return false };
+        self.checkpoint("committing the pass");
         self.project.commit_pass(id);
         self.after_pass_change("The newest pass is committed");
         true
@@ -454,6 +555,7 @@ impl Session {
         self.stop();
         self.discard_recording();
         self.project = project;
+        self.clear_history();
         self.store = Box::new(store);
         self.folder = Some(dir.to_path_buf());
         self.project_id = dir.display().to_string();

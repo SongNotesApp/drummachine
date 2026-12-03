@@ -63,6 +63,7 @@ impl Session {
             let _ = self.resync();
             return Err(e);
         }
+        self.clear_history();
         self.sounding.clear();
         self.rebuild_keys();
         self.dirty = false;

@@ -128,6 +128,7 @@ impl Session {
             return;
         }
         let hits = active.recorder.finish();
+        self.checkpoint("the recorded pass");
         let id = self.project.append_pass(hits, active.loop_beats);
         self.dirty = true;
         self.view = View::Pass;

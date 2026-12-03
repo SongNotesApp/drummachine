@@ -975,3 +975,174 @@ fn a_follower_takes_the_hosts_project_and_sounds_and_cannot_edit() {
     member.session.set_read_only(None);
     member.session.toggle_step(0, 5).unwrap();
 }
+
+// ---- steps per bar, adding and removing pads, undo ----------------------------------------------------------------------------
+
+#[test]
+fn the_steps_per_bar_change_the_strip_and_the_snap_and_undo_takes_it_back() {
+    let mut r = rig(false);
+    let on: Vec<u32> = (0..16).filter(|s| r.session.step_is_on(0, *s)).collect();
+    let m = r.session.set_resolution(Grid::ThirtySecond).unwrap();
+    assert_eq!(m, drummachine_core::Resnapped::default(), "a finer grid moves nothing");
+    assert_eq!(
+        (r.session.project().loop_.steps(), r.session.resolution(), r.session.project().quantize.grid),
+        (32, Some(Grid::ThirtySecond), Grid::ThirtySecond)
+    );
+    assert_eq!(r.session.message(), Some("1/32: 32 steps a bar"));
+    for s in &on {
+        assert!(r.session.step_is_on(0, s * 2), "step {s} is now step {}", s * 2);
+    }
+    assert!(r.session.toggle_step(0, 31).unwrap());
+    assert!(r.session.undo());
+    assert!(!r.session.step_is_on(0, 31));
+    assert!(r.session.undo());
+    assert_eq!((r.session.project().loop_.steps(), r.session.resolution()), (16, Some(Grid::Sixteenth)));
+    assert_eq!(r.session.message(), Some("Undid the steps per bar change"));
+    r.session.set_resolution(Grid::EighthTriplet).unwrap();
+    assert_eq!(r.session.project().loop_.steps(), 12);
+}
+
+#[test]
+fn a_press_recorded_at_thirty_two_steps_a_bar_snaps_to_that_grid() {
+    let mut r = rig_with(false, true);
+    r.session.set_resolution(Grid::ThirtySecond).unwrap();
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(32_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    let hit = r.session.project().passes[0].hits.iter().copied().find(|h| h.raw_at.is_some()).expect("the press");
+    let raw = hit.raw_at.unwrap();
+    assert_eq!(hit.at % 120, 0, "on the 1/32 grid: {hit:?}");
+    assert!(hit.at.abs_diff(raw) <= 60, "the nearest 1/32 step: {hit:?}");
+    assert_ne!(hit.at % 240, 0, "a step the 1/16 grid does not have (press at tick {raw})");
+}
+
+#[test]
+fn an_added_pad_gets_a_free_key_and_one_from_a_wav_gets_its_sound_and_name() {
+    let dir = temp_dir("addpad");
+    let mut r = rig(false);
+    r.session = r.session.with_settings(Settings::default(), Some(dir.join("settings.json")), None);
+    let before: Vec<Option<String>> = (0..8).map(|i| r.session.pad_key(i).map(str::to_string)).collect();
+    assert_eq!(r.session.add_pad(None).unwrap(), 8);
+    assert_eq!(r.session.pad_count(), 9);
+    assert!(!r.session.pad_has_sound(8));
+    let key = r.session.pad_key(8).expect("a key").to_string();
+    assert!(!before.contains(&Some(key.clone())), "a key no other pad has: {key}");
+    assert_eq!((0..8).map(|i| r.session.pad_key(i).map(str::to_string)).collect::<Vec<_>>(), before);
+    r.session.key_down(&key, NONE, false);
+    assert!(r.session.is_lit(8));
+    r.session.key_up(&key, NONE);
+
+    let sound = r.session.project().instruments[0].source;
+    let wav = dir.join("Rimshot.wav");
+    std::fs::write(&wav, r.session.sound(&sound).unwrap()).unwrap();
+    assert_eq!(r.session.add_pad(Some(&wav)).unwrap(), 9);
+    assert_eq!(r.session.pad_label(9), "Rimshot");
+    assert!(r.session.pad_has_sound(9));
+    assert_ne!(r.session.pad_key(9), Some(key.as_str()));
+    assert!(r.session.add_pad(Some(&dir.join("missing.wav"))).is_err());
+    assert_eq!(r.session.pad_count(), 10, "a failed add adds nothing");
+    // the keys are kept with the project in the settings file
+    let saved = Settings::load(&dir.join("settings.json")).unwrap();
+    assert_eq!(saved.project_keys.values().next().unwrap().len(), 10);
+    assert!(r.session.undo() && r.session.undo());
+    assert_eq!(r.session.pad_count(), 8);
+    // loading a sound into an existing pad still works
+    r.session.load_sound_file(2, &wav).unwrap();
+    assert_eq!(r.session.message(), Some("Loaded Rimshot on pad 3"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn removing_a_pad_takes_its_steps_and_hits_and_the_others_keep_their_keys_until_undo() {
+    let mut r = rig_with(false, true);
+    let keys: Vec<String> = (0..8).map(|i| r.session.pad_key(i).unwrap().to_string()).collect();
+    let labels: Vec<String> = (0..8).map(|i| r.session.pad_label(i).to_string()).collect();
+    // a pass with hits on pad 2 and pad 5
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap(&keys[1]);
+    r.tap(&keys[4]);
+    r.run(LOOP_FRAMES + 2_000);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    let snare = r.session.key_at(1).unwrap();
+    let steps = r.session.project().loop_.hits.iter().filter(|h| h.key == snare).count();
+    assert!(steps > 0);
+    let before = r.session.project().clone();
+
+    let gone = r.session.remove_pad(1).unwrap();
+    // the pass holds the loop's steps it played over (overdub) and the tap
+    assert_eq!((gone.loop_hits, gone.pass_hits, gone.passes), (steps, steps + 1, 1));
+    assert_eq!(r.session.pad_count(), 7);
+    assert!(r.session.message().unwrap().starts_with(&format!("Removed pad 2 ({})", labels[1])));
+    let clap = r.session.key_at(3).unwrap();
+    assert!(r.session.project().passes[0].hits.iter().any(|h| h.key == clap && h.raw_at.is_some()), "the other pad's hit stays");
+    assert!(r.session.project().passes[0].hits.iter().all(|h| h.key != snare));
+    for i in 1..7 {
+        assert_eq!(r.session.pad_label(i), labels[i + 1]);
+        assert_eq!(r.session.pad_key(i), Some(keys[i + 1].as_str()), "pad {} keeps its key", labels[i + 1]);
+    }
+    r.session.key_down(&keys[1], NONE, false);
+    assert!((0..7).all(|i| !r.session.is_lit(i)), "the removed pad's key plays nothing");
+    r.session.key_up(&keys[1], NONE);
+
+    assert!(r.session.undo());
+    assert_eq!(r.session.project(), &before);
+    assert_eq!((0..8).map(|i| r.session.pad_key(i).unwrap().to_string()).collect::<Vec<_>>(), keys);
+    while r.session.pad_count() > 1 {
+        r.session.remove_pad(0).unwrap();
+    }
+    assert!(r.session.remove_pad(0).is_err());
+    assert_eq!(r.session.pad_count(), 1);
+}
+
+#[test]
+fn undo_covers_steps_sounds_passes_and_snap_but_not_a_rebind_and_merges_nudges() {
+    let mut r = rig(false);
+    assert!(!r.session.undo());
+    assert_eq!(r.session.message(), Some("Nothing to undo"));
+    let bpm = r.session.bpm();
+    for _ in 0..5 {
+        r.session.nudge_bpm(1).unwrap();
+    }
+    assert_eq!(r.session.undo_depth(), 1, "quick nudges are one change");
+    assert!(r.session.undo());
+    assert_eq!(r.session.bpm(), bpm);
+    let snap = r.session.project().quantize.enabled;
+    r.session.set_snap(!snap);
+    r.session.toggle_step(0, 1).unwrap();
+    r.session.begin_learn(0);
+    r.session.key_down("m", NONE, false);
+    assert_eq!(r.session.undo_label(), Some("the step"));
+    assert!(r.session.undo());
+    assert_eq!(r.session.pad_key(0), Some("m"), "the rebind stays");
+    assert!(r.session.undo());
+    assert_eq!(r.session.project().quantize.enabled, snap);
+    for i in 0..(MAX_UNDO + 5) {
+        r.session.toggle_step(1, (i % 16) as u32).unwrap();
+    }
+    assert_eq!(r.session.undo_depth(), MAX_UNDO);
+}
+
+#[test]
+fn a_follower_takes_pads_added_or_removed_and_the_steps_per_bar() {
+    let mut host = rig(false);
+    let mut member = rig_empty();
+    member.session.set_read_only(Some("following the host".into()));
+    host.session.set_resolution(Grid::ThirtySecond).unwrap();
+    host.session.remove_pad(3).unwrap();
+    host.session.add_pad(None).unwrap();
+    host.session.toggle_step(7, 31).unwrap();
+    let p = host.session.project().clone();
+    for s in member.session.missing_sounds(&p) {
+        member.session.put_sound(&host.session.sound(&s).unwrap()).unwrap();
+    }
+    member.session.follow(p).unwrap();
+    assert_eq!((member.session.pad_count(), member.session.project().loop_.steps()), (8, 32));
+    assert!(member.session.step_is_on(7, 31));
+    assert!(member.session.remove_pad(0).is_err() && member.session.add_pad(None).is_err() && member.session.set_resolution(Grid::Eighth).is_err());
+    assert!(!member.session.undo(), "a follower has nothing to undo");
+}

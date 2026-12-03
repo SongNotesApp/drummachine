@@ -5,6 +5,7 @@
 //! Pieces: this file (input, transport, the clock), `recording` (arm, record a pass, wrap detection) and `ops` (editing, files, keys).
 
 mod follow;
+mod history;
 mod ops;
 mod recording;
 
@@ -18,6 +19,7 @@ use std::path::PathBuf;
 use weirdnet_audio_plugin::Registry;
 use weirdnet_media::ffmpeg::Exec;
 
+pub use history::MAX_UNDO;
 pub use ops::{Block, Conflict};
 pub use recording::RecState;
 
@@ -86,6 +88,7 @@ pub struct Session {
     clock: Box<dyn Fn(&Live) -> u64>,
     /// Why the project cannot be edited here (following someone else's session), if so.
     read_only: Option<String>,
+    history: Vec<history::Snapshot>,
 }
 
 impl Session {
@@ -129,6 +132,7 @@ impl Session {
             samples: Vec::new(),
             clock: Box::new(|live| live.engine().now_ns()),
             read_only: None,
+            history: Vec::new(),
         }
     }
 
@@ -327,7 +331,7 @@ impl Session {
                     None
                 }
                 "z" => {
-                    self.undo_pass();
+                    self.undo();
                     None
                 }
                 _ => None,

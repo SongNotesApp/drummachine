@@ -37,6 +37,8 @@ const DIM: u32 = 0x9aa3b2;
 const LINE: u32 = 0x333843;
 const STEP_ON: u32 = 0xe0a030;
 const STEP_OFF: u32 = 0x262a33;
+/// Off steps of every other beat, so beats read apart at 32 steps a bar.
+const STEP_OFF_ALT: u32 = 0x2e333e;
 const PLAYHEAD: u32 = 0x58c4dd;
 
 /// What the open parameter panel is about.
@@ -255,6 +257,13 @@ impl DrumMachine {
         });
     }
 
+    fn add_pad_from_wav(&mut self, cx: &mut Context<Self>) {
+        self.pick_paths(true, "Add a pad with a WAV sound", cx, move |this, path, _| {
+            let r = this.session.add_pad(Some(&path));
+            this.session.note(r);
+        });
+    }
+
     fn load_sound(&mut self, pad: usize, cx: &mut Context<Self>) {
         self.pick_paths(true, "Load a WAV sound", cx, move |this, path, _| {
             let r = this.session.load_sound_file(pad, &path);
@@ -416,8 +425,8 @@ impl DrumMachine {
             self.button("play", if playing { "Pause" } else { "Play" }, playing, BUTTON_ON, cx, |t, _| t.session.toggle_play()).into_any_element(),
             self.button("stop", "Stop", false, BUTTON_ON, cx, |t, _| t.session.stop()).into_any_element(),
             self.button("rec", rec_label, rec_on, REC, cx, |t, _| t.session.toggle_arm()).into_any_element(),
-            self.button("undo", "Undo pass", false, BUTTON_ON, cx, |t, _| {
-                t.session.undo_pass();
+            self.button("undo", "Undo", false, BUTTON_ON, cx, |t, _| {
+                t.session.undo();
             })
             .into_any_element(),
             div().w(px(8.0)).into_any_element(),
@@ -536,7 +545,32 @@ impl DrumMachine {
             .p_2()
             .rounded_md()
             .bg(rgb(PANEL))
-            .child(div().text_sm().text_color(rgb(TEXT)).whitespace_nowrap().text_ellipsis().child(s.pad_label(i).to_string()))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .text_color(rgb(TEXT))
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(s.pad_label(i).to_string()),
+                    )
+                    .child(
+                        self.button(("remove-pad", i), "✕", false, BUTTON_ON, cx, move |t, _| {
+                            t.panel = None; // the pads after it move up one
+                            let r = t.session.remove_pad(i);
+                            t.session.note(r);
+                        })
+                        .text_xs()
+                        .flex_none(),
+                    ),
+            )
             .child(wave)
             .child(
                 div()
@@ -602,9 +636,39 @@ impl DrumMachine {
             )
     }
 
+    /// After the last pad: add an empty pad, or one with a WAV.
+    fn add_pad_tile(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("add-pad-tile")
+            .w(px(96.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(LINE))
+            .child(div().text_xs().text_color(rgb(DIM)).child("Add a pad"))
+            .child(
+                self.button("add-pad", "+ Empty", false, BUTTON_ON, cx, |t, _| {
+                    let r = t.session.add_pad(None);
+                    t.session.note(r);
+                })
+                .text_xs(),
+            )
+            .child(self.button("add-pad-wav", "+ From WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)).text_xs())
+    }
+
     fn panel_view(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let panel = self.panel?;
         let s = &self.session;
+        // undo (Ctrl+Z) can take away the pad a panel was open on
+        let (Panel::Add { pad } | Panel::Plugin { pad, .. }) = panel;
+        if pad >= s.pad_count() || matches!(panel, Panel::Plugin { index, .. } if index >= s.project().keys[pad].chain.len()) {
+            return None;
+        }
         let mut p = div().flex_none().flex().flex_row().flex_wrap().items_center().gap_2().mx_3().p_2().rounded_md().bg(rgb(PANEL));
         match panel {
             Panel::Add { pad } => {
@@ -703,19 +767,49 @@ impl DrumMachine {
         let steps = loop_.steps();
         let per_beat = u32::from(loop_.subdivision.max(1));
         let beats = u32::from(loop_.beats);
+        let per_bar = per_beat * u32::from(drummachine_core::BEATS_PER_BAR);
+        let resolution = loop_.resolution();
+        let mut steps_row = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .child(div().text_xs().text_color(rgb(DIM)).child("Loop strip"))
+            .child(div().w(px(12.0)))
+            .child(div().text_xs().text_color(rgb(DIM)).child("Steps per bar"));
+        for (gi, grid) in Grid::ALL.into_iter().enumerate() {
+            let label = format!("{} · {}", grid.name(), u32::from(grid.steps_per_beat()) * u32::from(drummachine_core::BEATS_PER_BAR));
+            steps_row = steps_row.child(
+                self.button(("resolution", gi), label, resolution == Some(grid), BUTTON_ON, cx, move |t, _| {
+                    let r = t.session.set_resolution(grid);
+                    t.session.note(r);
+                })
+                .text_xs(),
+            );
+        }
         let playhead = (s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
         let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().flex_none().h(px(self.session.loop_strip_height()));
         for i in 0..s.pad_count() {
             let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
             for step in 0..steps {
                 let on = s.step_is_on(i, step);
+                let beat = step / per_beat;
                 cells = cells.child(
                     div()
                         .id(("step", i * 1000 + step as usize))
                         .flex_1()
+                        .min_w(px(3.0))
                         .h(px(14.0))
                         .rounded_sm()
-                        .bg(rgb(if on { STEP_ON } else { STEP_OFF }))
+                        .when(step > 0 && step % per_bar == 0, |d| d.ml(px(3.0)))
+                        .bg(rgb(if on {
+                            STEP_ON
+                        } else if beat % 2 == 1 {
+                            STEP_OFF_ALT
+                        } else {
+                            STEP_OFF
+                        }))
                         .border_l_1()
                         .border_color(rgb(if step % per_beat == 0 { 0x555c6b } else { STEP_OFF }))
                         .cursor(CursorStyle::PointingHand)
@@ -770,17 +864,7 @@ impl DrumMachine {
                     .child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD))),
             );
         }
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .mx_3()
-            .p_2()
-            .rounded_md()
-            .bg(rgb(PANEL))
-            .child(div().text_xs().text_color(rgb(DIM)).child("Loop strip"))
-            .child(body)
-            .child(self.strip_handle(cx))
+        div().flex_none().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL)).child(steps_row).child(body).child(self.strip_handle(cx))
     }
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
@@ -944,6 +1028,7 @@ impl Render for DrumMachine {
         for i in 0..self.session.pad_count() {
             columns = columns.child(self.column(i, cx));
         }
+        columns = columns.child(self.add_pad_tile(cx));
         let stretching = self.session.stretching();
         let message = match (self.session.message(), stretching) {
             (Some(m), 0) => m.to_string(),
