@@ -92,6 +92,11 @@ pub struct DrumMachine {
     clip_sel: Option<usize>,
     /// The lane panel shows the arrangement instead of the timeline of passes.
     show_arrangement: bool,
+    /// The output watch's warning cell (muted, zero volume or a changed default output), when the device is watched.
+    pub(crate) output_watch: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
+    /// The warning shown in the title bar, and one dismissed (hidden until the warning changes).
+    output_warning: Option<String>,
+    dismissed_warning: Option<String>,
 }
 
 fn short(plugin: &str) -> &str {
@@ -128,6 +133,9 @@ impl DrumMachine {
             clip_drag: None,
             clip_sel: None,
             show_arrangement: false,
+            output_watch: None,
+            output_warning: None,
+            dismissed_warning: None,
         }
     }
 
@@ -167,6 +175,9 @@ impl DrumMachine {
                             cx.notify();
                         }
                         if n.is_multiple_of(25) && this.collab.tick(&mut this.session) {
+                            cx.notify();
+                        }
+                        if n.is_multiple_of(25) && this.poll_output_warning() {
                             cx.notify();
                         }
                         if crate::EXIT.load(std::sync::atomic::Ordering::Relaxed) {
@@ -413,7 +424,8 @@ impl DrumMachine {
                 }),
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.bar_pressed = false))
-            .child(div().flex_1().pl(px(12.0)).text_color(rgb(DIM)).child(title));
+            .child(div().flex_none().pl(px(12.0)).pr(px(12.0)).text_color(rgb(DIM)).child(title))
+            .child(div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap_1().children(self.warning_chip(cx)));
         if controls.minimize {
             bar = bar.child(self.control("–", cx, |w, _| w.minimize_window()));
         }
@@ -424,6 +436,62 @@ impl DrumMachine {
             bar = bar.child(self.control("×", cx, |_, cx| cx.quit()));
         }
         bar
+    }
+
+    /// Takes the output watch's latest warning; true when what the title bar shows changed.
+    fn poll_output_warning(&mut self) -> bool {
+        let Some(cell) = &self.output_watch else { return false };
+        let now = cell.lock().ok().and_then(|w| w.clone());
+        if now == self.output_warning {
+            return false;
+        }
+        if self.latency_log {
+            println!("output warning: {}", now.as_deref().unwrap_or("none"));
+        }
+        self.output_warning = now;
+        true
+    }
+
+    /// The output warning in the title bar (amber, with a dismiss button), unless dismissed.
+    fn warning_chip(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let w = self.output_warning.clone()?;
+        if self.dismissed_warning.as_ref() == Some(&w) {
+            return None;
+        }
+        let tip: SharedString = w.clone().into();
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .min_w_0()
+                .px_2()
+                .rounded_md()
+                .bg(rgb(0x4a3a1a))
+                .child(
+                    div()
+                        .id("output-warning")
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_xs()
+                        .text_color(rgb(0xf0c060))
+                        .child(format!("⚠ {w}"))
+                        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
+                )
+                .child(
+                    self.button("output-warning-dismiss", "Dismiss", false, BUTTON_ON, cx, move |t, _| {
+                        if t.latency_log {
+                            println!("output warning dismissed");
+                        }
+                        t.dismissed_warning = Some(w.clone());
+                    })
+                    .text_xs()
+                    .py(px(0.0)),
+                ),
+        )
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {

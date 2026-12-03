@@ -37,6 +37,10 @@ Click the BPM number in the header and type a tempo (digits and one point); Ente
 
 Drag the grip under the loop strip rows to change their height (the rows scroll when they do not all fit); double click the grip to go back to showing every pad row. The height is saved in the settings file (`loop_strip_height`) when you let go, and it is kept between runs. The default window is 1100 by 830 so the strip, the timeline and the status line all fit with the starter kit's eight pads.
 
+## The output warning
+
+When the default output is muted, at zero volume, or no longer the one the window started with, the title bar shows a plain amber warning that names it (for example "The default output (Speakers) is muted, so nothing is heard. Unmute it in your sound settings."). Its tooltip has the full text and Dismiss hides it until the warning changes. It reads the PipeWire default sink with `wpctl` every 2 s and changes nothing. With no `wpctl`, with no device output (`DRUMMACHINE_AUDIO=none`, `DRUMMACHINE_OUTPUT=none`), or with `DRUMMACHINE_OUTPUT_WATCH=0`, there is no warning.
+
 ## Export formats
 
 Export (header, or Ctrl+E) writes the format the file name's extension asks for: `.wav` (24-bit, always available), `.flac` (24-bit), `.mp3` (LAME, VBR about 190 kbit/s) and `.opus` (Ogg Opus, 160 kbit/s). The Format chip beside the Export button picks the extension the dialog suggests (WAV, FLAC, MP3, Opus). A pad's Export button works the same way. FLAC, MP3 and Opus run ffmpeg, found through `DRUMMACHINE_FFMPEG`, beside the program, then `PATH`; without it the status line says so and that WAV works, and no file is written. ffmpeg is never bundled. Mobile stays WAV.
@@ -114,6 +118,8 @@ Variables: `BUFFER` (device buffer frames), `TAPS`, `PROFILE=release`, `FAKE_DES
 `DRIVER=drive-steps-pads.sh scripts/virtual/run-app.sh OUT_DIR` runs the same harness with another driver: the Steps per bar buttons (1/32 says 32 steps a bar, 1/8T 12, back to 1/16, Ctrl+Z undoes), + Pad (pad 9 gets a free key), the ✕ on pad 2 and Undo bringing it back, and the saved keys. Its button positions are in `scripts/virtual/steps-pads-coords.sh` (client pixels of the 1100 by 830 window).
 
 `DRIVER=drive-bank.sh` checks the loop bank and the arrangement: Save loop twice (one bar, then two), + three times, Plays › Arrangement, ▶ on a clip, a drag and Ctrl+Z, a recording with a saved loop clicked in ("goes into the recording from bar 2", then "Recorded pass 1"), a load, and × with Undo. Its positions are in `scripts/virtual/bank-coords.sh`.
+
+`DRIVER=drive-output.sh` checks the output warning on the private PipeWire: none at start, a warning when the null sink is muted, none once unmuted, a warning when a second private sink becomes the default, and Dismiss.
 
 ## Latency
 

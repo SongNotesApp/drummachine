@@ -130,6 +130,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let output = if destination.uses_device() { Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref()) } else { Output::Clocked };
     let buffer = std::env::var("DRUMMACHINE_BUFFER").ok().and_then(|s| s.parse().ok());
+    // The muted or changed output warning: device outputs only; DRUMMACHINE_OUTPUT_WATCH=0 turns it off.
+    let watch_output = matches!(output, Output::Default | Output::PipeWire) && std::env::var("DRUMMACHINE_OUTPUT_WATCH").as_deref() != Ok("0");
     let latency_log = std::env::var_os("DRUMMACHINE_LATENCY_LOG").is_some() || std::env::var_os("DRUMMACHINE_LOG").is_some();
     let (live, mut audio) = audio::start(output, buffer, &project, store.as_ref())?;
     let status = format!(
@@ -207,7 +209,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         };
         cx.open_window(options, move |window, cx| {
-            let view = cx.new(|cx| app::DrumMachine::new(session, audio, status, tiling, latency_log, collab, cx));
+            let view = cx.new(|cx| {
+                let mut v = app::DrumMachine::new(session, audio, status, tiling, latency_log, collab, cx);
+                v.output_watch = watch_output.then(|| drummachine_desktop::output_watch::watch(Duration::from_secs(2)));
+                v
+            });
             window.set_window_title("SongNotes drum machine");
             window.focus(&view.focus_handle(cx), cx);
             view.update(cx, |v, cx| v.start(window, cx));

@@ -4,6 +4,7 @@
 //! events and draws.
 
 pub mod audio;
+pub mod output_watch;
 pub mod window;
 
 pub use drummachine_session::{layout, session};
