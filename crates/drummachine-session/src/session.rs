@@ -4,6 +4,7 @@
 //! The GPUI view only forwards events here and draws what it reads, so everything that matters is testable with a manual sink.
 //! Pieces: this file (input, transport, the clock), `recording` (arm, record a pass, wrap detection) and `ops` (editing, files, keys).
 
+mod follow;
 mod ops;
 mod recording;
 
@@ -83,6 +84,8 @@ pub struct Session {
     pending: Vec<Pending>,
     samples: Vec<f64>,
     clock: Box<dyn Fn(&Live) -> u64>,
+    /// Why the project cannot be edited here (following someone else's session), if so.
+    read_only: Option<String>,
 }
 
 impl Session {
@@ -125,6 +128,7 @@ impl Session {
             pending: Vec::new(),
             samples: Vec::new(),
             clock: Box::new(|live| live.engine().now_ns()),
+            read_only: None,
         }
     }
 

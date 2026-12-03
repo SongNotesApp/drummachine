@@ -913,3 +913,65 @@ fn a_tempo_given_as_text_is_applied_limited_or_refused() {
         assert!(r.session.bpm_editing().is_none());
     }
 }
+
+fn rig_empty() -> Rig {
+    let store = MemoryStore::new();
+    let project = drummachine_core::Project::new("following");
+    let config = SinkConfig::new(48_000, 2);
+    let (mut live, audio) = Live::new(config, EngineOptions::default()).unwrap();
+    live.set_project(&project, &store, &Registry::with_builtins()).unwrap();
+    let mut sink = ManualSink::new();
+    let running = sink.start(config, audio.into_render()).unwrap();
+    Rig { session: Session::new(live, project, Box::new(store), false), sink, _running: running }
+}
+
+#[test]
+fn a_follower_takes_the_hosts_project_and_sounds_and_cannot_edit() {
+    let mut host = rig(false);
+    let mut member = rig_empty();
+    member.session.set_read_only(Some("following the host".into()));
+    host.session.toggle_step(0, 3).unwrap();
+    let p = host.session.project().clone();
+
+    // the sounds come first; without them the project is refused
+    let missing = member.session.missing_sounds(&p);
+    assert!(!missing.is_empty());
+    assert!(member.session.follow(p.clone()).is_err());
+    for r in &missing {
+        let bytes = host.session.sound(r).unwrap();
+        assert_eq!(member.session.put_sound(&bytes).unwrap(), *r);
+    }
+    assert!(member.session.missing_sounds(&p).is_empty());
+    member.session.follow(p).unwrap();
+    assert_eq!(member.session.pad_count(), host.session.pad_count());
+    assert!(member.session.step_is_on(0, 3));
+    assert!(!member.session.is_dirty(), "following is not an edit of yours");
+
+    // read-only: edits are refused and say why; the project stays the host's
+    assert!(member.session.toggle_step(0, 5).is_err());
+    assert_eq!(member.session.message(), Some("Read only: following the host"));
+    assert!(member.session.set_bpm(150.0).is_err());
+    member.session.toggle_arm();
+    assert!(!member.session.is_armed(), "no recording while following");
+    assert!(!member.session.undo_pass());
+    assert!(!member.session.step_is_on(0, 5));
+    assert_eq!(member.session.bpm(), host.session.bpm());
+
+    // it still plays the host's loop, and a pad sounds
+    member.session.toggle_play();
+    let mut peak = 0.0f32;
+    for _ in 0..30 {
+        peak = peak.max(member.block(1000));
+    }
+    assert!(peak > 0.01, "the followed loop plays: {peak}");
+
+    // the host's next change arrives the same way
+    host.session.set_bpm(132.0).unwrap();
+    member.session.follow(host.session.project().clone()).unwrap();
+    assert_eq!(member.session.bpm(), 132.0);
+    assert!(member.session.is_playing(), "playback keeps going");
+
+    // back to editable
+    member.session.set_read_only(None);
+    member.session.toggle_step(0, 5).unwrap();
+}

@@ -30,6 +30,9 @@ fn key_id(s: &Session, pad: usize) -> Result<KeyId, CoreError> {
 impl Session {
     /// Runs an edit that changes the project, then rebuilds what plays. The project is put back if the edit or the rebuild fails.
     fn edit<T>(&mut self, f: impl FnOnce(&mut Session) -> Result<T, CoreError>) -> Result<T, CoreError> {
+        if let Some(e) = self.refused() {
+            return Err(e);
+        }
         let before = self.project.clone();
         let result = f(self).and_then(|v| self.resync().map(|()| v));
         match result {
@@ -277,11 +280,17 @@ impl Session {
 
     /// Turns snap on or off for recording and for re-quantising.
     pub fn set_snap(&mut self, on: bool) {
+        if self.refused().is_some() {
+            return;
+        }
         self.project.quantize.enabled = on;
         self.dirty = true;
     }
 
     pub fn set_grid(&mut self, grid: Grid) {
+        if self.refused().is_some() {
+            return;
+        }
         self.project.quantize.grid = grid;
         self.dirty = true;
     }
@@ -314,6 +323,9 @@ impl Session {
 
     /// Removes the newest pass (undo of a recording).
     pub fn undo_pass(&mut self) -> bool {
+        if self.refused().is_some() {
+            return false;
+        }
         if self.project.undo_last_pass().is_none() {
             self.message = Some("No pass to undo".into());
             return false;
@@ -323,6 +335,9 @@ impl Session {
     }
 
     pub fn delete_pass(&mut self, id: PassId) -> bool {
+        if self.refused().is_some() {
+            return false;
+        }
         if !self.project.delete_pass(id) {
             return false;
         }
@@ -331,6 +346,9 @@ impl Session {
     }
 
     pub fn toggle_pass_muted(&mut self, id: PassId) -> bool {
+        if self.refused().is_some() {
+            return false;
+        }
         let Some(now) = self.project.pass(id).map(|p| !p.muted) else { return false };
         self.project.set_pass_muted(id, now);
         self.after_pass_change(if now { "Muted the pass" } else { "Unmuted the pass" });
@@ -339,6 +357,9 @@ impl Session {
 
     /// Re-snaps the newest pass from its raw presses under the current grid and strength.
     pub fn requantize_last_pass(&mut self) -> bool {
+        if self.refused().is_some() {
+            return false;
+        }
         let Some(id) = self.project.last_pass().map(|p| p.id) else { return false };
         let moved = self.project.requantize_pass(id).unwrap_or(0);
         self.after_pass_change(&format!("Snapped again: {moved} hits moved"));
@@ -347,6 +368,9 @@ impl Session {
 
     /// Makes the snap of the newest pass permanent.
     pub fn commit_last_pass(&mut self) -> bool {
+        if self.refused().is_some() {
+            return false;
+        }
         let Some(id) = self.project.last_pass().map(|p| p.id) else { return false };
         self.project.commit_pass(id);
         self.after_pass_change("The newest pass is committed");
@@ -416,6 +440,9 @@ impl Session {
 
     /// Opens the project in `dir`. The current one is replaced; nothing changes if it cannot be opened.
     pub fn open(&mut self, dir: &Path) -> Result<(), CoreError> {
+        if let Some(e) = self.refused() {
+            return Err(e);
+        }
         let (project, store) = file::load(dir).inspect_err(|e| self.message = Some(e.to_string()))?;
         // Check it plays before letting go of the old one.
         let looped =

@@ -44,6 +44,9 @@ impl Session {
 
     /// Arms or disarms recording.
     pub fn toggle_arm(&mut self) {
+        if !self.armed && self.refused().is_some() {
+            return;
+        }
         self.armed = !self.armed;
         if self.armed && self.playing && self.at_start && self.rec.is_none() {
             self.start_recording();
