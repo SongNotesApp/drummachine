@@ -62,6 +62,12 @@ The values that stay read-only are readouts and states, not settings: the playhe
 
 The loop strip's **Bars** control sets how long the loop is: − and + move it by a bar, and clicking the number lets you type one (1 to 16; Enter applies, Escape or a click elsewhere cancels, and no pad plays while you type). That length is what plays and what the next recording takes. Each trip around a two-bar loop records one two-bar pass. A longer loop repeats the step pattern into the new bars, and a shorter one cuts the steps past its end (Undo brings them back). In Newest pass, the newest pass is repeated or cut to the new length, and the next pass builds on that. Passes already recorded keep the length they were played at. Song and Export WAV play every pass in turn, so three two-bar trips at 160 BPM export as about 9 s (plus the ring-out). The tempo field works the same way: typed values share one field mechanism (`Session::{begin_typing, apply_typed, typed}` with `Field`).
 
+## The loop bank and the arrangement
+
+The **Loop bank** sits to the right of the pads. **Save loop** copies the loop strip into it as "Loop N" (its steps, bars and steps per bar). A click on a saved loop loads it onto the strip (Undo takes that back). While a recording runs, a click instead puts the saved loop into the recording from the next bar, mixed with what plays: it is heard at once and kept in the pass. Clicked in the last bar of a trip, it starts the next trip while Record is still armed. A saved loop longer than what is left of the trip is cut at the trip's end. **+** adds a saved loop to the end of the arrangement, and **×** removes it from the bank, with its clips.
+
+The panel under the loop strip has two tabs, **Timeline** (the recorded passes) and **Arrangement**. The arrangement is one lane of clips, each a saved loop starting on a bar. Clips may overlap, and overlapping clips play mixed. Drag a clip to another bar, or click it for ◀ and ▶ (one bar earlier or later) and Remove. **Plays › Arrangement** plays it, looped over its length, and Export writes it while that view plays. The bank and the arrangement are part of the project: they are saved in the file, undone, and reach live followers and collab members with the rest of the project.
+
 ## Steps per bar
 
 The loop strip's **Steps per bar** buttons set how many cells a bar of four beats has: 1/4 (4), 1/8 (8), 1/16 (16, the starter and every older file), 1/32 (32), 1/8T (12) and 1/16T (24). The strip, the snap grid for recorded presses (the header's grid chip follows; it can still be set apart for recording) and what plays all follow. A finer grid keeps every step where it was (step 3 at 1/16 is step 6 at 1/32). A coarser one moves each step that is off its grid to the nearest step (a tie goes later; the loop end wraps to the start), and two steps of one pad that land together become one; the status line says how many moved. Recorded passes keep the exact positions they were played at. Beats are shaded in turn and bars have a gap, so 32 cells a bar stay readable; at the smallest window (760 wide) a cell at 1/32 is still about 20 pixels.
@@ -106,6 +112,8 @@ It writes `report.txt`, the app log and screenshots (of the virtual display only
 Variables: `BUFFER` (device buffer frames), `TAPS`, `PROFILE=release`, `FAKE_DESKTOP` (set `sway` to see the tiling controls).
 
 `DRIVER=drive-steps-pads.sh scripts/virtual/run-app.sh OUT_DIR` runs the same harness with another driver: the Steps per bar buttons (1/32 says 32 steps a bar, 1/8T 12, back to 1/16, Ctrl+Z undoes), + Pad (pad 9 gets a free key), the ✕ on pad 2 and Undo bringing it back, and the saved keys. Its button positions are in `scripts/virtual/steps-pads-coords.sh` (client pixels of the 1100 by 830 window).
+
+`DRIVER=drive-bank.sh` checks the loop bank and the arrangement: Save loop twice (one bar, then two), + three times, Plays › Arrangement, ▶ on a clip, a drag and Ctrl+Z, a recording with a saved loop clicked in ("goes into the recording from bar 2", then "Recorded pass 1"), a load, and × with Undo. Its positions are in `scripts/virtual/bank-coords.sh`.
 
 ## Latency
 

@@ -15,6 +15,7 @@
 - A key's **trigger** is `OneShot` (plays to its end) or `Gate` (stops when the hit's recorded length ends, with a 5 ms release).
 - The **loop** is a list of hits (key, tick, optional raw tick before snapping, optional length). `toggle_step` adds or removes the hit on a step.
 - A **pass** is a recorded take. The **timeline** places passes one after another. A muted pass is silent but keeps its place.
+- The **loop bank** holds saved loops (`SavedLoop`: a name and a copy of the loop's beats, steps per beat and hits; up to 64). The **arrangement** is one lane of clips (`Clip`: a saved loop and the bar it starts on; up to 256, bars up to 999). Clips may overlap and then mix. `LoopSource::Arrangement` plays it and `Target::Arrangement` exports it. Both are project fields left out of the file when empty, so older files open unchanged. Removing a saved loop removes its clips, and removing a pad drops its hits from saved loops.
 - **Quantize** snaps to the nearest grid tick (a tie goes later), with a strength from 0 to 1. A press just before the loop end wraps to tick 0.
 
 ## Audio and files
