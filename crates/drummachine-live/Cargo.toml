@@ -24,6 +24,8 @@ weirdnet-audio-stream.workspace = true
 rtrb.workspace = true
 weirdnet-audio-route.workspace = true
 weirdnet-audio-record.workspace = true
+weirdnet-audio-engine.workspace = true
+weirdnet-audio-plugin.workspace = true
 
 [dev-dependencies]
 drummachine-core.workspace = true

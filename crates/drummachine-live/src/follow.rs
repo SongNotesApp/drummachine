@@ -261,6 +261,19 @@ impl Follower {
         Some(i128::from(frame) + (s - at) * i128::from(rate) / 1_000_000_000)
     }
 
+    /// The absolute transport position (loops counted from the plan's frame) of a block that
+    /// began on loop frame `transport_frame` at local time `local_ns`, while following.
+    pub fn abs_of(&self, transport_frame: u64, local_ns: u64, rate: u32, loop_frames: u64) -> Option<u64> {
+        let expected = self.expected_at(i128::from(local_ns), rate)?;
+        if loop_frames == 0 {
+            return Some(expected.max(0) as u64);
+        }
+        let l = i128::from(loop_frames);
+        let t = i128::from(transport_frame);
+        let loops = (expected - t + l / 2).div_euclid(l);
+        Some((loops * l + t).max(0) as u64)
+    }
+
     /// Decides what to tell the engine now, from its last block's timing.
     pub fn step(&mut self, o: &Observed) -> Option<Action> {
         let rate = o.sample_rate.max(1);
@@ -313,6 +326,32 @@ impl Follower {
         }
         self.settled = true;
         None
+    }
+}
+
+/// Counts loops in the engine's loop-wrapped transport frame when not following: a jump back
+/// by more than half a loop is a wrap; a small one is a locate.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Unwrap {
+    last: u64,
+    base: u64,
+}
+
+impl Unwrap {
+    /// The absolute position for this block's `transport_frame`.
+    pub fn abs(&mut self, transport_frame: u64, playing: bool, loop_frames: u64) -> u64 {
+        if !playing {
+            *self = Unwrap::default();
+            return transport_frame;
+        }
+        let half = loop_frames / 2;
+        if transport_frame + half < self.last {
+            self.base += loop_frames;
+        } else if transport_frame > self.last + half && self.base >= loop_frames {
+            self.base -= loop_frames;
+        }
+        self.last = transport_frame;
+        self.base + transport_frame
     }
 }
 
@@ -507,6 +546,21 @@ mod tests {
         // instance: it had to correct.
         assert!(a.follower.corrections >= 1, "{} {}", a.follower.corrections, b.follower.corrections);
         assert!(a.follower.clock().known() && b.follower.clock().known());
+    }
+
+    #[test]
+    fn unwrap_tells_a_wrap_from_a_locate() {
+        let mut u = Unwrap::default();
+        assert_eq!(u.abs(90_000, true, 96_000), 90_000);
+        assert_eq!(u.abs(1_000, true, 96_000), 97_000, "a wrap");
+        assert_eq!(u.abs(900, true, 96_000), 96_900, "a small locate back stays in the loop");
+        assert_eq!(u.abs(95_900, true, 96_000), 95_900, "a locate back across the loop start");
+        assert_eq!(u.abs(5, false, 96_000), 5);
+        let mut f = Follower::new(128);
+        f.on_message(&Transport::Start { at_ns: 1_000_000_000, frame: 0, master_ns: 1_000_000_000 }, 1_000_000_000);
+        // 2.5 loops after the start, the engine shows half a loop in: 2 loops are counted.
+        assert_eq!(f.abs_of(48_000, 1_000_000_000 + 5_000_000_000, 48_000, 96_000), Some(2 * 96_000 + 48_000));
+        assert_eq!(f.abs_of(47_990, 1_000_000_000 + 5_000_000_000, 48_000, 96_000), Some(2 * 96_000 + 47_990));
     }
 
     #[test]

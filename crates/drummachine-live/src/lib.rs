@@ -12,11 +12,14 @@
 pub mod align;
 pub mod along;
 pub mod bus;
+pub mod clocked;
 pub mod consent;
 pub mod follow;
+pub mod headless;
 pub mod identity;
 pub mod instance;
 pub mod listen;
+pub mod master;
 pub mod stage;
 
 use bus::Ends;
@@ -75,6 +78,52 @@ pub enum Incoming {
     Project(Box<Project>, Vec<Vec<u8>>),
     /// A line for the log or the status bar.
     Note(String),
+    /// A follow-transport message from one of your own local masters, and when it arrived.
+    Transport(follow::Transport, std::time::Instant),
+}
+
+/// The follow-transport protocol.
+pub const TRANSPORT_PROTOCOL: &str = "/drummachine/transport";
+
+fn transport_protocol() -> ProtocolId {
+    ProtocolId::new(TRANSPORT_PROTOCOL, 1).expect("a valid protocol id")
+}
+
+type Trust = Arc<Mutex<Option<instance::Registry>>>;
+
+fn trusted(trust: &Trust, peer: &str) -> bool {
+    lock(trust).as_ref().is_some_and(|r| r.trusts(peer))
+}
+
+/// Takes follow-transport messages from the user's own local instances (the registry), and
+/// answers `Prepare` with the window's `Ready`.
+struct TransportService {
+    tx: Mutex<mpsc::Sender<Incoming>>,
+    trust: Trust,
+    ready: Arc<Mutex<Option<follow::Transport>>>,
+}
+
+impl Service for TransportService {
+    type Request = follow::Transport;
+    type Response = Option<follow::Transport>;
+
+    fn access(&self, _: &follow::Transport) -> Access {
+        Access::new("transport.follow")
+    }
+
+    async fn call(&self, who: Admitted, r: follow::Transport) -> Result<Option<follow::Transport>, ServiceError> {
+        let at = std::time::Instant::now();
+        let refuse = |c: &str| ServiceError::App { code: c.into(), message: c.into() };
+        if !trusted(&self.trust, who.user.as_deref().unwrap_or_default()) {
+            return Err(refuse("not-local"));
+        }
+        let answer = match r {
+            follow::Transport::Prepare { .. } => Some(lock(&self.ready).clone().ok_or(refuse("not-ready"))?),
+            _ => None,
+        };
+        let _ = lock(&self.tx).send(Incoming::Transport(r, at));
+        Ok(answer)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -171,6 +220,9 @@ pub struct LiveNet {
     dry_stop: Option<Arc<AtomicBool>>,
     last_loop: Arc<Mutex<along::LastLoop>>,
     along: [Option<AlongSlot>; bus::SLOTS],
+    trust: Trust,
+    ready: Arc<Mutex<Option<follow::Transport>>>,
+    out_stop: Option<Arc<AtomicBool>>,
     _streams: weirdnet_audio_stream::net::Server,
     _server: Server,
 }
@@ -192,6 +244,9 @@ impl LiveNet {
         let node = Arc::new(Node::start(&WEIRDNET, key.clone(), ncfg, Arc::new(Echo)).map_err(|e| e.to_string())?);
         let live = Arc::new(Mutex::new(Live::new(key, APP)));
         let sounds: Sounds = Arc::default();
+        let (tx, rx) = mpsc::channel();
+        let trust: Trust = Arc::default();
+        let ready: Arc<Mutex<Option<follow::Transport>>> = Arc::default();
         let server = Server::builder(&node)
             .service(&weirdnet_songnotes::live::protocol(), Arc::new(LiveService(live.clone())), Arc::new(authorizer()), SessionOptions::default())
             .service(
@@ -200,20 +255,31 @@ impl LiveNet {
                 Arc::new(authorizer()),
                 SessionOptions::default(),
             )
+            .service(
+                &transport_protocol(),
+                Arc::new(TransportService { tx: Mutex::new(tx.clone()), trust: trust.clone(), ready: ready.clone() }),
+                Arc::new(authorizer()),
+                SessionOptions::default(),
+            )
             .start()
             .map_err(|e| e.to_string())?;
         let hub = Arc::new(Hub::new());
         let auth_live = live.clone();
+        let auth_trust = trust.clone();
         let auth = move |peer: &PeerId, _: &StreamId| {
             let l = lock(&auth_live);
             let p = peer.to_string();
             // the host serves its roster; a member serves the people in the host's last feed (record-along: dry streams both ways)
-            if l.active() && l.people(0).iter().any(|m| m.user.as_str() == p) { Ok(()) } else { Err("not-member".to_string()) }
+            // and the user's own local instances and masters (the registry) may take any stream
+            if (l.active() && l.people(0).iter().any(|m| m.user.as_str() == p)) || trusted(&auth_trust, &p) {
+                Ok(())
+            } else {
+                Err("not-member".to_string())
+            }
         };
         let streams = weirdnet_audio_stream::net::serve(&node, hub.clone(), Arc::new(auth)).map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
         let client = Client::new(dialer.clone());
-        let (tx, rx) = mpsc::channel();
         drop(_guard);
         let net = LiveNet {
             live,
@@ -234,6 +300,9 @@ impl LiveNet {
             dry_stop: None,
             last_loop: Arc::default(),
             along: Default::default(),
+            trust,
+            ready,
+            out_stop: None,
             _streams: streams,
             _server: server,
         };
@@ -244,6 +313,15 @@ impl LiveNet {
     /// The weirdnet-net node (to open other streams on it).
     pub fn node(&self) -> &Arc<Node<String, String>> {
         &self.node
+    }
+
+    /// Spawn a task on this node's runtime.
+    pub fn spawn<F>(&self, f: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: std::future::Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.rt.spawn(f)
     }
 
     /// Run a future on this node's runtime.
@@ -662,5 +740,67 @@ impl LiveNet {
         if let Some(e) = &self.ends {
             let _ = lock(e).input.push(bus::Input::Gain { slot, gain, mute });
         }
+    }
+}
+
+/// Several local instances (P6e): registry trust, follow-transport and the device-output tap.
+impl LiveNet {
+    /// Trust the user's own local instances and masters listed in `registry`: they may send
+    /// follow-transport messages and take any stream.
+    pub fn trust_local(&self, registry: instance::Registry) {
+        *lock(&self.trust) = Some(registry);
+    }
+
+    /// What to answer a master's `Prepare` with (a [`follow::Transport::Ready`]).
+    pub fn set_ready(&self, ready: follow::Transport) {
+        *lock(&self.ready) = Some(ready);
+    }
+
+    /// Send a follow-transport message to a local instance at `addrs`; returns its answer.
+    pub fn transport(&self, peer: &str, addrs: &[String], msg: &follow::Transport) -> Result<Option<follow::Transport>, String> {
+        let user = UserId::parse(peer).map_err(|_| "bad peer id".to_string())?;
+        self.hint(&user, addrs);
+        let client = self.client.clone();
+        let peer = peer.to_string();
+        self.rt.block_on(async move {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let s =
+                    client.session::<follow::Transport, Option<follow::Transport>>(&peer, &transport_protocol()).await.map_err(|e| e.to_string())?;
+                s.call(msg).await.map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(|_| "no answer".to_string())?
+        })
+    }
+
+    /// Stream what the device plays, stamped with loop positions (stream [`along::OUT`]).
+    pub fn out_on(&mut self) -> Result<(), String> {
+        let ends = self.ends.clone().ok_or("no audio output")?;
+        self.out_off();
+        let meta = self.stage_meta(stage::StageKind::Mix).ok_or("no loop yet")?;
+        let (rate, ch) = {
+            let e = lock(&ends);
+            (e.sample_rate, e.channels)
+        };
+        let info = StreamInfo::pcm_f32(along::OUT, "Device out", rate, ch).with_meta(serde_json::to_vec(&meta).unwrap_or_default());
+        let publisher = Publisher::new(info);
+        self.hub.publish(&publisher);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.rt.spawn(along::pump_tap(ends, along::Tap::Out, publisher, None, stop.clone()));
+        self.out_stop = Some(stop);
+        Ok(())
+    }
+
+    /// Stop the device-output stream.
+    pub fn out_off(&mut self) {
+        if let Some(s) = self.out_stop.take() {
+            s.store(true, Ordering::Relaxed);
+            self.hub.remove(&StreamId::new(along::OUT));
+        }
+    }
+
+    /// Whether the device output is streamed.
+    pub fn out_streaming(&self) -> bool {
+        self.out_stop.is_some()
     }
 }

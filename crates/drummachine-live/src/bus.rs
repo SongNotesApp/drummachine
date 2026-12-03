@@ -37,6 +37,12 @@ pub struct Shared {
     pub dry_on: AtomicBool,
     /// Live input frames dropped because their slot had passed.
     pub late: AtomicU64,
+    /// Copy what goes to the device (your voices, collaborators and what you listen to: the
+    /// last thing in the block), with positions, into the device-output tap (P6e).
+    pub out_on: AtomicBool,
+    /// The device's output latency in frames: the device-output stream is stamped where its
+    /// audio is heard, this much after it leaves the block.
+    pub out_latency: AtomicU64,
 }
 
 impl Shared {
@@ -96,6 +102,9 @@ pub struct Ends {
     /// Your voices while [`Shared::dry_on`] and playing: each block's absolute start position and length, then its samples in `dry`.
     pub dry_at: Consumer<(u64, u32)>,
     pub dry: Consumer<f32>,
+    /// What goes to the device while [`Shared::out_on`] and playing, laid out like `dry_at` and `dry`.
+    pub out_at: Consumer<(u64, u32)>,
+    pub out: Consumer<f32>,
     /// Commands for the stream input.
     pub input: Producer<Input>,
     /// Buffers the audio thread is done with, to free here.
@@ -115,6 +124,8 @@ pub fn wrap(mut render: Render, sample_rate: u32, channels: u16) -> (Render, End
     let (mix_p, mut mix_c) = RingBuffer::<f32>::new(cap);
     let (mut dry_p, dry_c) = RingBuffer::<f32>::new(cap);
     let (mut dry_at_p, dry_at_c) = RingBuffer::<(u64, u32)>::new(1024);
+    let (mut out_p, out_c) = RingBuffer::<f32>::new(cap);
+    let (mut out_at_p, out_at_c) = RingBuffer::<(u64, u32)>::new(1024);
     let (input_p, mut input_c) = RingBuffer::<Input>::new(1024);
     let (mut spent_p, spent_c) = RingBuffer::<Vec<f32>>::new(4096);
     let mut sources: [Option<Source>; SLOTS] = Default::default();
@@ -191,35 +202,60 @@ pub fn wrap(mut render: Render, sample_rate: u32, channels: u16) -> (Render, End
             late += src.late;
         }
         s.late.store(late, Ordering::Relaxed);
-        if !s.listening.load(Ordering::Relaxed) {
-            started = false;
-            let n = mix_c.slots();
+        'mix: {
+            if !s.listening.load(Ordering::Relaxed) {
+                started = false;
+                let n = mix_c.slots();
+                if let Ok(c) = mix_c.read_chunk(n) {
+                    c.commit_all();
+                }
+                break 'mix;
+            }
+            if !started {
+                if mix_c.slots() < prebuffer {
+                    break 'mix;
+                }
+                started = true;
+            }
+            let n = out.len().min(mix_c.slots());
             if let Ok(c) = mix_c.read_chunk(n) {
+                let (a, b) = c.as_slices();
+                for (o, v) in out.iter_mut().zip(a.iter().chain(b.iter())) {
+                    *o += *v;
+                }
                 c.commit_all();
             }
-            return;
-        }
-        if !started {
-            if mix_c.slots() < prebuffer {
-                return;
+            s.played.fetch_add(n as u64, Ordering::Relaxed);
+            if n < out.len() {
+                s.underruns.fetch_add(1, Ordering::Relaxed);
+                started = false;
             }
-            started = true;
         }
-        let n = out.len().min(mix_c.slots());
-        if let Ok(c) = mix_c.read_chunk(n) {
-            let (a, b) = c.as_slices();
-            for (o, v) in out.iter_mut().zip(a.iter().chain(b.iter())) {
-                *o += *v;
-            }
-            c.commit_all();
-        }
-        s.played.fetch_add(n as u64, Ordering::Relaxed);
-        if n < out.len() {
-            s.underruns.fetch_add(1, Ordering::Relaxed);
-            started = false;
+        // the device-output tap: exactly what this block sends to the device
+        if let (true, Some(at)) = (s.out_on.load(Ordering::Relaxed), local)
+            && out_at_p.slots() > 0
+            && let Ok(chunk) = out_p.write_chunk_uninit(out.len())
+        {
+            chunk.fill_from_iter(out.iter().copied());
+            let _ = out_at_p.push((at, frames as u32));
         }
     });
-    (wrapped, Ends { tap: tap_c, mix: mix_p, dry_at: dry_at_c, dry: dry_c, input: input_p, spent: spent_c, shared, sample_rate, channels })
+    (
+        wrapped,
+        Ends {
+            tap: tap_c,
+            mix: mix_p,
+            dry_at: dry_at_c,
+            dry: dry_c,
+            out_at: out_at_c,
+            out: out_c,
+            input: input_p,
+            spent: spent_c,
+            shared,
+            sample_rate,
+            channels,
+        },
+    )
 }
 
 #[cfg(test)]

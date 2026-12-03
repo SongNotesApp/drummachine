@@ -167,6 +167,17 @@ impl Live {
         let _ = self.control.send(Command::Locate(0));
     }
 
+    /// Moves the transport to `frame` (wrapped into the loop) at the next block, playing on if it plays.
+    pub fn locate(&self, frame: u64) {
+        let _ = self.control.send(Command::Locate(frame));
+    }
+
+    /// Locates to `frame` and plays, both at the next block.
+    pub fn play_from(&self, frame: u64) {
+        let _ = self.control.send(Command::Locate(frame));
+        let _ = self.control.send(Command::Play);
+    }
+
     /// All sound off.
     pub fn panic(&self) {
         let _ = self.control.send(Command::Panic);

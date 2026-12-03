@@ -2085,6 +2085,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "weirdnet-audio-engine",
+ "weirdnet-audio-plugin",
  "weirdnet-audio-record",
  "weirdnet-audio-route",
  "weirdnet-audio-stream",

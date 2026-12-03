@@ -1,4 +1,6 @@
-//! SongNotes drum machine, desktop. `drummachine [--project DIR] [--share | --join LINK]`; with no project it opens the starter kit. `--share` hosts a live session (members follow read-only) and prints its link; `--join` follows one. `--version` and `--help` print and exit.
+//! SongNotes drum machine, desktop. `drummachine [--project DIR] [--share | --join LINK] [--instance NAME] [--follow]`; with no project it opens the starter kit. `--share` hosts a live session (members follow read-only) and prints its link; `--join` follows one. `--instance` names this instance (default a fresh `dm-…` id); `--follow` lists it in the local registry and lets a local headless master start, stop and record it. A project open in another running instance opens read only (the lock file `.drummachine.lock`). `--version` and `--help` print and exit.
+//!
+//! `DRUMMACHINE_OUTPUT` is `device` (default), `none` (no device: the engine runs on its own clock and is heard through its streams) or `both` (the device, and the dry and device-output streams on from the start); `DRUMMACHINE_OUTPUT_LATENCY` overrides the output latency in frames this instance reports (default its device buffer); `DRUMMACHINE_REGISTRY` overrides the registry folder.
 //!
 //! Environment: `DRUMMACHINE_AUDIO` is `pipewire`, `none` or unset (the default device); `DRUMMACHINE_BUFFER` is a preferred device
 //! buffer in frames; `DRUMMACHINE_LOG` (or `DRUMMACHINE_LATENCY_LOG`) prints one press-to-block line per press and each message the window shows; `DRUMMACHINE_EXIT_AFTER_MS` quits (for scripts);
@@ -24,7 +26,7 @@ pub static EXIT: AtomicBool = AtomicBool::new(false);
 /// Master volume at start: a loop and a few pads together stay near full scale (the engine does not limit).
 const MASTER_GAIN: f32 = 0.8;
 
-const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK]";
+const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK] [--instance NAME] [--follow]";
 
 enum LiveArg {
     None,
@@ -32,16 +34,26 @@ enum LiveArg {
     Join(String),
 }
 
-fn live_args(args: &[String]) -> Result<(LiveArg, Vec<String>), Box<dyn std::error::Error>> {
-    let (mut live, mut rest, mut it) = (LiveArg::None, Vec::new(), args.iter());
+struct Args {
+    live: LiveArg,
+    instance: Option<String>,
+    follow: bool,
+    rest: Vec<String>,
+}
+
+fn live_args(args: &[String]) -> Result<Args, Box<dyn std::error::Error>> {
+    let mut out = Args { live: LiveArg::None, instance: None, follow: false, rest: Vec::new() };
+    let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--share" => live = LiveArg::Share,
-            "--join" => live = LiveArg::Join(it.next().ok_or(USAGE)?.clone()),
-            _ => rest.push(a.clone()),
+            "--share" => out.live = LiveArg::Share,
+            "--join" => out.live = LiveArg::Join(it.next().ok_or(USAGE)?.clone()),
+            "--instance" => out.instance = Some(it.next().ok_or(USAGE)?.clone()),
+            "--follow" => out.follow = true,
+            _ => out.rest.push(a.clone()),
         }
     }
-    Ok((live, rest))
+    Ok(out)
 }
 
 type Loaded = (Project, Box<dyn ContentStore>, Option<PathBuf>);
@@ -89,9 +101,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    let (live_arg, rest) = live_args(&args)?;
+    let Args { live: live_arg, instance, follow, rest } = live_args(&args)?;
+    let instance = match instance {
+        Some(n) => drummachine_live::instance::InstanceId::named(&n).ok_or("an instance name is letters, digits, - and _ (up to 40)")?,
+        None => drummachine_live::instance::InstanceId::fresh(),
+    };
     let (project, store, folder) = load(&rest)?;
-    let output = Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref());
+    // one instance writes a project: another running instance holding the lock makes this one read only
+    let (lock, locked_by) = match folder.as_deref().map(|d| drummachine_live::instance::ProjectLock::acquire(d, &instance)) {
+        Some(Ok(l)) => (Some(l), None),
+        Some(Err(drummachine_live::instance::LockError::Held(h))) => (None, Some(h)),
+        Some(Err(e)) => return Err(e.into()),
+        None => (None, None),
+    };
+    let destination = match std::env::var("DRUMMACHINE_OUTPUT") {
+        Ok(v) => drummachine_live::instance::Output::parse(&v).ok_or("DRUMMACHINE_OUTPUT is device, none or both")?,
+        Err(_) => drummachine_live::instance::Output::Device,
+    };
+    let output = if destination.uses_device() { Output::parse(std::env::var("DRUMMACHINE_AUDIO").ok().as_deref()) } else { Output::Clocked };
     let buffer = std::env::var("DRUMMACHINE_BUFFER").ok().and_then(|s| s.parse().ok());
     let latency_log = std::env::var_os("DRUMMACHINE_LATENCY_LOG").is_some() || std::env::var_os("DRUMMACHINE_LOG").is_some();
     let (live, mut audio) = audio::start(output, buffer, &project, store.as_ref())?;
@@ -125,7 +152,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(e) = settings_error {
         session.set_message(e);
     }
+    println!("instance: {instance}");
+    if let Some(h) = &locked_by {
+        session.set_read_only(Some(format!("open in instance {}", h.instance)));
+        session.set_message(format!("This project is open in instance {} (process {}); read only here", h.instance, h.pid));
+        println!("project lock: held by {} (process {}); read only", h.instance, h.pid);
+    }
     let mut collab = live::Collab::new(live::identity_path(path_for_key.as_deref()), latency_log, audio.bus.take());
+    if follow {
+        let latency = std::env::var("DRUMMACHINE_OUTPUT_LATENCY").ok().and_then(|s| s.parse().ok()).or(audio.buffer_frames).unwrap_or(0);
+        match collab.follow_local(&session, instance.clone(), destination, latency, audio.sample_rate) {
+            Ok(()) => println!("follow: instance {instance} waits for a master"),
+            Err(e) => session.set_message(format!("Could not follow: {e}")),
+        }
+    }
+    // held until the process ends; dropping removes the lock file
+    let _lock = lock;
     match live_arg {
         LiveArg::None => {}
         LiveArg::Share => match collab.share(&session) {

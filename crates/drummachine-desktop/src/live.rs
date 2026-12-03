@@ -31,9 +31,18 @@ pub struct Collab {
     shared: Option<std::sync::Arc<drummachine_live::bus::Shared>>,
     /// Whether each play-along slot plays a take (else live).
     slot_is_take: [bool; drummachine_live::bus::SLOTS],
-    /// The engine's transport frame wraps at the loop end; (last seen, loops added) make it absolute since play.
-    unwrap: std::cell::Cell<(u64, u64)>,
+    /// Posts the transport to the bus (counting loops) and follows a local master's transport.
+    run: drummachine_live::headless::FollowRun,
+    /// Following a local master (P6e): this instance's registry entry.
+    local: Option<Local>,
     ticks: u32,
+}
+
+/// This instance in the local registry.
+pub struct Local {
+    pub instance: drummachine_live::instance::InstanceId,
+    pub output: drummachine_live::instance::Output,
+    _entry: drummachine_live::instance::Registered,
 }
 
 fn short(id: &str) -> &str {
@@ -130,12 +139,23 @@ impl Collab {
     /// The status strip text, or `None` without a session.
     pub fn status(&self) -> Option<String> {
         let net = self.net.as_ref()?;
+        let local = self.local.as_ref().map(|l| {
+            let f = &self.run.follower;
+            let state = if !self.run.following {
+                "waiting for a master".to_string()
+            } else if f.plan().is_some() {
+                format!("following · error {} frames · {} corrections", f.last_error, f.corrections)
+            } else {
+                "stopped by the master".to_string()
+            };
+            format!("Instance {} · output {:?} · {state}", l.instance, l.output)
+        });
         net.with(|l| {
             if let Some(why) = l.ended() {
                 return Some(format!("Session ended: {why}"));
             }
             if !l.active() {
-                return None;
+                return local;
             }
             let people = l.people(weirdnet_songnotes::live::service::now_ms());
             let online = people.iter().filter(|p| p.online).count();
@@ -214,6 +234,14 @@ impl Collab {
                     }
                 }
                 Incoming::Note(n) => lines.push(n.trim_start_matches("live: ").to_string()),
+                Incoming::Transport(m, at) => {
+                    if !matches!(m, drummachine_live::follow::Transport::Beacon { .. }) {
+                        lines.push(format!("transport {m:?}"));
+                    }
+                    if let Some(bpm) = self.run.on_message(session.live(), &m, at) {
+                        lines.push(format!("tempo {bpm} asked; this window keeps its project's tempo"));
+                    }
+                }
             }
         }
         if net.is_host() {
@@ -279,21 +307,69 @@ impl Collab {
 /// Record-along.
 impl Collab {
     /// Post the engine's transport to the audio side (cheap; call on every poll).
-    pub fn post_transport(&self, session: &Session) {
-        let Some(s) = &self.shared else { return };
-        let live = session.live();
-        let t = live.timing();
-        let (loop_frames, loop_ticks) = live.loop_size();
-        let beats = (loop_ticks / u64::from(drummachine_core::time::TICKS_PER_BEAT)).max(1);
-        let bars = (beats / 4).max(1);
-        let (last, mut base) = self.unwrap.get();
-        if !t.playing {
-            base = 0;
-        } else if t.transport_frame < last {
-            base += loop_frames;
+    pub fn post_transport(&mut self, session: &Session) {
+        if let Some(a) = self.run.tick(session.live(), self.shared.as_deref()) {
+            let e = self.run.follower.last_error;
+            self.say(&format!("follow {a:?} error={e}"));
         }
-        self.unwrap.set((if t.playing { t.transport_frame } else { 0 }, base));
-        s.set_transport(t.output_frame, base + t.transport_frame, t.playing, loop_frames, loop_frames / bars, loop_ticks);
+    }
+
+    /// Follow a local master (P6e): start the node, trust the user's own instances in the
+    /// registry, answer `Prepare` with this instance's latency, and add a registry entry. With
+    /// output `none` or `both` the dry and device-output streams start once the loop is known.
+    pub fn follow_local(
+        &mut self,
+        session: &Session,
+        instance: drummachine_live::instance::InstanceId,
+        output: drummachine_live::instance::Output,
+        latency: u32,
+        sample_rate: u32,
+    ) -> Result<(), String> {
+        use drummachine_live::instance::{Entry, Registry, Role};
+        if let Some(s) = &self.shared {
+            s.out_latency.store(u64::from(latency), std::sync::atomic::Ordering::Relaxed);
+        }
+        self.post_transport(session);
+        let (loop_frames, _) = session.live().loop_size();
+        let net = self.net()?;
+        for _ in 0..50 {
+            if !net.addrs().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let registry = Registry::open(&Registry::default_dir()).map_err(|e| e.to_string())?;
+        net.trust_local(registry.clone());
+        net.set_ready(drummachine_live::follow::Transport::Ready {
+            instance: instance.to_string(),
+            output_latency: latency,
+            sample_rate,
+            loop_frames,
+        });
+        let entry = registry
+            .register(&Entry {
+                instance: instance.clone(),
+                role: Role::Instance,
+                pid: std::process::id(),
+                peer: net.me().to_string(),
+                addrs: net.addrs(),
+                project: session.folder().map(|p| p.display().to_string()),
+                output,
+                ports: vec![instance.port("dry").to_string(), instance.port("out").to_string()],
+                output_latency: latency,
+                sample_rate,
+                since_ms: weirdnet_songnotes::live::service::now_ms().max(0) as u64,
+            })
+            .map_err(|e| e.to_string())?;
+        self.say(&format!("instance {instance} registered in {} (output {output:?}, latency {latency} frames)", registry.dir().display()));
+        if output.streams() {
+            let net = self.net.as_mut().expect("started");
+            net.dry_on()?;
+            net.out_on()?;
+            self.say("dry and device-output streams on");
+        }
+        self.local = Some(Local { instance, output, _entry: entry });
+        Ok(())
     }
 
     /// Start or stop streaming your own voices with loop markers.

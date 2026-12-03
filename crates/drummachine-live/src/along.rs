@@ -15,6 +15,17 @@ use weirdnet_audio_stream::{Frame, Hub, Publisher, StreamEvent, StreamId};
 pub const DRY: &str = "dry";
 /// Your last loop, recorded and stamped.
 pub const DRY_TAKE: &str = "dry-take";
+/// What your device plays (the device-output tap, P6e), stamped like the dry stream.
+pub const OUT: &str = "out";
+
+/// Which positioned tap to stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tap {
+    /// Your own voices.
+    Dry,
+    /// What goes to the device.
+    Out,
+}
 
 /// The grid on your side now.
 pub fn grid(ends: &Ends) -> Option<Grid> {
@@ -73,33 +84,55 @@ impl LastLoop {
 
 /// Moves the dry tap into stamped frames on `publisher`, keeping the last loop in `last`. Runs until `stop`.
 pub async fn pump_dry(ends: Arc<Mutex<Ends>>, publisher: Publisher, last: Arc<Mutex<LastLoop>>, stop: Arc<AtomicBool>) {
-    lock(&ends).shared.dry_on.store(true, Ordering::Relaxed);
+    pump_tap(ends, Tap::Dry, publisher, Some(last), stop).await
+}
+
+/// Moves a positioned tap into stamped frames on `publisher` (keeping the last loop in `last`,
+/// if given). Runs until `stop`.
+pub async fn pump_tap(ends: Arc<Mutex<Ends>>, tap: Tap, publisher: Publisher, last: Option<Arc<Mutex<LastLoop>>>, stop: Arc<AtomicBool>) {
+    let switch = |e: &Ends, on: bool| match tap {
+        Tap::Dry => e.shared.dry_on.store(on, Ordering::Relaxed),
+        Tap::Out => e.shared.out_on.store(on, Ordering::Relaxed),
+    };
+    switch(&lock(&ends), true);
     let ch = lock(&ends).channels as usize;
     let (mut seq, mut pts) = (0u64, 0u64);
     while !stop.load(Ordering::Relaxed) {
         tokio::time::sleep(Duration::from_millis(3)).await;
-        let mut e = lock(&ends);
-        while let Ok((at, n)) = e.dry_at.pop() {
+        let mut guard = lock(&ends);
+        let e = &mut *guard;
+        loop {
+            let (at_ring, ring) = match tap {
+                Tap::Dry => (&mut e.dry_at, &mut e.dry),
+                Tap::Out => (&mut e.out_at, &mut e.out),
+            };
+            let Ok((at, n)) = at_ring.pop() else { break };
+            // the device output is stamped where it is heard
+            let at = if tap == Tap::Out { at + e.shared.out_latency.load(Ordering::Relaxed) } else { at };
             let len = n as usize * ch;
             let mut block = Vec::with_capacity(len);
-            let avail = len.min(e.dry.slots());
-            if let Ok(c) = e.dry.read_chunk(avail) {
+            let avail = len.min(ring.slots());
+            if let Ok(c) = ring.read_chunk(avail) {
                 let (a, b) = c.as_slices();
                 block.extend_from_slice(a);
                 block.extend_from_slice(b);
                 c.commit_all();
             }
-            let Some(g) = grid(&e) else { continue };
-            lock(&last).push(at, &block, ch, g.loop_frames);
+            let Some(g) = grid(e) else { continue };
+            if let Some(last) = &last {
+                lock(last).push(at, &block, ch, g.loop_frames);
+            }
             let mut f = Frame::pcm_f32(seq, pts, ch as u16, &block);
             f.meta = Some(frame_meta(Some(g.marker(at))));
             pts += u64::from(n);
             seq += 1;
             let _ = publisher.send(f);
         }
-        while e.spent.pop().is_ok() {}
+        if tap == Tap::Dry {
+            while e.spent.pop().is_ok() {}
+        }
     }
-    lock(&ends).shared.dry_on.store(false, Ordering::Relaxed);
+    switch(&lock(&ends), false);
     publisher.finish();
 }
 

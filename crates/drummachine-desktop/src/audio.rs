@@ -13,6 +13,9 @@ pub enum Output {
     PipeWire,
     /// No device: the window works and is silent.
     None,
+    /// No device, but the engine runs on its own clock so the instance can be followed and
+    /// recorded through its streams (`DRUMMACHINE_OUTPUT=none`, P6e).
+    Clocked,
 }
 
 impl Output {
@@ -29,6 +32,7 @@ impl Output {
 /// A started output: keep it alive for the sound to play.
 pub struct Audio {
     _handle: Option<SinkHandle>,
+    _clocked: Option<drummachine_live::clocked::Clocked>,
     /// The listen-along tap and mix on the output (none without a device). Take it for the live session.
     pub bus: Option<drummachine_live::bus::Ends>,
     /// What was started, for the status line.
@@ -41,7 +45,7 @@ pub struct Audio {
 pub fn start(output: Output, buffer: Option<u32>, project: &Project, store: &dyn ContentStore) -> Result<(Live, Audio), CoreError> {
     let io = |e: weirdnet_audio_engine::SinkError| CoreError::Io(std::io::Error::other(e.to_string()));
     let mut sink = match output {
-        Output::None => None,
+        Output::None | Output::Clocked => None,
         Output::Default => Some(CpalSink::new()),
         Output::PipeWire => Some(CpalSink::pipewire().map_err(io)?),
     };
@@ -65,9 +69,26 @@ pub fn start(output: Output, buffer: Option<u32>, project: &Project, store: &dyn
             let (d, c) = (h.description().to_string(), h.config());
             (Some(h), d, c, Some(ends))
         }
+        None if output == Output::Clocked => {
+            let (render, ends) = drummachine_live::bus::wrap(audio.into_render(), config.sample_rate, config.channels);
+            let block = config.buffer_frames.unwrap_or(256);
+            let c = drummachine_live::clocked::Clocked::start(render, config.sample_rate, config.channels, block, 0.0);
+            let actual = config.with_buffer_frames(block);
+            return Ok((
+                live,
+                Audio {
+                    _handle: None,
+                    _clocked: Some(c),
+                    bus: Some(ends),
+                    description: "no device (engine on its own clock)".into(),
+                    sample_rate: actual.sample_rate,
+                    buffer_frames: actual.buffer_frames,
+                },
+            ));
+        }
         None => (None, "no audio output".to_string(), config, None),
     };
-    Ok((live, Audio { _handle: handle, bus, description, sample_rate: actual.sample_rate, buffer_frames: actual.buffer_frames }))
+    Ok((live, Audio { _handle: handle, _clocked: None, bus, description, sample_rate: actual.sample_rate, buffer_frames: actual.buffer_frames }))
 }
 
 #[cfg(test)]
