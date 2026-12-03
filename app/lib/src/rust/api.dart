@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `snapshot_of`
+// These functions are ignored because they are not marked as `pub`: `detail_of`, `param_info`, `param_name`, `set_param`, `snapshot_of`
 
 /// Starts the engine and the audio output (once; later calls return the same description). `files_dir` is the app's private files
 /// folder: the project is kept in `files_dir/project` and the settings in `files_dir/settings.json`. `silent` skips the audio
@@ -71,6 +71,157 @@ void exportMix({required String path}) =>
 void exportPad({required int pad, required String path}) =>
     RustLib.instance.api.crateApiExportPad(pad: pad, path: path);
 
+/// Takes back the newest change of any kind (a step, a setting, a pad added or removed, a pass); the message says what.
+bool undo() => RustLib.instance.api.crateApiUndo();
+
+/// Moves the loop's length by whole bars (1 to 16).
+void nudgeBars({required int by}) =>
+    RustLib.instance.api.crateApiNudgeBars(by: by);
+
+/// The step resolutions offered, coarsest first ("1/4" ... "1/16T").
+List<String> resolutions() => RustLib.instance.api.crateApiResolutions();
+
+/// Sets the steps per bar by grid name ("1/8T"); an unknown name leaves it and says so.
+void setResolution({required String name}) =>
+    RustLib.instance.api.crateApiSetResolution(name: name);
+
+/// Types a value: `field` is "tempo", "bars", "latency", "pads", "name" (pad `pad`'s name) or "param" (setting `name` of the
+/// plugin at `index` on pad `pad`). A value outside its range is limited and the message says so; text that is not a value is
+/// refused (false) with a message.
+bool typeValue({
+  required String field,
+  required int pad,
+  required int index,
+  required String name,
+  required String text,
+}) => RustLib.instance.api.crateApiTypeValue(
+  field: field,
+  pad: pad,
+  index: index,
+  name: name,
+  text: text,
+);
+
+/// Adds an empty pad at the end (up to `Snapshot::max_pads`). Returns its index.
+int? addPad() => RustLib.instance.api.crateApiAddPad();
+
+/// Removes pad `pad` with its steps and its hits in passes; Undo brings it back.
+void removePad({required int pad}) =>
+    RustLib.instance.api.crateApiRemovePad(pad: pad);
+
+/// A pad's settings for the pad sheet; None for a pad that does not exist.
+PadDetail? padDetail({required int pad}) =>
+    RustLib.instance.api.crateApiPadDetail(pad: pad);
+
+/// The plugins a pad's chain can take, by id.
+List<String> pluginIds() => RustLib.instance.api.crateApiPluginIds();
+
+void addPlugin({required int pad, required String id}) =>
+    RustLib.instance.api.crateApiAddPlugin(pad: pad, id: id);
+
+void removePlugin({required int pad, required int index}) =>
+    RustLib.instance.api.crateApiRemovePlugin(pad: pad, index: index);
+
+/// Moves the plugin at `from` to `to` in pad `pad`'s chain.
+void movePlugin({required int pad, required int from, required int to}) =>
+    RustLib.instance.api.crateApiMovePlugin(pad: pad, from: from, to: to);
+
+void toggleBypass({required int pad, required int index}) =>
+    RustLib.instance.api.crateApiToggleBypass(pad: pad, index: index);
+
+/// Sets a number setting from a slider (limited to its range).
+void setParamNumber({
+  required int pad,
+  required int index,
+  required String name,
+  required double value,
+}) => RustLib.instance.api.crateApiSetParamNumber(
+  pad: pad,
+  index: index,
+  name: name,
+  value: value,
+);
+
+void setParamOn({
+  required int pad,
+  required int index,
+  required String name,
+  required bool on_,
+}) => RustLib.instance.api.crateApiSetParamOn(
+  pad: pad,
+  index: index,
+  name: name,
+  on_: on_,
+);
+
+/// Picks one of a choice setting's names.
+void setParamChoice({
+  required int pad,
+  required int index,
+  required String name,
+  required String choice,
+}) => RustLib.instance.api.crateApiSetParamChoice(
+  pad: pad,
+  index: index,
+  name: name,
+  choice: choice,
+);
+
+/// The recorded passes in timeline order.
+List<PassBlock> timeline() => RustLib.instance.api.crateApiTimeline();
+
+void togglePassMuted({required int id}) =>
+    RustLib.instance.api.crateApiTogglePassMuted(id: id);
+
+void deletePass({required int id}) =>
+    RustLib.instance.api.crateApiDeletePass(id: id);
+
+/// What the collaborators panel shows on the phone. The phone app does not talk to a collab app yet (desktop only), so this
+/// says so rather than showing an empty list as if nobody were there.
+String collabStatus() => RustLib.instance.api.crateApiCollabStatus();
+
+/// A pad's settings, for the pad sheet.
+class PadDetail {
+  final String label;
+  final bool gate;
+  final bool follows;
+  final bool hasSound;
+
+  /// The sound's waveform, 0 to 1 per bucket; empty without a sound.
+  final Float32List peaks;
+  final List<PluginInfo> plugins;
+
+  const PadDetail({
+    required this.label,
+    required this.gate,
+    required this.follows,
+    required this.hasSound,
+    required this.peaks,
+    required this.plugins,
+  });
+
+  @override
+  int get hashCode =>
+      label.hashCode ^
+      gate.hashCode ^
+      follows.hashCode ^
+      hasSound.hashCode ^
+      peaks.hashCode ^
+      plugins.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PadDetail &&
+          runtimeType == other.runtimeType &&
+          label == other.label &&
+          gate == other.gate &&
+          follows == other.follows &&
+          hasSound == other.hasSound &&
+          peaks == other.peaks &&
+          plugins == other.plugins;
+}
+
 /// One pad as the UI draws it.
 class PadInfo {
   final String label;
@@ -109,6 +260,140 @@ class PadInfo {
           follows == other.follows;
 }
 
+/// One setting of a plugin.
+class ParamInfo {
+  final String name;
+  final String unit;
+
+  /// "float", "bool" or "choice".
+  final String kind;
+  final double min;
+  final double max;
+
+  /// The number (float), as a number and as the text a field starts with.
+  final double number;
+  final String text;
+
+  /// On or off (bool).
+  final bool on_;
+
+  /// The chosen name and the names to choose from (choice).
+  final String choice;
+  final List<String> choices;
+
+  const ParamInfo({
+    required this.name,
+    required this.unit,
+    required this.kind,
+    required this.min,
+    required this.max,
+    required this.number,
+    required this.text,
+    required this.on_,
+    required this.choice,
+    required this.choices,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      unit.hashCode ^
+      kind.hashCode ^
+      min.hashCode ^
+      max.hashCode ^
+      number.hashCode ^
+      text.hashCode ^
+      on_.hashCode ^
+      choice.hashCode ^
+      choices.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ParamInfo &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          unit == other.unit &&
+          kind == other.kind &&
+          min == other.min &&
+          max == other.max &&
+          number == other.number &&
+          text == other.text &&
+          on_ == other.on_ &&
+          choice == other.choice &&
+          choices == other.choices;
+}
+
+/// A recorded pass on the timeline.
+class PassBlock {
+  final int id;
+
+  /// Where it starts and how long it is, in beats.
+  final double start;
+  final double beats;
+  final bool muted;
+  final int hits;
+
+  const PassBlock({
+    required this.id,
+    required this.start,
+    required this.beats,
+    required this.muted,
+    required this.hits,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      start.hashCode ^
+      beats.hashCode ^
+      muted.hashCode ^
+      hits.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PassBlock &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          start == other.start &&
+          beats == other.beats &&
+          muted == other.muted &&
+          hits == other.hits;
+}
+
+/// One plugin in a pad's chain.
+class PluginInfo {
+  /// The plugin's id ("weirdnet.gain").
+  final String id;
+
+  /// Its short name ("gain").
+  final String name;
+  final bool bypass;
+  final List<ParamInfo> params;
+
+  const PluginInfo({
+    required this.id,
+    required this.name,
+    required this.bypass,
+    required this.params,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ bypass.hashCode ^ params.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          bypass == other.bypass &&
+          params == other.params;
+}
+
 /// Everything the UI draws, read in one call.
 class Snapshot {
   final double bpm;
@@ -138,6 +423,24 @@ class Snapshot {
   /// "loop", "newest" or "song".
   final String view;
 
+  /// The loop's length in whole bars (1 to 16).
+  final int bars;
+
+  /// The steps per bar as a grid name ("1/16"); empty when the loop is on no offered grid.
+  final String resolution;
+
+  /// What Undo would take back ("the step change"); empty when there is nothing to undo.
+  final String undoLabel;
+
+  /// The recording delay in milliseconds.
+  final double latencyMs;
+
+  /// Why the project cannot be changed; empty when it can.
+  final String readOnly;
+
+  /// The most pads a project can have.
+  final int maxPads;
+
   const Snapshot({
     required this.bpm,
     required this.playing,
@@ -155,6 +458,12 @@ class Snapshot {
     required this.message,
     required this.audio,
     required this.view,
+    required this.bars,
+    required this.resolution,
+    required this.undoLabel,
+    required this.latencyMs,
+    required this.readOnly,
+    required this.maxPads,
   });
 
   @override
@@ -174,7 +483,13 @@ class Snapshot {
       dirty.hashCode ^
       message.hashCode ^
       audio.hashCode ^
-      view.hashCode;
+      view.hashCode ^
+      bars.hashCode ^
+      resolution.hashCode ^
+      undoLabel.hashCode ^
+      latencyMs.hashCode ^
+      readOnly.hashCode ^
+      maxPads.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -196,5 +511,11 @@ class Snapshot {
           dirty == other.dirty &&
           message == other.message &&
           audio == other.audio &&
-          view == other.view;
+          view == other.view &&
+          bars == other.bars &&
+          resolution == other.resolution &&
+          undoLabel == other.undoLabel &&
+          latencyMs == other.latencyMs &&
+          readOnly == other.readOnly &&
+          maxPads == other.maxPads;
 }

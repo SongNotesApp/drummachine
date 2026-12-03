@@ -1,0 +1,134 @@
+//! The phone panels' API (P7) end to end on a silent engine: undo, bars, steps per bar, typed values, adding and removing pads,
+//! the pad sheet's plugin chain and settings, and the timeline. Its own file, so its own process and session.
+
+use drummachine_bridge::api::*;
+
+#[test]
+fn the_phone_panels_drive_the_session() {
+    let dir = std::env::temp_dir().join(format!("dm-panels-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    start_engine(dir.to_string_lossy().into_owned(), true).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.bars, s.resolution.as_str(), s.undo_label.as_str(), s.max_pads), (1, "1/16", "", 64));
+    assert!(s.read_only.is_empty());
+    assert!(!undo().unwrap(), "nothing to undo yet");
+
+    // Undo takes back any change, not only a pass.
+    let before = snapshot().unwrap().grid[2 * 16 + 3];
+    toggle_step(2, 3).unwrap();
+    assert!(!snapshot().unwrap().undo_label.is_empty());
+    assert!(undo().unwrap());
+    assert_eq!(snapshot().unwrap().grid[2 * 16 + 3], before);
+
+    // Bars: nudged and typed, held to 1 to 16.
+    nudge_bars(1).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.bars, s.steps), (2, 32));
+    assert!(type_value("bars".into(), 0, 0, String::new(), "40".into()).unwrap());
+    assert_eq!(snapshot().unwrap().bars, 16);
+    assert!(type_value("bars".into(), 0, 0, String::new(), "1".into()).unwrap());
+    nudge_bars(-3).unwrap();
+    assert_eq!(snapshot().unwrap().bars, 1);
+
+    // Steps per bar.
+    assert_eq!(resolutions(), ["1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T"]);
+    set_resolution("1/8T".into()).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.resolution.as_str(), s.steps), ("1/8T", 12));
+    assert_eq!(s.grid.len(), s.pads.len() * 12);
+    set_resolution("1/7".into()).unwrap();
+    assert!(snapshot().unwrap().message.contains("no grid 1/7"));
+    set_resolution("1/16".into()).unwrap();
+
+    // Typed values: tempo, the recording delay, a pad name; text that is not a value is refused.
+    assert!(type_value("tempo".into(), 0, 0, String::new(), "128.5".into()).unwrap());
+    assert_eq!(snapshot().unwrap().bpm, 128.5);
+    assert!(type_value("latency".into(), 0, 0, String::new(), "900".into()).unwrap());
+    assert_eq!(snapshot().unwrap().latency_ms, 500.0);
+    assert!(!type_value("latency".into(), 0, 0, String::new(), "soon".into()).unwrap());
+    assert!(type_value("name".into(), 1, 0, String::new(), "Snare 2".into()).unwrap());
+    assert_eq!(snapshot().unwrap().pads[1].label, "Snare 2");
+    assert!(!type_value("colour".into(), 0, 0, String::new(), "1".into()).unwrap());
+
+    // Pads: added, removed, counted; undo brings a removed pad back.
+    let n = snapshot().unwrap().pads.len();
+    assert_eq!(add_pad().unwrap(), Some(n as u32));
+    assert_eq!(snapshot().unwrap().pads.len(), n + 1);
+    remove_pad(0).unwrap();
+    assert_eq!(snapshot().unwrap().pads.len(), n);
+    assert!(undo().unwrap());
+    assert_eq!(snapshot().unwrap().pads[0].label, "Kick");
+    assert!(type_value("pads".into(), 0, 0, String::new(), "4".into()).unwrap());
+    assert_eq!(snapshot().unwrap().pads.len(), 4);
+    assert!(undo().unwrap());
+    assert_eq!(snapshot().unwrap().pads.len(), n + 1);
+
+    // The pad sheet: a sound's waveform, the chain, a plugin added, its settings set three ways, bypassed, moved, removed.
+    let d = pad_detail(0).unwrap().unwrap();
+    assert!(d.has_sound && d.peaks.len() == 96 && d.peaks.iter().any(|p| *p > 0.0));
+    assert!(pad_detail(999).unwrap().is_none());
+    let ids = plugin_ids().unwrap();
+    assert!(!ids.is_empty());
+    let chain = d.plugins.len();
+    let id = ids.iter().find(|i| i.ends_with("gain")).unwrap_or(&ids[0]).clone();
+    add_plugin(0, id.clone()).unwrap();
+    let d = pad_detail(0).unwrap().unwrap();
+    assert_eq!(d.plugins.len(), chain + 1);
+    let added = &d.plugins[chain];
+    assert_eq!(added.id, id);
+    let at = chain as u32;
+    if let Some(p) = added.params.iter().find(|p| p.kind == "float") {
+        assert!(type_value("param".into(), 0, at, p.name.clone(), number(p.min - 1.0)).unwrap());
+        assert_eq!(setting(0, chain, &p.name).number, p.min, "a typed value below the range is held to it");
+        set_param_number(0, at, p.name.clone(), p.max + 10.0).unwrap();
+        assert_eq!(setting(0, chain, &p.name).number, p.max, "so is a slider beyond it");
+        assert!(!type_value("param".into(), 0, at, "no such".into(), "1".into()).unwrap());
+    }
+    toggle_bypass(0, at).unwrap();
+    assert!(pad_detail(0).unwrap().unwrap().plugins[chain].bypass);
+    if chain > 0 {
+        move_plugin(0, at, 0).unwrap();
+        assert_eq!(pad_detail(0).unwrap().unwrap().plugins[0].id, id);
+        move_plugin(0, 0, at).unwrap();
+    }
+    remove_plugin(0, at).unwrap();
+    assert_eq!(pad_detail(0).unwrap().unwrap().plugins.len(), chain);
+
+    // Every kind of setting in the registry can be set through the bridge.
+    for id in &ids {
+        add_plugin(1, id.clone()).unwrap();
+        let d = pad_detail(1).unwrap().unwrap();
+        let at = d.plugins.len() - 1;
+        for p in &d.plugins[at].params {
+            match p.kind.as_str() {
+                "bool" => {
+                    set_param_on(1, at as u32, p.name.clone(), !p.on).unwrap();
+                    assert_eq!(setting(1, at, &p.name).on, !p.on);
+                }
+                "choice" => {
+                    let last = p.choices.last().unwrap().clone();
+                    set_param_choice(1, at as u32, p.name.clone(), last.clone()).unwrap();
+                    assert_eq!(setting(1, at, &p.name).choice, last);
+                }
+                _ => assert!(p.min <= p.number && p.number <= p.max && !p.text.is_empty()),
+            }
+        }
+        remove_plugin(1, at as u32).unwrap();
+    }
+
+    // The timeline: nothing recorded, and a pass that does not exist changes nothing.
+    assert!(timeline().unwrap().is_empty());
+    toggle_pass_muted(7).unwrap();
+    delete_pass(7).unwrap();
+    assert!(collab_status().contains("Not in a session"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn setting(pad: u32, index: usize, name: &str) -> ParamInfo {
+    pad_detail(pad).unwrap().unwrap().plugins.swap_remove(index).params.into_iter().find(|p| p.name == name).unwrap()
+}
+
+fn number(x: f64) -> String {
+    if x == x.round() { format!("{}", x as i64) } else { format!("{x}") }
+}

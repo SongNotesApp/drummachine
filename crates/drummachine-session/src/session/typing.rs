@@ -110,8 +110,8 @@ impl Session {
         matches!(p.kind, ParamKind::Float).then_some((p.min, p.max, p.unit))
     }
 
-    /// The current value of `field` as text.
-    fn field_text(&self, field: Field) -> Option<String> {
+    /// The current value of `field` as it is typed (None for a field that does not exist or is not a number or a name).
+    pub fn field_text(&self, field: Field) -> Option<String> {
         Some(match field {
             Field::Tempo => number_text(self.project.tempo.bpm),
             Field::Bars => number_text(self.project.loop_.bars()),

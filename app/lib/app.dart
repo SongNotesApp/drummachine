@@ -1,17 +1,22 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/ui/collaborators.dart';
 import 'package:drummachine_app/ui/loop_strip.dart';
+import 'package:drummachine_app/ui/pad_sheet.dart';
 import 'package:drummachine_app/ui/pad_grid.dart';
+import 'package:drummachine_app/ui/timeline.dart';
 import 'package:drummachine_app/ui/transport.dart';
 
 const Color bg = Color(0xFF14161A);
 const Color panel = Color(0xFF1D2026);
 const Color accent = Color(0xFFE6A23C);
 
-/// The phone UI: a big multitouch pad grid first, a compact transport bar on top, the loop strip as a panel. Portrait puts the strip
-/// under the pads; landscape puts it beside them.
+/// The phone UI: a big multitouch pad grid first, a compact transport (a bar on top, a rail on the left in landscape), and the loop
+/// strip and timeline as a panel under the pads (two pages; both at once on a tablet). The pad sheet and the collaborators
+/// slide-over open on demand.
 class DrumApp extends StatelessWidget {
   const DrumApp({super.key, required this.backend, this.exportDir = ''});
   final DrumBackend backend;
@@ -44,8 +49,14 @@ class DrumScreen extends StatefulWidget {
 
 class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   late Snapshot snap;
+  List<PassBlock> blocks = const [];
+  PadDetail? detail;
   Timer? timer;
   String lastMessage = '';
+
+  /// Interface state only (what is open); everything about the project is in the engine.
+  bool editPads = false, people = false, locked = false, sheetExpanded = false;
+  int? sheetPad;
 
   DrumBackend get be => widget.backend;
 
@@ -54,6 +65,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     snap = be.snapshot();
+    blocks = be.timeline();
     timer = Timer.periodic(widget.pollInterval, (_) => refresh());
   }
 
@@ -80,7 +92,19 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       // ignore: avoid_print
       if (s.message.isNotEmpty) print('DM message: ${s.message}');
     }
-    if (mounted) setState(() => snap = s);
+    final b = s.passes == 0 ? const <PassBlock>[] : be.timeline();
+    var pad = sheetPad;
+    if (pad != null && pad >= s.pads.length) pad = null;
+    final d = pad == null ? null : be.padDetail(pad);
+    // Redraw only when something changed: an idle screen stays idle (less battery, and uiautomator can read it).
+    if (mounted && !(sameSnapshot(s, snap) && listEquals(b, blocks) && pad == sheetPad && sameDetail(d, detail))) {
+      setState(() {
+        snap = s;
+        blocks = b;
+        sheetPad = pad;
+        detail = d;
+      });
+    }
   }
 
   void act(void Function() f) {
@@ -93,45 +117,106 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     act(() => be.exportMix(path));
   }
 
+  void openSheet(int pad) {
+    sheetPad = pad;
+    sheetExpanded = false;
+    refresh();
+  }
+
+  void closeSheet() => setState(() {
+        sheetPad = null;
+        detail = null;
+      });
+
   @override
   Widget build(BuildContext context) {
-    final landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
-    final pads = PadGrid(backend: be, snap: snap, columns: landscape ? 4 : (snap.pads.length <= 8 ? 2 : 4));
-    final strip = LoopStrip(snap: snap, onToggle: (p, s) => act(() => be.toggleStep(p, s)));
-    final transport = TransportBar(
+    final size = MediaQuery.sizeOf(context);
+    final landscape = size.width > size.height;
+    // A window class, not a device check: 600 dp or more on the short side counts as a tablet or a large foldable (an assumption).
+    final tablet = size.shortestSide >= 600;
+    final n = snap.pads.length + (editPads ? 1 : 0);
+    final perBank = tablet ? 32 : 16;
+    final shown = n < perBank ? n : perBank;
+    final columns = tablet ? (shown <= 16 ? 4 : 8) : (landscape ? (shown <= 8 ? 4 : 8) : (shown <= 8 ? 2 : 4));
+    final pads = PadGrid(
+      backend: be,
       snap: snap,
-      onPlay: () => act(be.togglePlay),
-      onStop: () => act(be.stop),
-      onRec: () => act(be.toggleArm),
-      onUndo: () => act(be.undoPass),
-      onNudge: (d) => act(() => be.nudgeBpm(d)),
-      onSetBpm: (t) {
-        final ok = be.setBpmText(t);
-        refresh();
-        return ok;
-      },
-      onSave: () => act(be.saveProject),
-      onExport: exportMix,
+      columns: columns,
+      perBank: perBank,
+      editMode: editPads,
+      selected: sheetPad,
+      onOpen: openSheet,
+      onAdd: () => act(() => be.addPad()),
+      act: act,
     );
+    final strip = LoopStrip(snap: snap, rowHeight: landscape && !tablet ? 26 : 34, onToggle: (p, s) => act(() => be.toggleStep(p, s)));
+    final timeline = TimelinePage(blocks: blocks, onMute: (id) => act(() => be.togglePassMuted(id)), onRemove: (id) => act(() => be.deletePass(id)));
+    final panel = LoopPanel(strip: strip, timeline: timeline, both: tablet, horizontal: tablet && landscape);
+    final transport = TransportBar(
+      be: be,
+      snap: snap,
+      act: act,
+      onExport: exportMix,
+      editPads: editPads,
+      onEditPads: () => setState(() => editPads = !editPads),
+      onPeople: () => setState(() => people = !people),
+      locked: locked,
+      onLock: (v) => setState(() => locked = v),
+      vertical: landscape && !tablet,
+    );
+    final permanentPeople = tablet && landscape;
+    final collaborators = CollaboratorsPanel(status: be.collabStatus(), onClose: permanentPeople ? null : () => setState(() => people = false));
+
+    Widget body;
+    if (landscape && !tablet) {
+      body = Row(children: [
+        transport,
+        Expanded(child: Column(children: [Expanded(flex: 5, child: pads), Expanded(flex: 3, child: panel)])),
+      ]);
+    } else {
+      final main = Column(children: [Expanded(flex: 5, child: pads), Expanded(flex: 3, child: panel)]);
+      body = Column(children: [
+        transport,
+        Expanded(child: permanentPeople ? Row(children: [Expanded(child: main), SizedBox(width: 300, child: collaborators)]) : main),
+      ]);
+    }
+
+    final sheet = sheetPad == null
+        ? null
+        : PadSheet(
+            key: ValueKey('sheet-$sheetPad'),
+            be: be,
+            pad: sheetPad!,
+            detail: detail,
+            act: act,
+            onClose: closeSheet,
+            exportDir: widget.exportDir,
+            expanded: sheetExpanded,
+            onExpand: () => setState(() => sheetExpanded = !sheetExpanded),
+          );
+    // Portrait phones: the slide-over dims and blocks the pads; landscape and tablets keep the pads live under it.
+    final blocking = !landscape && !tablet;
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          children: [
-            transport,
-            Expanded(
-              child: landscape
-                  ? Row(children: [
-                      Expanded(flex: 5, child: pads),
-                      Expanded(flex: 6, child: strip),
-                    ])
-                  : Column(children: [
-                      Expanded(flex: 5, child: pads),
-                      Expanded(flex: 3, child: strip),
-                    ]),
-            ),
-            StatusLine(snap: snap),
-          ],
-        ),
+        child: Column(children: [
+          Expanded(
+            child: LayoutBuilder(builder: (context, box) {
+              return Stack(children: [
+                Positioned.fill(child: body),
+                if (sheet != null)
+                  if (!landscape && !tablet)
+                    Positioned(left: 0, right: 0, bottom: 0, height: box.maxHeight * (sheetExpanded ? 0.92 : 0.5), child: sheet)
+                  else
+                    Positioned(right: 0, top: 0, bottom: 0, width: tablet ? 380 : box.maxWidth * 0.45, child: sheet),
+                if (people && !permanentPeople) ...[
+                  if (blocking) Positioned.fill(child: ModalBarrier(key: const Key('people-barrier'), color: Colors.black54, onDismiss: () => setState(() => people = false))),
+                  Positioned(right: 0, top: 0, bottom: 0, width: box.maxWidth * (blocking ? 0.85 : (tablet ? 0.4 : 0.4)), child: collaborators),
+                ],
+              ]);
+            }),
+          ),
+          StatusLine(snap: snap),
+        ]),
       ),
     );
   }
@@ -143,7 +228,8 @@ class StatusLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = snap.message.isEmpty ? snap.audio : '${snap.message}  ·  ${snap.audio}';
+    final ro = snap.readOnly.isEmpty ? '' : 'Read only: ${snap.readOnly}  ·  ';
+    final text = snap.message.isEmpty ? '$ro${snap.audio}' : '$ro${snap.message}  ·  ${snap.audio}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Text(text, key: const Key('status'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white54)),
@@ -151,3 +237,43 @@ class StatusLine extends StatelessWidget {
   }
 }
 
+/// Whether two snapshots draw the same (the generated `==` compares lists by identity).
+bool sameSnapshot(Snapshot a, Snapshot b) =>
+    a.bpm == b.bpm &&
+    a.playing == b.playing &&
+    a.armed == b.armed &&
+    a.recording == b.recording &&
+    a.playhead == b.playhead &&
+    a.steps == b.steps &&
+    a.beats == b.beats &&
+    a.subdivision == b.subdivision &&
+    a.passes == b.passes &&
+    a.stretching == b.stretching &&
+    a.dirty == b.dirty &&
+    a.message == b.message &&
+    a.audio == b.audio &&
+    a.view == b.view &&
+    a.bars == b.bars &&
+    a.resolution == b.resolution &&
+    a.undoLabel == b.undoLabel &&
+    a.latencyMs == b.latencyMs &&
+    a.readOnly == b.readOnly &&
+    a.maxPads == b.maxPads &&
+    listEquals(a.pads, b.pads) &&
+    listEquals(a.grid, b.grid);
+
+/// Whether two pad details draw the same.
+bool sameDetail(PadDetail? a, PadDetail? b) {
+  if (a == null || b == null) return a == b;
+  if (a.label != b.label || a.gate != b.gate || a.follows != b.follows || a.hasSound != b.hasSound) return false;
+  if (!listEquals(a.peaks, b.peaks) || a.plugins.length != b.plugins.length) return false;
+  for (var i = 0; i < a.plugins.length; i++) {
+    final (p, q) = (a.plugins[i], b.plugins[i]);
+    if (p.id != q.id || p.bypass != q.bypass || p.params.length != q.params.length) return false;
+    for (var j = 0; j < p.params.length; j++) {
+      final (x, y) = (p.params[j], q.params[j]);
+      if (x.name != y.name || x.number != y.number || x.text != y.text || x.on_ != y.on_ || x.choice != y.choice) return false;
+    }
+  }
+  return true;
+}

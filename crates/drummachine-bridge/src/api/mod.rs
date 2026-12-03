@@ -2,9 +2,12 @@
 //! Commands that can fail leave their message in the next [`Snapshot::message`].
 
 use crate::host;
-use drummachine_session::session::{RecState, Session, View};
+use drummachine_core::Grid;
+use drummachine_core::model::{MAX_KEYS, Param, PassId};
+use drummachine_session::session::{Field, RecState, Session, View, number_text};
 use flutter_rust_bridge::frb;
 use std::path::PathBuf;
+use weirdnet_audio_plugin::ParamKind;
 
 /// One pad as the UI draws it.
 pub struct PadInfo {
@@ -39,6 +42,67 @@ pub struct Snapshot {
     pub audio: String,
     /// "loop", "newest" or "song".
     pub view: String,
+    /// The loop's length in whole bars (1 to 16).
+    pub bars: u32,
+    /// The steps per bar as a grid name ("1/16"); empty when the loop is on no offered grid.
+    pub resolution: String,
+    /// What Undo would take back ("the step change"); empty when there is nothing to undo.
+    pub undo_label: String,
+    /// The recording delay in milliseconds.
+    pub latency_ms: f64,
+    /// Why the project cannot be changed; empty when it can.
+    pub read_only: String,
+    /// The most pads a project can have.
+    pub max_pads: u32,
+}
+
+/// A pad's settings, for the pad sheet.
+pub struct PadDetail {
+    pub label: String,
+    pub gate: bool,
+    pub follows: bool,
+    pub has_sound: bool,
+    /// The sound's waveform, 0 to 1 per bucket; empty without a sound.
+    pub peaks: Vec<f32>,
+    pub plugins: Vec<PluginInfo>,
+}
+
+/// One plugin in a pad's chain.
+pub struct PluginInfo {
+    /// The plugin's id ("weirdnet.gain").
+    pub id: String,
+    /// Its short name ("gain").
+    pub name: String,
+    pub bypass: bool,
+    pub params: Vec<ParamInfo>,
+}
+
+/// One setting of a plugin.
+pub struct ParamInfo {
+    pub name: String,
+    pub unit: String,
+    /// "float", "bool" or "choice".
+    pub kind: String,
+    pub min: f64,
+    pub max: f64,
+    /// The number (float), as a number and as the text a field starts with.
+    pub number: f64,
+    pub text: String,
+    /// On or off (bool).
+    pub on: bool,
+    /// The chosen name and the names to choose from (choice).
+    pub choice: String,
+    pub choices: Vec<String>,
+}
+
+/// A recorded pass on the timeline.
+pub struct PassBlock {
+    pub id: u32,
+    /// Where it starts and how long it is, in beats.
+    pub start: f64,
+    pub beats: f64,
+    pub muted: bool,
+    pub hits: u32,
 }
 
 fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
@@ -81,7 +145,66 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
             View::Song => "song",
         }
         .to_string(),
+        bars: u32::from(s.bars()),
+        resolution: s.resolution().map(|g| g.name().to_string()).unwrap_or_default(),
+        undo_label: s.undo_label().unwrap_or("").to_string(),
+        latency_ms: s.settings().record.latency_ms,
+        read_only: s.read_only().unwrap_or("").to_string(),
+        max_pads: MAX_KEYS as u32,
     }
+}
+
+fn detail_of(s: &Session, pad: usize) -> Option<PadDetail> {
+    let key = s.project().keys.get(pad)?;
+    let plugins = key
+        .chain
+        .iter()
+        .enumerate()
+        .map(|(index, step)| PluginInfo {
+            id: step.plugin.clone(),
+            name: step.plugin.rsplit('.').next().unwrap_or(&step.plugin).to_string(),
+            bypass: step.bypass,
+            params: s.params_of(pad, index).unwrap_or_default().into_iter().map(param_info).collect(),
+        })
+        .collect();
+    Some(PadDetail {
+        label: key.label.clone(),
+        gate: s.pad_is_gate(pad),
+        follows: s.pad_follows(pad),
+        has_sound: s.pad_has_sound(pad),
+        peaks: s.peaks(pad, 96),
+        plugins,
+    })
+}
+
+fn param_info(p: drummachine_core::edit::ParamView) -> ParamInfo {
+    let (kind, choices) = match p.kind {
+        ParamKind::Float => ("float", Vec::new()),
+        ParamKind::Bool => ("bool", Vec::new()),
+        ParamKind::Choice(names) => ("choice", names.iter().map(|n| n.to_string()).collect()),
+    };
+    let (number, on, choice) = match &p.value {
+        Param::Float(x) => (*x, false, String::new()),
+        Param::Bool(b) => (0.0, *b, String::new()),
+        Param::Choice(c) => (0.0, false, c.clone()),
+    };
+    ParamInfo {
+        name: p.name.to_string(),
+        unit: p.unit.to_string(),
+        kind: kind.to_string(),
+        min: p.min,
+        max: p.max,
+        number,
+        text: if kind == "float" { number_text((number * 1000.0).round() / 1000.0) } else { String::new() },
+        on,
+        choice,
+        choices,
+    }
+}
+
+/// The plugin setting called `name` at `index` on `pad`, with its name as the plugin spells it (the typed field needs that).
+fn param_name(s: &Session, pad: usize, index: usize, name: &str) -> Option<&'static str> {
+    s.params_of(pad, index).ok()?.into_iter().find(|p| p.name == name).map(|p| p.name)
 }
 
 /// Starts the engine and the audio output (once; later calls return the same description). `files_dir` is the app's private files
@@ -224,4 +347,196 @@ pub fn export_pad(pad: u32, path: String) -> Result<(), String> {
         let r = h.session.export_pad(pad as usize, std::path::Path::new(&path));
         h.session.note(r);
     })
+}
+
+// ---- the phone panels (P7): undo, the loop's shape, pads, the pad sheet, the timeline --------------------------------------------
+
+/// Takes back the newest change of any kind (a step, a setting, a pad added or removed, a pass); the message says what.
+#[frb(sync)]
+pub fn undo() -> Result<bool, String> {
+    host::call(|h| h.session.undo())
+}
+
+/// Moves the loop's length by whole bars (1 to 16).
+#[frb(sync)]
+pub fn nudge_bars(by: i32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.nudge_bars(by);
+        h.session.note(r);
+    })
+}
+
+/// The step resolutions offered, coarsest first ("1/4" ... "1/16T").
+#[frb(sync)]
+pub fn resolutions() -> Vec<String> {
+    Grid::ALL.iter().map(|g| g.name().to_string()).collect()
+}
+
+/// Sets the steps per bar by grid name ("1/8T"); an unknown name leaves it and says so.
+#[frb(sync)]
+pub fn set_resolution(name: String) -> Result<(), String> {
+    host::call(move |h| match Grid::ALL.into_iter().find(|g| g.name() == name) {
+        Some(g) => {
+            let r = h.session.set_resolution(g);
+            h.session.note(r);
+        }
+        None => h.session.set_message(format!("There is no grid {name}")),
+    })
+}
+
+/// Types a value: `field` is "tempo", "bars", "latency", "pads", "name" (pad `pad`'s name) or "param" (setting `name` of the
+/// plugin at `index` on pad `pad`). A value outside its range is limited and the message says so; text that is not a value is
+/// refused (false) with a message.
+#[frb(sync)]
+pub fn type_value(field: String, pad: u32, index: u32, name: String, text: String) -> Result<bool, String> {
+    host::call(move |h| {
+        let (pad, index) = (pad as usize, index as usize);
+        let f = match field.as_str() {
+            "tempo" => Field::Tempo,
+            "bars" => Field::Bars,
+            "latency" => Field::Latency,
+            "pads" => Field::Pads,
+            "name" => Field::PadName { pad },
+            "param" => match param_name(&h.session, pad, index, &name) {
+                Some(name) => Field::Param { pad, index, name },
+                None => {
+                    h.session.set_message(format!("There is no setting {name}"));
+                    return false;
+                }
+            },
+            other => {
+                h.session.set_message(format!("There is no field {other}"));
+                return false;
+            }
+        };
+        h.session.apply_typed(f, &text)
+    })
+}
+
+/// Adds an empty pad at the end (up to `Snapshot::max_pads`). Returns its index.
+#[frb(sync)]
+pub fn add_pad() -> Result<Option<u32>, String> {
+    host::call(|h| {
+        let r = h.session.add_pad(None);
+        let pad = r.as_ref().ok().map(|p| *p as u32);
+        h.session.note(r);
+        pad
+    })
+}
+
+/// Removes pad `pad` with its steps and its hits in passes; Undo brings it back.
+#[frb(sync)]
+pub fn remove_pad(pad: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.remove_pad(pad as usize);
+        h.session.note(r);
+    })
+}
+
+/// A pad's settings for the pad sheet; None for a pad that does not exist.
+#[frb(sync)]
+pub fn pad_detail(pad: u32) -> Result<Option<PadDetail>, String> {
+    host::call(move |h| detail_of(&h.session, pad as usize))
+}
+
+/// The plugins a pad's chain can take, by id.
+#[frb(sync)]
+pub fn plugin_ids() -> Result<Vec<String>, String> {
+    host::call(|h| {
+        let mut ids: Vec<String> = h.session.registry().ids().map(str::to_string).collect();
+        ids.sort_unstable();
+        ids
+    })
+}
+
+#[frb(sync)]
+pub fn add_plugin(pad: u32, id: String) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.add_plugin(pad as usize, &id);
+        h.session.note(r);
+    })
+}
+
+#[frb(sync)]
+pub fn remove_plugin(pad: u32, index: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.remove_plugin(pad as usize, index as usize);
+        h.session.note(r);
+    })
+}
+
+/// Moves the plugin at `from` to `to` in pad `pad`'s chain.
+#[frb(sync)]
+pub fn move_plugin(pad: u32, from: u32, to: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.move_plugin(pad as usize, from as usize, to as usize);
+        h.session.note(r);
+    })
+}
+
+#[frb(sync)]
+pub fn toggle_bypass(pad: u32, index: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.toggle_bypass(pad as usize, index as usize);
+        h.session.note(r);
+    })
+}
+
+/// Sets a number setting from a slider (limited to its range).
+#[frb(sync)]
+pub fn set_param_number(pad: u32, index: u32, name: String, value: f64) -> Result<(), String> {
+    host::call(move |h| set_param(h, pad, index, &name, Param::Float(value)))
+}
+
+#[frb(sync)]
+pub fn set_param_on(pad: u32, index: u32, name: String, on: bool) -> Result<(), String> {
+    host::call(move |h| set_param(h, pad, index, &name, Param::Bool(on)))
+}
+
+/// Picks one of a choice setting's names.
+#[frb(sync)]
+pub fn set_param_choice(pad: u32, index: u32, name: String, choice: String) -> Result<(), String> {
+    host::call(move |h| set_param(h, pad, index, &name, Param::Choice(choice)))
+}
+
+fn set_param(h: &mut host::Host, pad: u32, index: u32, name: &str, value: Param) {
+    let value = match (value, h.session.params_of(pad as usize, index as usize).ok().and_then(|ps| ps.into_iter().find(|p| p.name == name))) {
+        (Param::Float(x), Some(p)) => Param::Float(x.clamp(p.min, p.max)),
+        (v, _) => v,
+    };
+    let r = h.session.set_param(pad as usize, index as usize, name, value);
+    h.session.note(r);
+}
+
+/// The recorded passes in timeline order.
+#[frb(sync)]
+pub fn timeline() -> Result<Vec<PassBlock>, String> {
+    host::call(|h| {
+        h.session
+            .timeline_blocks()
+            .into_iter()
+            .map(|b| PassBlock { id: b.id.0, start: b.start, beats: b.beats, muted: b.muted, hits: b.hits as u32 })
+            .collect()
+    })
+}
+
+#[frb(sync)]
+pub fn toggle_pass_muted(id: u32) -> Result<(), String> {
+    host::call(move |h| {
+        h.session.toggle_pass_muted(PassId(id));
+    })
+}
+
+#[frb(sync)]
+pub fn delete_pass(id: u32) -> Result<(), String> {
+    host::call(move |h| {
+        h.session.delete_pass(PassId(id));
+    })
+}
+
+/// What the collaborators panel shows on the phone. The phone app does not talk to a collab app yet (desktop only), so this
+/// says so rather than showing an empty list as if nobody were there.
+#[frb(sync)]
+pub fn collab_status() -> String {
+    "Not in a session. On the phone, sessions are not built yet: host or join one from the desktop drum machine with the collab app.".to_string()
 }

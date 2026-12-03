@@ -1,60 +1,75 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 
+/// The narrowest a step cell gets; a longer loop (more bars or finer steps) scrolls sideways inside the strip.
+const double minCell = 14;
+
 /// The step grid: a row per pad, a cell per step, a tap toggles it. The playhead is a line over the cells. Rows scroll when they do not
-/// fit.
+/// fit, and steps scroll sideways when a long loop would make them too narrow. [rowHeight] is smaller in the thin landscape strip.
 class LoopStrip extends StatelessWidget {
-  const LoopStrip({super.key, required this.snap, required this.onToggle});
+  const LoopStrip({super.key, required this.snap, required this.onToggle, this.rowHeight = 34});
   final Snapshot snap;
   final void Function(int pad, int step) onToggle;
+  final double rowHeight;
 
   @override
   Widget build(BuildContext context) {
     final steps = snap.steps;
     final pads = snap.pads.length;
+    final perBar = steps ~/ (snap.bars == 0 ? 1 : snap.bars);
     return Container(
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(color: const Color(0xFF1D2026), borderRadius: BorderRadius.circular(10)),
       child: LayoutBuilder(builder: (context, box) {
         const labelW = 64.0;
-        final cellsW = box.maxWidth - labelW - 4;
-        return Stack(
-          children: [
-            ListView.builder(
-              key: const Key('strip-rows'),
-              itemCount: pads,
-              itemExtent: 34,
-              itemBuilder: (context, p) => Row(
-                children: [
-                  SizedBox(width: labelW, child: Text(snap.pads[p].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white60))),
-                  for (var s = 0; s < steps; s++)
-                    Expanded(
-                      child: Listener(
-                        key: Key('step-$p-$s'),
-                        behavior: HitTestBehavior.opaque,
-                        onPointerDown: (_) => onToggle(p, s),
-                        child: Container(
-                          margin: EdgeInsets.fromLTRB(s % snap.subdivision == 0 ? 3 : 1, 3, 1, 3),
-                          decoration: BoxDecoration(
-                            color: snap.grid[p * steps + s] ? const Color(0xFFE6A23C) : const Color(0xFF2B303B),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
+        final fit = (box.maxWidth - labelW - 4) / (steps == 0 ? 1 : steps);
+        final cell = fit < minCell ? minCell : fit;
+        final cellsW = cell * steps;
+        final rows = ListView.builder(
+          key: const Key('strip-rows'),
+          itemCount: pads,
+          itemExtent: rowHeight,
+          itemBuilder: (context, p) => Row(
+            children: [
+              SizedBox(width: labelW, child: Text(snap.pads[p].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white60))),
+              for (var s = 0; s < steps; s++)
+                SizedBox(
+                  width: cell,
+                  child: Listener(
+                    key: Key('step-$p-$s'),
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (_) => onToggle(p, s),
+                    child: Container(
+                      margin: EdgeInsets.fromLTRB(perBar > 0 && s % perBar == 0 ? 4 : (s % snap.subdivision == 0 ? 3 : 1), 3, 1, 3),
+                      decoration: BoxDecoration(
+                        color: snap.grid[p * steps + s] ? const Color(0xFFE6A23C) : const Color(0xFF2B303B),
+                        borderRadius: BorderRadius.circular(3),
                       ),
                     ),
-                ],
-              ),
-            ),
-            if (snap.playhead >= 0)
-              Positioned(
-                left: labelW + cellsW * snap.playhead,
-                top: 0,
-                bottom: 0,
-                child: IgnorePointer(child: Container(key: const Key('playhead'), width: 2, color: const Color(0xFF5BC0EB))),
-              ),
-          ],
+                  ),
+                ),
+            ],
+          ),
         );
+        final body = SizedBox(
+          width: labelW + cellsW,
+          height: box.maxHeight,
+          child: Stack(
+            children: [
+              rows,
+              if (snap.playhead >= 0)
+                Positioned(
+                  left: labelW + cellsW * snap.playhead,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(child: Container(key: const Key('playhead'), width: 2, color: const Color(0xFF5BC0EB))),
+                ),
+            ],
+          ),
+        );
+        if (labelW + cellsW <= box.maxWidth) return body;
+        return SingleChildScrollView(key: const Key('strip-scroll'), scrollDirection: Axis.horizontal, child: body);
       }),
     );
   }

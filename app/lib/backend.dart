@@ -1,7 +1,7 @@
 import 'package:drummachine_app/src/rust/api.dart' as api;
-import 'package:drummachine_app/src/rust/api.dart' show Snapshot;
+import 'package:drummachine_app/src/rust/api.dart' show PadDetail, PassBlock, Snapshot;
 
-export 'package:drummachine_app/src/rust/api.dart' show PadInfo, Snapshot;
+export 'package:drummachine_app/src/rust/api.dart' show PadDetail, PadInfo, ParamInfo, PassBlock, PluginInfo, Snapshot;
 
 /// Everything the UI asks of the engine. The app uses [RustBackend]; widget tests use a fake. Dart holds no audio or project logic.
 abstract class DrumBackend {
@@ -20,6 +20,36 @@ abstract class DrumBackend {
   void toggleFollow(int pad);
   void saveProject();
   void exportMix(String path);
+
+  // The phone panels (P7).
+
+  /// Takes back the newest change of any kind; false when there is nothing to undo.
+  bool undo();
+  void nudgeBars(int by);
+  List<String> resolutions();
+  void setResolution(String name);
+
+  /// Types a value into `field` ("tempo", "bars", "latency", "pads", "name" for pad [pad], "param" for setting [name] of the plugin
+  /// at [index] on pad [pad]). False when the text is not a value; the message says why.
+  bool typeValue(String field, String text, {int pad = 0, int index = 0, String name = ''});
+  int? addPad();
+  void removePad(int pad);
+  PadDetail? padDetail(int pad);
+  List<String> pluginIds();
+  void addPlugin(int pad, String id);
+  void removePlugin(int pad, int index);
+  void movePlugin(int pad, int from, int to);
+  void toggleBypass(int pad, int index);
+  void setParamNumber(int pad, int index, String name, double value);
+  void setParamOn(int pad, int index, String name, bool on);
+  void setParamChoice(int pad, int index, String name, String choice);
+  void exportPad(int pad, String path);
+  List<PassBlock> timeline();
+  void togglePassMuted(int id);
+  void deletePass(int id);
+  /// What plays: "loop", "newest" or "song".
+  void setView(String view);
+  String collabStatus();
 }
 
 /// The real engine, through flutter_rust_bridge's synchronous calls.
@@ -54,4 +84,49 @@ class RustBackend implements DrumBackend {
   void saveProject() => api.saveProject();
   @override
   void exportMix(String path) => api.exportMix(path: path);
+  @override
+  bool undo() => api.undo();
+  @override
+  void nudgeBars(int by) => api.nudgeBars(by: by);
+  @override
+  List<String> resolutions() => api.resolutions();
+  @override
+  void setResolution(String name) => api.setResolution(name: name);
+  @override
+  bool typeValue(String field, String text, {int pad = 0, int index = 0, String name = ''}) =>
+      api.typeValue(field: field, pad: pad, index: index, name: name, text: text);
+  @override
+  int? addPad() => api.addPad();
+  @override
+  void removePad(int pad) => api.removePad(pad: pad);
+  @override
+  PadDetail? padDetail(int pad) => api.padDetail(pad: pad);
+  @override
+  List<String> pluginIds() => api.pluginIds();
+  @override
+  void addPlugin(int pad, String id) => api.addPlugin(pad: pad, id: id);
+  @override
+  void removePlugin(int pad, int index) => api.removePlugin(pad: pad, index: index);
+  @override
+  void movePlugin(int pad, int from, int to) => api.movePlugin(pad: pad, from: from, to: to);
+  @override
+  void toggleBypass(int pad, int index) => api.toggleBypass(pad: pad, index: index);
+  @override
+  void setParamNumber(int pad, int index, String name, double value) => api.setParamNumber(pad: pad, index: index, name: name, value: value);
+  @override
+  void setParamOn(int pad, int index, String name, bool on) => api.setParamOn(pad: pad, index: index, name: name, on_: on);
+  @override
+  void setParamChoice(int pad, int index, String name, String choice) => api.setParamChoice(pad: pad, index: index, name: name, choice: choice);
+  @override
+  void exportPad(int pad, String path) => api.exportPad(pad: pad, path: path);
+  @override
+  List<PassBlock> timeline() => api.timeline();
+  @override
+  void togglePassMuted(int id) => api.togglePassMuted(id: id);
+  @override
+  void deletePass(int id) => api.deletePass(id: id);
+  @override
+  void setView(String view) => api.setView(view: view);
+  @override
+  String collabStatus() => api.collabStatus();
 }

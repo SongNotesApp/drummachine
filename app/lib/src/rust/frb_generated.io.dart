@@ -28,10 +28,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  PadDetail dco_decode_box_autoadd_pad_detail(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  double dco_decode_f_32(dynamic raw);
+
+  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
 
   @protected
   List<bool> dco_decode_list_bool(dynamic raw);
@@ -40,10 +52,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PadInfo> dco_decode_list_pad_info(dynamic raw);
 
   @protected
+  List<ParamInfo> dco_decode_list_param_info(dynamic raw);
+
+  @protected
+  List<PassBlock> dco_decode_list_pass_block(dynamic raw);
+
+  @protected
+  List<PluginInfo> dco_decode_list_plugin_info(dynamic raw);
+
+  @protected
+  Float32List dco_decode_list_prim_f_32_strict(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  PadDetail? dco_decode_opt_box_autoadd_pad_detail(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  PadDetail dco_decode_pad_detail(dynamic raw);
+
+  @protected
   PadInfo dco_decode_pad_info(dynamic raw);
+
+  @protected
+  ParamInfo dco_decode_param_info(dynamic raw);
+
+  @protected
+  PassBlock dco_decode_pass_block(dynamic raw);
+
+  @protected
+  PluginInfo dco_decode_plugin_info(dynamic raw);
 
   @protected
   Snapshot dco_decode_snapshot(dynamic raw);
@@ -64,10 +106,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  PadDetail sse_decode_box_autoadd_pad_detail(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_f_32(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
   List<bool> sse_decode_list_bool(SseDeserializer deserializer);
@@ -76,10 +130,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PadInfo> sse_decode_list_pad_info(SseDeserializer deserializer);
 
   @protected
+  List<ParamInfo> sse_decode_list_param_info(SseDeserializer deserializer);
+
+  @protected
+  List<PassBlock> sse_decode_list_pass_block(SseDeserializer deserializer);
+
+  @protected
+  List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer);
+
+  @protected
+  Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  PadDetail? sse_decode_opt_box_autoadd_pad_detail(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  PadDetail sse_decode_pad_detail(SseDeserializer deserializer);
+
+  @protected
   PadInfo sse_decode_pad_info(SseDeserializer deserializer);
+
+  @protected
+  ParamInfo sse_decode_param_info(SseDeserializer deserializer);
+
+  @protected
+  PassBlock sse_decode_pass_block(SseDeserializer deserializer);
+
+  @protected
+  PluginInfo sse_decode_plugin_info(SseDeserializer deserializer);
 
   @protected
   Snapshot sse_decode_snapshot(SseDeserializer deserializer);
@@ -100,10 +186,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_pad_detail(
+    PadDetail self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bool(List<bool> self, SseSerializer serializer);
@@ -112,13 +213,58 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_pad_info(List<PadInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_param_info(
+    List<ParamInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_pass_block(
+    List<PassBlock> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_info(
+    List<PluginInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_f_32_strict(
+    Float32List self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_pad_detail(
+    PadDetail? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pad_detail(PadDetail self, SseSerializer serializer);
+
+  @protected
   void sse_encode_pad_info(PadInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_param_info(ParamInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pass_block(PassBlock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_info(PluginInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_snapshot(Snapshot self, SseSerializer serializer);

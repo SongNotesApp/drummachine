@@ -1,120 +1,167 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/ui/fields.dart';
 
-/// The compact transport bar: play, stop, record, undo, the tempo (tap the number to type one), and a menu for save and export.
+/// The compact transport: play, stop, record, undo, panic, the tempo and the loop's bars (tap the number to type one, or − and +),
+/// the steps per bar, the people chip and a menu. A bar across the top in portrait and on tablets, a rail on the left in landscape.
+/// While the screen is locked only Panic and Unlock answer (the pads stay live).
 class TransportBar extends StatelessWidget {
   const TransportBar({
     super.key,
+    required this.be,
     required this.snap,
-    required this.onPlay,
-    required this.onStop,
-    required this.onRec,
-    required this.onUndo,
-    required this.onNudge,
-    required this.onSetBpm,
-    required this.onSave,
+    required this.act,
     required this.onExport,
+    required this.editPads,
+    required this.onEditPads,
+    required this.onPeople,
+    required this.locked,
+    required this.onLock,
+    this.vertical = false,
   });
+  final DrumBackend be;
   final Snapshot snap;
-  final VoidCallback onPlay, onStop, onRec, onUndo, onSave, onExport;
-  final void Function(int) onNudge;
-  final bool Function(String) onSetBpm;
+
+  /// Runs a command and redraws.
+  final void Function(void Function()) act;
+  final VoidCallback onExport, onEditPads, onPeople;
+  final bool editPads, locked, vertical;
+  final void Function(bool) onLock;
 
   @override
   Widget build(BuildContext context) {
+    final controls = <Widget>[
+      IconButton.filledTonal(key: const Key('play'), onPressed: () => act(be.togglePlay), icon: Icon(snap.playing ? Icons.pause : Icons.play_arrow), tooltip: snap.playing ? 'Pause' : 'Play'),
+      IconButton.filledTonal(key: const Key('stop'), onPressed: () => act(be.stop), icon: const Icon(Icons.stop), tooltip: 'Stop'),
+      IconButton.filledTonal(
+        key: const Key('rec'),
+        onPressed: () => act(be.toggleArm),
+        icon: Icon(Icons.fiber_manual_record, color: snap.recording ? Colors.red : (snap.armed ? Colors.redAccent : null)),
+        tooltip: snap.armed ? 'Disarm' : 'Arm recording',
+      ),
+      IconButton.filledTonal(
+        key: const Key('undo'),
+        onPressed: snap.undoLabel.isEmpty ? null : () => act(() => be.undo()),
+        icon: const Icon(Icons.undo),
+        tooltip: snap.undoLabel.isEmpty ? 'Nothing to undo' : 'Undo ${snap.undoLabel}',
+      ),
+      // Each group wraps as one unit, so the minus, the number and the plus never split across lines.
+      _group([
+        IconButton(key: const Key('bpm-'), onPressed: () => act(() => be.nudgeBpm(-1)), icon: const Icon(Icons.remove), tooltip: 'Slower'),
+        TypedValue(
+          keyName: 'bpm',
+          title: 'Tempo',
+          value: numberText(snap.bpm),
+          suffix: 'BPM',
+          helper: '20 to 400',
+          style: TextStyle(fontSize: vertical ? 15 : 18),
+          onTyped: (t) => act(() => be.setBpmText(t)),
+        ),
+        IconButton(key: const Key('bpm+'), onPressed: () => act(() => be.nudgeBpm(1)), icon: const Icon(Icons.add), tooltip: 'Faster'),
+      ]),
+      _group([
+        IconButton(key: const Key('bars-'), onPressed: () => act(() => be.nudgeBars(-1)), icon: const Icon(Icons.remove), tooltip: 'One bar fewer'),
+        TypedValue(
+          keyName: 'bars',
+          title: 'Loop length',
+          value: '${snap.bars}',
+          suffix: snap.bars == 1 ? 'bar' : 'bars',
+          helper: '1 to 16 bars',
+          onTyped: (t) => act(() => be.typeValue('bars', t)),
+        ),
+        IconButton(key: const Key('bars+'), onPressed: () => act(() => be.nudgeBars(1)), icon: const Icon(Icons.add), tooltip: 'One bar more'),
+      ]),
+      PopupMenuButton<String>(
+        key: const Key('resolution'),
+        tooltip: 'Steps per bar',
+        initialValue: snap.resolution,
+        onSelected: (g) => act(() => be.setResolution(g)),
+        itemBuilder: (_) => [for (final g in be.resolutions()) PopupMenuItem(key: Key('resolution-$g'), value: g, child: Text(g))],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Text('${snap.resolution.isEmpty ? 'steps' : snap.resolution} ▾', style: const TextStyle(fontSize: 16)),
+        ),
+      ),
+      if (!vertical) ActionChip(key: const Key('people'), avatar: const Icon(Icons.people, size: 18), label: const Text('People'), onPressed: onPeople),
+      if (editPads) InputChip(key: const Key('editing'), label: const Text('Editing pads'), onDeleted: onEditPads),
+    ];
+    // On the rail the people button sits up top with Panic and the menu, where it is always in reach.
+    final always = <Widget>[
+      if (vertical) IconButton(key: const Key('people'), onPressed: onPeople, icon: const Icon(Icons.people), tooltip: 'Collaborators'),
+      IconButton.filled(key: const Key('panic'), onPressed: () => act(() {
+            be.releaseAll();
+            be.stop();
+          }), icon: const Icon(Icons.volume_off), tooltip: 'Panic: all sound off'),
+      if (locked)
+        IconButton.filledTonal(key: const Key('unlock'), onPressed: () => onLock(false), icon: const Icon(Icons.lock), tooltip: 'Unlock')
+      else
+        PopupMenuButton<String>(key: const Key('menu'), onSelected: (v) => _menu(context, v), itemBuilder: (_) => _items()),
+    ];
+    final wrap = AbsorbPointer(
+      absorbing: locked,
+      child: Opacity(
+        opacity: locked ? 0.4 : 1,
+        child: Wrap(
+          direction: vertical ? Axis.vertical : Axis.horizontal,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          runSpacing: 2,
+          children: controls,
+        ),
+      ),
+    );
+    if (vertical) {
+      return SizedBox(
+        width: 188,
+        child: Column(children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: always),
+          Expanded(child: SingleChildScrollView(child: Padding(padding: const EdgeInsets.only(left: 4), child: wrap))),
+        ]),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              runSpacing: 2,
-              children: [
-                IconButton.filledTonal(key: const Key('play'), onPressed: onPlay, icon: Icon(snap.playing ? Icons.pause : Icons.play_arrow), tooltip: snap.playing ? 'Pause' : 'Play'),
-                IconButton.filledTonal(key: const Key('stop'), onPressed: onStop, icon: const Icon(Icons.stop), tooltip: 'Stop'),
-                IconButton.filledTonal(
-                  key: const Key('rec'),
-                  onPressed: onRec,
-                  icon: Icon(Icons.fiber_manual_record, color: snap.recording ? Colors.red : (snap.armed ? Colors.redAccent : null)),
-                  tooltip: snap.armed ? 'Disarm' : 'Arm recording',
-                ),
-                IconButton.filledTonal(key: const Key('undo'), onPressed: onUndo, icon: const Icon(Icons.undo), tooltip: 'Undo pass'),
-                // The tempo group wraps as one unit, so the minus, the number and the plus never split across lines.
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(key: const Key('bpm-'), onPressed: () => onNudge(-1), icon: const Icon(Icons.remove), tooltip: 'Slower'),
-                    InkWell(
-                      key: const Key('bpm'),
-                      onTap: () => _askBpm(context),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-                        child: Text('${_fmt(snap.bpm)} BPM', style: const TextStyle(fontSize: 18)),
-                      ),
-                    ),
-                    IconButton(key: const Key('bpm+'), onPressed: () => onNudge(1), icon: const Icon(Icons.add), tooltip: 'Faster'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          PopupMenuButton<String>(
-            key: const Key('menu'),
-            onSelected: (v) => v == 'save' ? onSave() : onExport(),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'save', child: Text('Save project')),
-              PopupMenuItem(value: 'export', child: Text('Export mix (WAV)')),
-            ],
-          ),
-        ],
-      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: wrap), ...always]),
     );
   }
 
-  static String _fmt(double bpm) => bpm == bpm.roundToDouble() ? bpm.toStringAsFixed(0) : bpm.toString();
+  static Widget _group(List<Widget> children) => Row(mainAxisSize: MainAxisSize.min, children: children);
 
-  Future<void> _askBpm(BuildContext context) async {
-    final text = await showDialog<String>(context: context, builder: (_) => _BpmDialog(initial: _fmt(snap.bpm)));
-    if (text != null) onSetBpm(text);
-  }
-}
+  List<PopupMenuEntry<String>> _items() => [
+        const PopupMenuItem(value: 'save', child: Text('Save project')),
+        const PopupMenuItem(value: 'export', child: Text('Export mix (WAV)')),
+        const PopupMenuDivider(),
+        CheckedPopupMenuItem(key: const Key('menu-edit'), value: 'edit', checked: editPads, child: const Text('Edit pads')),
+        PopupMenuItem(key: const Key('menu-add-pad'), value: 'add', enabled: snap.pads.length < snap.maxPads, child: const Text('Add a pad')),
+        PopupMenuItem(key: const Key('menu-pads'), value: 'pads', child: Text('Pad count (${snap.pads.length})…')),
+        PopupMenuItem(key: const Key('menu-latency'), value: 'latency', child: Text('Recording delay (${numberText(snap.latencyMs)} ms)…')),
+        const PopupMenuDivider(),
+        for (final (v, label) in [('loop', 'Play the loop'), ('newest', 'Play the newest pass'), ('song', 'Play the song')])
+          CheckedPopupMenuItem(value: 'view-$v', checked: snap.view == v, child: Text(label)),
+        const PopupMenuDivider(),
+        const PopupMenuItem(key: Key('menu-lock'), value: 'lock', child: Text('Lock screen (pads and Panic stay live)')),
+      ];
 
-/// The tempo dialog. It owns its text controller, so the controller outlives the dialog's closing animation.
-class _BpmDialog extends StatefulWidget {
-  const _BpmDialog({required this.initial});
-  final String initial;
-  @override
-  State<_BpmDialog> createState() => _BpmDialogState();
-}
-
-class _BpmDialogState extends State<_BpmDialog> {
-  late final TextEditingController controller = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Tempo'),
-      content: TextField(
-        key: const Key('bpm-field'),
-        controller: controller,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(suffixText: 'BPM', helperText: '20 to 400'),
-        onSubmitted: (t) => Navigator.of(context).pop(t),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        TextButton(key: const Key('bpm-apply'), onPressed: () => Navigator.of(context).pop(controller.text), child: const Text('Set')),
-      ],
-    );
+  Future<void> _menu(BuildContext context, String v) async {
+    switch (v) {
+      case 'save':
+        act(be.saveProject);
+      case 'export':
+        onExport();
+      case 'edit':
+        onEditPads();
+      case 'add':
+        act(() => be.addPad());
+      case 'lock':
+        onLock(true);
+      case 'pads':
+        final t = await askValue(context, key: 'pads', title: 'Pad count', initial: '${snap.pads.length}', helper: '1 to ${snap.maxPads}; fewer removes pads from the end (Undo brings them back)');
+        if (t != null) act(() => be.typeValue('pads', t));
+      case 'latency':
+        final t = await askValue(context, key: 'latency', title: 'Recording delay', initial: numberText(snap.latencyMs), suffix: 'ms', helper: '0 to 500 ms, taken off each recorded press');
+        if (t != null) act(() => be.typeValue('latency', t));
+      default:
+        if (v.startsWith('view-')) act(() => be.setView(v.substring(5)));
+    }
   }
 }
