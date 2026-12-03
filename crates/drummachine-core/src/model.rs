@@ -16,6 +16,8 @@ pub const MAX_KEYS: usize = 64;
 
 /// Beats in a bar. The loop is counted in beats; a bar is four of them (4/4) wherever the interface says "bar".
 pub const BEATS_PER_BAR: u16 = 4;
+/// A bar in ticks.
+pub const BAR_TICKS: Tick = BEATS_PER_BAR as Tick * TICKS_PER_BEAT as Tick;
 
 macro_rules! id {
     ($(#[$doc:meta])* $name:ident($ty:ty)) => {
@@ -189,6 +191,33 @@ pub fn tile(hits: &[Hit], from: Tick, to: Tick) -> Vec<Hit> {
             }
         }
         offset += from;
+    }
+    out.sort_by_key(|h| (h.at, h.key));
+    out.dedup_by(|a, b| a.at == b.at && a.key == b.key);
+    out
+}
+
+/// `hits` over `from` ticks made `to` ticks long by bars of `bar` ticks: a longer loop keeps everything and fills each new bar with a
+/// copy of the last bar (the last whole `bar` before `from`; all of it when it is shorter than a bar); a shorter one is cut. Sorted.
+pub fn extend_last_bar(hits: &[Hit], from: Tick, to: Tick, bar: Tick) -> Vec<Hit> {
+    let mut out: Vec<Hit> = hits.iter().filter(|h| h.at < from.min(to)).copied().collect();
+    if to > from && from > 0 && bar > 0 {
+        let start = from.saturating_sub(bar);
+        let len = from - start;
+        let last: Vec<Hit> = hits.iter().filter(|h| h.at >= start && h.at < from).copied().collect();
+        let mut offset = len;
+        while start + offset < to {
+            for h in &last {
+                let at = h.at + offset;
+                if at < to {
+                    let mut c = *h;
+                    c.at = at;
+                    c.raw_at = h.raw_at.map(|r| r + offset);
+                    out.push(c);
+                }
+            }
+            offset += len;
+        }
     }
     out.sort_by_key(|h| (h.at, h.key));
     out.dedup_by(|a, b| a.at == b.at && a.key == b.key);
@@ -392,8 +421,46 @@ impl Project {
         let beats = bars * BEATS_PER_BAR;
         Loop::check_shape(beats, self.loop_.subdivision)?;
         let (from, to) = (self.loop_.ticks(), u64::from(beats) * u64::from(TICKS_PER_BEAT));
-        self.loop_.hits = tile(&self.loop_.hits, from, to);
+        // new bars copy the last bar (what was played most recently is what continues)
+        self.loop_.hits = extend_last_bar(&self.loop_.hits, from, to, BAR_TICKS);
         self.loop_.beats = beats;
+        Ok(())
+    }
+
+    /// Clones bar `bar` (counting from 0) into a new bar right after it: the bars after it move one later and the loop grows by a
+    /// bar. Refused at [`Loop::MAX_BARS`] and on a loop that is not whole bars.
+    pub fn clone_bar(&mut self, bar: u16) -> Result<(), CoreError> {
+        let beats = self.loop_.beats;
+        if !beats.is_multiple_of(BEATS_PER_BAR) {
+            return Err(invalid(format!("the loop is {beats} beats, not whole bars: set Bars first")));
+        }
+        let bars = beats / BEATS_PER_BAR;
+        if bar >= bars {
+            return Err(invalid(format!("the loop has {bars} bars, no bar {}", bar + 1)));
+        }
+        if bars >= Loop::MAX_BARS {
+            return Err(invalid(format!("a loop has at most {} bars", Loop::MAX_BARS)));
+        }
+        Loop::check_shape(beats + BEATS_PER_BAR, self.loop_.subdivision)?;
+        let (start, end) = (u64::from(bar) * BAR_TICKS, u64::from(bar + 1) * BAR_TICKS);
+        let mut out = Vec::with_capacity(self.loop_.hits.len() * 2);
+        for h in &self.loop_.hits {
+            let mut c = *h;
+            if h.at >= end {
+                c.at += BAR_TICKS;
+                c.raw_at = h.raw_at.map(|r| r + BAR_TICKS);
+            }
+            out.push(c);
+            if h.at >= start && h.at < end {
+                let mut copy = *h;
+                copy.at += BAR_TICKS;
+                copy.raw_at = h.raw_at.map(|r| r + BAR_TICKS);
+                out.push(copy);
+            }
+        }
+        out.sort_by_key(|h| (h.at, h.key));
+        self.loop_.hits = out;
+        self.loop_.beats = beats + BEATS_PER_BAR;
         Ok(())
     }
 

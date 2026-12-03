@@ -1426,3 +1426,19 @@ fn arming_a_recording_ends_the_selection_and_selecting_is_refused_while_recordin
     assert!(!r.session.select_pass(Some(id)));
     assert!(r.session.message().unwrap().contains("Stop the recording"));
 }
+
+#[test]
+fn cloning_a_bar_grows_the_loop_after_it_and_undo_takes_it_back() {
+    let mut r = rig(false);
+    r.session.set_bars(2).unwrap();
+    let before = r.session.project().loop_.clone();
+    r.session.clone_bar(1).unwrap();
+    assert_eq!(r.session.bars(), 3);
+    assert_eq!(r.session.message(), Some("Cloned bar 2 into bar 3 (the loop is 3 bars)"));
+    assert_eq!(r.session.undo_label(), Some("cloning the bar"));
+    assert!(r.session.undo());
+    assert_eq!(r.session.project().loop_, before);
+    r.session.set_bars(16).unwrap();
+    assert!(r.session.clone_bar(0).is_err());
+    assert_eq!(r.session.bars(), 16);
+}

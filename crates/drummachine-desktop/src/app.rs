@@ -902,6 +902,9 @@ impl DrumMachine {
             .flex_col()
             .flex_1()
             .child(div().flex().flex_row().gap_2().child(div().w(px(84.0)).flex_none()).child(div().flex_1().child(self.ruler(beats))));
+        if selected.is_none() && beats.is_multiple_of(u32::from(drummachine_core::BEATS_PER_BAR)) {
+            body = body.child(self.clone_row(beats / u32::from(drummachine_core::BEATS_PER_BAR), cx));
+        }
         body = body.child(rows);
         if let Some(f) = playhead {
             // The playhead line sits over the cells, to the right of the label column.
@@ -916,6 +919,48 @@ impl DrumMachine {
             );
         }
         div().flex_none().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL)).child(steps_row).child(body).child(self.strip_handle(cx))
+    }
+
+    /// A clone button over each bar of the loop strip: it copies that bar into a new bar right after it (Bars grows by one, up to
+    /// 16; Undo takes it back). Each sits at the start of its bar, lined up with the cells under it.
+    fn clone_row(&self, bars: u32, cx: &mut Context<Self>) -> Div {
+        let full = bars >= u32::from(drummachine_core::Loop::MAX_BARS);
+        let mut row = div().flex().flex_row().flex_1();
+        for bar in 0..bars {
+            let tip: SharedString = if full {
+                format!("Clone bar {}: the loop is at its 16 bars", bar + 1).into()
+            } else {
+                format!("Clone bar {}: a copy goes right after it, and Bars grows by one (Undo takes it back)", bar + 1).into()
+            };
+            row = row.child(
+                div().flex_1().when(bar > 0, |d| d.ml(px(3.0))).child(
+                    div()
+                        .id(("clone-bar", bar as usize))
+                        .w(px(18.0))
+                        .h(px(14.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_sm()
+                        .text_xs()
+                        .bg(rgb(BUTTON))
+                        .text_color(rgb(if full { DIM } else { TEXT }))
+                        .cursor(if full { CursorStyle::Arrow } else { CursorStyle::PointingHand })
+                        .child("\u{29C9}")
+                        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                let r = this.session.clone_bar(bar as u16);
+                                this.session.note(r);
+                                cx.notify();
+                            }),
+                        ),
+                ),
+            );
+        }
+        div().flex().flex_row().gap_2().mt(px(2.0)).child(div().w(px(84.0)).flex_none()).child(row)
     }
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
@@ -1427,5 +1472,14 @@ impl DrumMachine {
             }));
         }
         row
+    }
+}
+
+/// A small tooltip: one line of text on the bar colour.
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px_2().py_1().rounded_md().bg(rgb(BAR_BG)).border_1().border_color(rgb(LINE)).text_xs().text_color(rgb(TEXT)).child(self.0.clone())
     }
 }

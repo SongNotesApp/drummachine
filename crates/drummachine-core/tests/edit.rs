@@ -225,3 +225,49 @@ fn the_loop_length_is_set_in_bars() {
     assert!(p.set_loop_bars(drummachine_core::Loop::MAX_BARS + 1).is_err());
     p.validate().unwrap();
 }
+
+#[test]
+fn growing_the_loop_copies_the_last_bar_not_the_first() {
+    use drummachine_core::extend_last_bar;
+    const BAR: u64 = 3_840;
+    // Two bars: a kick on bar 1, a snare (with its press time) on bar 2.
+    let mut snare = Hit::new(KeyId(1), BAR + 960);
+    snare.raw_at = Some(BAR + 970);
+    let hits = vec![Hit::new(KeyId(0), 0), snare];
+    let four = extend_last_bar(&hits, 2 * BAR, 4 * BAR, BAR);
+    let at: Vec<(u32, u64)> = four.iter().map(|h| (h.key.0, h.at)).collect();
+    assert_eq!(at, vec![(0, 0), (1, BAR + 960), (1, 2 * BAR + 960), (1, 3 * BAR + 960)], "bars 3 and 4 are copies of bar 2");
+    assert_eq!(four[2].raw_at, Some(2 * BAR + 970), "the press time moves with its copy");
+    // Shorter: cut. A loop shorter than a bar repeats whole.
+    assert_eq!(extend_last_bar(&hits, 2 * BAR, BAR, BAR).len(), 1);
+    let half = extend_last_bar(&[Hit::new(KeyId(0), 0)], BAR / 2, BAR, BAR);
+    assert_eq!(half.iter().map(|h| h.at).collect::<Vec<_>>(), vec![0, BAR / 2]);
+
+    // Through the project: one bar to two, then the last bar (bar 2) copied when it grows again.
+    let mut store = MemoryStore::new();
+    let mut p = drummachine_core::starter::starter_project(&mut store).unwrap();
+    p.set_loop_bars(2).unwrap();
+    let k = p.keys[1].id;
+    p.toggle_step(k, 16 + 3).unwrap(); // bar 2 only
+    p.set_loop_bars(3).unwrap();
+    assert!(p.step_is_on(k, 32 + 3), "bar 3 copies bar 2");
+    assert!(!p.step_is_on(k, 3), "and bar 1 is as it was");
+}
+
+#[test]
+fn a_bar_is_cloned_into_a_new_bar_right_after_it() {
+    let mut store = MemoryStore::new();
+    let mut p = drummachine_core::starter::starter_project(&mut store).unwrap();
+    p.set_loop_bars(2).unwrap();
+    let k = p.keys[1].id;
+    p.toggle_step(k, 3).unwrap(); // bar 1 only
+    p.toggle_step(k, 16 + 5).unwrap(); // bar 2 only
+    p.clone_bar(0).unwrap();
+    assert_eq!(p.loop_.beats, 12);
+    assert!(p.step_is_on(k, 3) && p.step_is_on(k, 16 + 3), "bar 2 is now a copy of bar 1");
+    assert!(!p.step_is_on(k, 16 + 5) && p.step_is_on(k, 32 + 5), "the old bar 2 moved to bar 3");
+    p.validate().unwrap();
+    assert!(p.clone_bar(3).is_err(), "there is no bar 4");
+    p.set_loop_bars(drummachine_core::Loop::MAX_BARS).unwrap();
+    assert!(p.clone_bar(0).is_err(), "16 bars at most");
+}

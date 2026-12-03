@@ -285,9 +285,10 @@ impl Session {
             View::Pass => match self.project.last_pass() {
                 None => LoopSource::Loop,
                 Some(p) if p.loop_beats == self.project.loop_.beats => LoopSource::Pass(p.id),
-                // the loop length changed since: the newest pass, repeated or cut to it, is what plays and what the next recording builds on
+                // the loop length changed since: the newest pass, its last bar repeated or cut to it, is what plays and what the next
+                // recording builds on
                 Some(p) => LoopSource::Hits {
-                    hits: drummachine_core::tile(&p.hits, p.ticks(), self.project.loop_.ticks()),
+                    hits: drummachine_core::extend_last_bar(&p.hits, p.ticks(), self.project.loop_.ticks(), drummachine_core::model::BAR_TICKS),
                     loop_beats: self.project.loop_.beats,
                 },
             },

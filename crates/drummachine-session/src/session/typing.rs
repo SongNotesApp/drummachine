@@ -292,6 +292,17 @@ impl Session {
         Ok(())
     }
 
+    /// Clones bar `bar` (from 0) into a new bar right after it, so the loop grows by one bar (up to 16). Undoable.
+    pub fn clone_bar(&mut self, bar: u16) -> Result<(), CoreError> {
+        self.edit("cloning the bar", |s| {
+            s.discard_recording();
+            s.project.clone_bar(bar)
+        })?;
+        let bars = self.bars();
+        self.message = Some(format!("Cloned bar {} into bar {} (the loop is {bars} bars)", bar + 1, bar + 2));
+        Ok(())
+    }
+
     /// The loop's length in whole bars, rounded up (a loop of an odd number of beats shows as the bars it reaches into).
     pub fn bars(&self) -> u16 {
         self.project.loop_.beats.div_ceil(drummachine_core::BEATS_PER_BAR)
