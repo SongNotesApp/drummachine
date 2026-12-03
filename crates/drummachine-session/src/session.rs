@@ -8,6 +8,8 @@ mod follow;
 mod history;
 mod ops;
 mod recording;
+mod typing;
+pub use typing::Field;
 
 use drummachine_core::content::ContentStore;
 use drummachine_core::hotkeys::{HotkeyMap, HotkeyTracker, Modifiers, PadEvent, PadId};
@@ -80,7 +82,7 @@ pub struct Session {
     ffmpeg_looked: bool,
     export_format: ExportFormat,
     /// The text being typed into the tempo field, while it is being edited.
-    bpm_edit: Option<String>,
+    typing: Option<(Field, String)>,
     learn: Option<PadId>,
     conflict: Option<Conflict>,
     scratch: Vec<PadEvent>,
@@ -127,7 +129,7 @@ impl Session {
             ffmpeg: None,
             ffmpeg_looked: false,
             export_format: ExportFormat::Wav,
-            bpm_edit: None,
+            typing: None,
             learn: None,
             conflict: None,
             scratch: Vec::new(),
@@ -273,7 +275,15 @@ impl Session {
     fn source(&self) -> LoopSource {
         match self.view {
             View::Loop => LoopSource::Loop,
-            View::Pass => self.project.last_pass().map_or(LoopSource::Loop, |p| LoopSource::Pass(p.id)),
+            View::Pass => match self.project.last_pass() {
+                None => LoopSource::Loop,
+                Some(p) if p.loop_beats == self.project.loop_.beats => LoopSource::Pass(p.id),
+                // the loop length changed since: the newest pass, repeated or cut to it, is what plays and what the next recording builds on
+                Some(p) => LoopSource::Hits {
+                    hits: drummachine_core::tile(&p.hits, p.ticks(), self.project.loop_.ticks()),
+                    loop_beats: self.project.loop_.beats,
+                },
+            },
             View::Song if self.project.timeline.passes.is_empty() => LoopSource::Loop,
             View::Song => LoopSource::Timeline,
         }
@@ -308,8 +318,8 @@ impl Session {
     /// A key went down. `is_held` is the platform's repeat flag (X11 never sets it; the tracker handles repeats itself). Returns a
     /// command that needs a dialog, for the window to carry out.
     pub fn key_down(&mut self, key: &str, mods: Modifiers, is_held: bool) -> Option<Command> {
-        if self.bpm_edit.is_some() {
-            self.bpm_key(key, mods);
+        if self.typing.is_some() {
+            self.typing_key(key, mods);
             return None;
         }
         if self.conflict.is_some() && key == "escape" {
@@ -363,7 +373,7 @@ impl Session {
     }
 
     pub fn key_up(&mut self, key: &str, mods: Modifiers) {
-        if self.bpm_edit.is_some() {
+        if self.typing.is_some() {
             return;
         }
         self.tracker.key_up(key, mods, &mut self.scratch);

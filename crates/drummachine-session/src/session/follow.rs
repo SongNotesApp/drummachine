@@ -10,7 +10,7 @@ impl Session {
     pub fn set_read_only(&mut self, why: Option<String>) {
         if why.is_some() {
             self.discard_recording();
-            self.bpm_edit = None;
+            self.typing = None;
         }
         self.read_only = why;
     }

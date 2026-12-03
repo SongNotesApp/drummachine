@@ -8,7 +8,7 @@ use drummachine_core::quantize::Grid;
 use drummachine_core::record::RecordMode;
 use drummachine_desktop::audio::Audio;
 use drummachine_desktop::layout::{bar_of_beat, beat_labels};
-use drummachine_desktop::session::{Command, RecState, Session, View};
+use drummachine_desktop::session::{Command, Field, RecState, Session, View};
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
     App, Context, CursorStyle, Decorations, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
@@ -755,6 +755,23 @@ impl DrumMachine {
             .gap_1()
             .child(div().text_xs().text_color(rgb(DIM)).child("Loop strip"))
             .child(div().w(px(12.0)))
+            .child(div().text_xs().text_color(rgb(DIM)).child("Bars"))
+            .child(
+                self.button("bars-less", "\u{2212}", false, BUTTON_ON, cx, |t, _| {
+                    let r = t.session.nudge_bars(-1);
+                    t.session.note(r);
+                })
+                .text_xs(),
+            )
+            .child(self.number_field("bars-field", Field::Bars, self.session.bars().to_string(), "", cx).text_xs())
+            .child(
+                self.button("bars-more", "+", false, BUTTON_ON, cx, |t, _| {
+                    let r = t.session.nudge_bars(1);
+                    t.session.note(r);
+                })
+                .text_xs(),
+            )
+            .child(div().w(px(12.0)))
             .child(div().text_xs().text_color(rgb(DIM)).child("Steps per bar"));
         for (gi, grid) in Grid::ALL.into_iter().enumerate() {
             let label = format!("{} · {}", grid.name(), u32::from(grid.steps_per_beat()) * u32::from(drummachine_core::BEATS_PER_BAR));
@@ -859,13 +876,18 @@ impl DrumMachine {
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
     fn bpm_field(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let editing = self.session.bpm_editing();
+        self.number_field("bpm-field", Field::Tempo, format!("{:.0}", self.session.bpm()), "BPM", cx)
+    }
+
+    /// A value shown as a number that takes a typed one: click it, type, Enter applies, Escape (or a click elsewhere) cancels.
+    fn number_field(&self, id: &'static str, which: Field, value: String, unit: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let editing = self.session.typed(which);
         let label = match editing {
             Some(text) => format!("{text}\u{258f}"),
-            None => format!("{:.0}", self.session.bpm()),
+            None => value,
         };
         let mut field = div()
-            .id("bpm-field")
+            .id(id)
             .flex()
             .flex_row()
             .items_center()
@@ -875,12 +897,12 @@ impl DrumMachine {
             .cursor(CursorStyle::IBeam)
             .text_color(rgb(TEXT))
             .child(div().min_w(px(34.0)).flex().justify_end().child(label))
-            .child(div().text_color(rgb(DIM)).child("BPM"))
+            .child(div().text_color(rgb(DIM)).child(unit))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.session.begin_bpm_edit();
+                    this.session.begin_typing(which);
                     cx.notify();
                 }),
             );
@@ -1047,7 +1069,7 @@ impl Render for DrumMachine {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.session.cancel_bpm_edit();
+                    this.session.cancel_typing();
                     cx.notify();
                 }),
             )

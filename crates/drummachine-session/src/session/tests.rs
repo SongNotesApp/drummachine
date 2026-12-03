@@ -1170,3 +1170,104 @@ fn a_follower_takes_pads_added_or_removed_and_the_steps_per_bar() {
     assert!(member.session.remove_pad(0).is_err() && member.session.add_pad(None).is_err() && member.session.set_resolution(Grid::Eighth).is_err());
     assert!(!member.session.undo(), "a follower has nothing to undo");
 }
+
+// ---- loop length in bars (A) --------------------------------------------------------------------------------------------------
+
+fn seconds_of(path: &std::path::Path) -> f64 {
+    let w = weirdnet_media::waveform::Waveform::from_wav(&std::fs::read(path).unwrap()).unwrap();
+    w.samples().len() as f64 / f64::from(w.channels()) / f64::from(w.sample_rate())
+}
+
+#[test]
+fn bars_are_typed_or_nudged_held_to_the_range_and_a_longer_loop_repeats_the_pattern() {
+    let mut r = rig(false);
+    assert_eq!(r.session.bars(), 1);
+    let one = r.session.project().loop_.hits.len();
+    r.session.begin_typing(Field::Bars);
+    assert_eq!(r.session.typed(Field::Bars), Some("1"));
+    r.session.key_down("backspace", NONE, false);
+    r.session.key_down("2", NONE, false);
+    r.session.key_down("a", NONE, false); // a pad key types nothing and plays nothing
+    assert_eq!(r.session.typed(Field::Bars), Some("2"));
+    r.session.key_down("enter", NONE, false);
+    assert_eq!(r.session.typing(), None);
+    assert_eq!((r.session.bars(), r.session.project().loop_.beats), (2, 8));
+    assert_eq!(r.session.project().loop_.hits.len(), 2 * one, "the pattern repeats into the new bar");
+    assert_eq!(r.session.live().loop_size().0, 2 * LOOP_FRAMES as u64, "what plays is two bars");
+    assert!(r.session.message().unwrap().contains("2 bars (4.80 s at 100 BPM)"), "{:?}", r.session.message());
+    assert!(r.session.nudge_bars(1).is_ok());
+    assert_eq!(r.session.bars(), 3);
+    assert!(!r.session.apply_typed(Field::Bars, "2.5"), "whole bars only");
+    assert!(r.session.apply_typed(Field::Bars, "40"));
+    assert_eq!(r.session.bars(), 16);
+    assert!(r.session.message().unwrap().contains("limited to 16 bars"));
+    assert!(r.session.apply_typed(Field::Bars, "0"));
+    assert_eq!(r.session.bars(), 1);
+    assert_eq!(r.session.project().loop_.hits.len(), one, "back to one bar: the steps past it are cut");
+    r.session.undo();
+    assert_eq!(r.session.bars(), 16, "undo brings the length back");
+    // the tempo field still works through the general one
+    r.session.begin_bpm_edit();
+    r.session.key_down("escape", NONE, false);
+    assert_eq!(r.session.message(), Some("Tempo unchanged"));
+}
+
+#[test]
+fn a_two_bar_loop_at_160_bpm_records_two_bar_passes_and_the_song_export_has_every_trip() {
+    // Michael's case, with the loop set to two bars: each trip is 3 s and becomes one pass; the song export covers them all.
+    let dir = temp_dir("bars");
+    let mut r = rig_with(false, true);
+    r.session.set_bpm(160.0).unwrap();
+    r.session.set_bars(2).unwrap();
+    let lf = r.session.live().loop_size().0 as usize;
+    assert_eq!(lf, 144_000, "two bars at 160 BPM are 3 s");
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    for _ in 0..3 {
+        r.run(5_000);
+        r.tap("a");
+        r.run(lf / 2); // a press in the second bar too
+        r.tap("s");
+        r.run(lf - 5_000 - lf / 2 + 2_000);
+    }
+    r.session.toggle_arm();
+    r.run(lf + 2_000);
+    r.session.stop();
+    let p = r.session.project();
+    assert_eq!(p.passes.len(), 3);
+    assert!(p.passes.iter().all(|x| x.loop_beats == 8), "every pass is two bars");
+    assert!(p.passes[0].hits.iter().any(|h| h.key == KeyId(5) && h.at >= 3_840), "the press in the second bar was recorded there");
+    let song = dir.join("song.wav");
+    r.session.export_mix(&song).unwrap();
+    let s = seconds_of(&song);
+    assert!((9.0..9.6).contains(&s), "three two-bar trips at 160 BPM and the ring-out: {s} s");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn after_a_length_change_the_newest_pass_repeats_to_the_new_length_and_the_next_pass_builds_on_it() {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES - 10_000 + 2_000);
+    r.session.stop(); // one one-bar pass
+    assert_eq!(r.session.project().passes.len(), 1);
+    assert_eq!(r.session.view(), View::Pass);
+    let first = r.session.project().passes[0].hits.len();
+    r.session.set_bars(2).unwrap();
+    assert_eq!(r.session.live().loop_size().0, 2 * LOOP_FRAMES as u64, "the newest pass plays over two bars");
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("s");
+    r.run(2 * LOOP_FRAMES - 10_000 + 2_000);
+    r.session.stop();
+    let p = r.session.project();
+    assert_eq!(p.passes.len(), 2);
+    assert_eq!(p.passes[0].loop_beats, 4, "the first pass stays as it was played");
+    assert_eq!(p.passes[1].loop_beats, 8);
+    assert_eq!(p.passes[1].hits.len(), 2 * first + 1, "the first pass twice and the new tom");
+    assert_eq!(p.timeline.passes[1].start, 3_840, "the second pass follows the first");
+}

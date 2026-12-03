@@ -2,6 +2,21 @@
 
 Running notes, newest first.
 
+## 2026-12-03: (A) loop length in bars; the one-bar export report
+
+- The report: a one-bar loop at 160 BPM, several trips recorded, and an export of 1.5 s.
+  - I could not reproduce it. Headless, three trips gave three passes and a 4.5 s Song export. In the GUI (virtual display), four trips gave four passes on the timeline. The bridge uses the same `export_mix`.
+  - Song export already covers every pass in turn. Export follows what plays, though: in **Loop** or **Newest pass** view it is one loop (1.5 s at 160 BPM, one bar). That is the likely cause. Each trip is one bar, so to get longer passes the loop has to be longer.
+- What changed:
+  - Core: `Project::set_loop_bars(n)` (1 to `Loop::MAX_BARS`, 16) and `Loop::bars()`. `tile(hits, from, to)` repeats a pattern into a longer loop or cuts it.
+  - Session: a typed-field mechanism, `Field::{Tempo, Bars}`, with `begin_typing`, `typing_key`, `apply_typed`, `cancel_typing` and `typed`. The old `bpm_edit` calls wrap it, and it is ready for B's plugin fields.
+  - Session: `set_bars`, `nudge_bars` and `bars`. In Pass view the newest pass is tiled to the loop length for play and for the next recording.
+  - Desktop: the loop strip has **Bars** [−][field][+] before Steps per bar. The field is `number_field`, which the tempo field now shares too. A click elsewhere cancels typing.
+- Checked:
+  - Session tests `bars_are_typed_or_nudged…`, `a_two_bar_loop_at_160_bpm_records_two_bar_passes_and_the_song_export_has_every_trip` (3 passes of 8 beats, export 9.0 to 9.6 s), `after_a_length_change_the_newest_pass_repeats…`, and core `tiling_repeats…` and `the_loop_length_is_set_in_bars`. The workspace has 228 tests, all passing.
+  - GUI in the private virtual display (DISPLAY=:99, private XDG_RUNTIME_DIR, null sink): Bars typed to 2 at 160 BPM, the pattern repeated into bar 2, and two two-bar passes recorded (bars 1–2 and 3–4).
+- Next: B (editable values everywhere), then the P7 phone panels (with a phone Bars control), then R2.
+
 ## 2026-12-03: CA in the drum machine: following the session, and who may listen
 
 - What changed:

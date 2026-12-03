@@ -171,8 +171,39 @@ pub struct Loop {
     pub hits: Vec<Hit>,
 }
 
+/// `hits` over a loop of `from` ticks laid over one of `to` ticks: repeated while `to` is longer, cut where it is shorter. Sorted.
+pub fn tile(hits: &[Hit], from: Tick, to: Tick) -> Vec<Hit> {
+    let mut out = Vec::new();
+    if from == 0 {
+        return out;
+    }
+    let mut offset = 0;
+    while offset < to {
+        for h in hits.iter().filter(|h| h.at < from) {
+            let at = h.at + offset;
+            if at < to {
+                let mut c = *h;
+                c.at = at;
+                c.raw_at = h.raw_at.map(|r| r + offset);
+                out.push(c);
+            }
+        }
+        offset += from;
+    }
+    out.sort_by_key(|h| (h.at, h.key));
+    out.dedup_by(|a, b| a.at == b.at && a.key == b.key);
+    out
+}
+
 impl Loop {
     pub const MAX_BEATS: u16 = 64;
+    /// The most bars a loop can have: [`Loop::MAX_BEATS`] in bars of [`BEATS_PER_BAR`].
+    pub const MAX_BARS: u16 = Self::MAX_BEATS / BEATS_PER_BAR;
+
+    /// The loop's length in bars of [`BEATS_PER_BAR`] beats (a fraction for a loop of an odd number of beats).
+    pub fn bars(&self) -> f64 {
+        f64::from(self.beats) / f64::from(BEATS_PER_BAR)
+    }
     /// A step is `960 / subdivision` ticks, so the subdivision must divide 960.
     pub const MAX_SUBDIVISION: u8 = 48;
 
@@ -349,6 +380,20 @@ impl Project {
         self.loop_.subdivision = subdivision;
         let end = self.loop_.ticks();
         self.loop_.hits.retain(|h| h.at < end);
+        Ok(())
+    }
+
+    /// Sets the loop's length to `bars` bars. A longer loop repeats the pattern into the new bars; a shorter one cuts the steps past
+    /// its end. Recorded passes are left as they were played.
+    pub fn set_loop_bars(&mut self, bars: u16) -> Result<(), CoreError> {
+        if bars == 0 || bars > Loop::MAX_BARS {
+            return Err(invalid(format!("a loop has 1 to {} bars, not {bars}", Loop::MAX_BARS)));
+        }
+        let beats = bars * BEATS_PER_BAR;
+        Loop::check_shape(beats, self.loop_.subdivision)?;
+        let (from, to) = (self.loop_.ticks(), u64::from(beats) * u64::from(TICKS_PER_BEAT));
+        self.loop_.hits = tile(&self.loop_.hits, from, to);
+        self.loop_.beats = beats;
         Ok(())
     }
 

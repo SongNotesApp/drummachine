@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Loop length in bars (A). The loop strip has a **Bars** control: − and +, or click the number and type 1 to 16. A multi-bar loop records multi-bar passes, and Song and Export cover every pass. A longer loop repeats the pattern, a shorter one cuts it, and the newest pass is laid over a new length so the next pass builds on it. The tempo and bars fields share one typed-field mechanism (`Session::{begin_typing, apply_typed, typed, cancel_typing}`, `Field`); the old tempo calls remain. Core: `Project::set_loop_bars`, `Loop::{bars, MAX_BARS}`, `tile`.
+
 - Collab mode follows the session (CA, weirdnet-songnotes 0.11).
   - Once the collab app answers, the drum machine follows the session transport the host's collab app serves. Play, Pause, Space and Stop ask the host to start or stop it, which needs `transport.control`; without it they say why.
   - A stopped session takes this window's tempo when this side may control it. Later tempo edits retime the session, or go back with a message.

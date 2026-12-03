@@ -72,7 +72,7 @@ impl Session {
         }
         let (loop_beats, base) = match self.view {
             View::Pass => match self.project.last_pass() {
-                Some(p) => (p.loop_beats, p.hits.clone()),
+                Some(p) => (self.project.loop_.beats, drummachine_core::tile(&p.hits, p.ticks(), self.project.loop_.ticks())),
                 None => (self.project.loop_.beats, self.project.loop_.hits.clone()),
             },
             _ => (self.project.loop_.beats, self.project.loop_.hits.clone()),

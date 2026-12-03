@@ -198,3 +198,30 @@ fn a_looping_scene_plays_a_pass_the_timeline_or_given_hits() {
     p.passes.clear();
     assert!(looping_scene(&p, &store, &reg, &spec, &LoopSource::Timeline).is_err(), "an empty timeline cannot loop");
 }
+
+#[test]
+fn tiling_repeats_a_pattern_into_a_longer_loop_and_cuts_it_for_a_shorter_one() {
+    use drummachine_core::tile;
+    let mut h = Hit::new(KeyId(1), 960);
+    h.raw_at = Some(970);
+    let hits = vec![Hit::new(KeyId(0), 0), h, Hit::new(KeyId(2), 3_839)];
+    let long = tile(&hits, 3_840, 3_840 * 2 + 1_920);
+    let at: Vec<u64> = long.iter().map(|h| h.at).collect();
+    assert_eq!(at, vec![0, 960, 3_839, 3_840, 4_800, 7_679, 7_680, 8_640]);
+    assert_eq!(long[4].raw_at, Some(4_810), "the press time moves with its copy");
+    let short = tile(&hits, 3_840, 1_920);
+    assert_eq!(short.len(), 2);
+    assert!(tile(&hits, 0, 3_840).is_empty());
+}
+
+#[test]
+fn the_loop_length_is_set_in_bars() {
+    let mut store = MemoryStore::new();
+    let mut p = drummachine_core::starter::starter_project(&mut store).unwrap();
+    let n = p.loop_.hits.len();
+    p.set_loop_bars(3).unwrap();
+    assert_eq!((p.loop_.beats, p.loop_.bars(), p.loop_.hits.len()), (12, 3.0, 3 * n));
+    assert!(p.set_loop_bars(0).is_err());
+    assert!(p.set_loop_bars(drummachine_core::Loop::MAX_BARS + 1).is_err());
+    p.validate().unwrap();
+}

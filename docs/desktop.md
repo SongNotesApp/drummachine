@@ -43,9 +43,13 @@ Export (header, or Ctrl+E) writes the format the file name's extension asks for:
 
 ## What is on screen
 
-Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, Format); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the timeline strip; the status line.
+Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, Format); what plays (Loop, Newest pass, Song); Snap (on, grid, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (Bars, Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the timeline strip; the status line.
 Shortcuts: Ctrl+R arms recording, Ctrl+Z undoes the newest change, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
 Click a pad's key chip and press a key to rebind it; a key another pad has asks to swap or take it; Escape cancels. Bindings are saved in the local settings.
+
+## Bars
+
+The loop strip's **Bars** control sets how long the loop is: − and + move it by a bar, and clicking the number lets you type one (1 to 16; Enter applies, Escape or a click elsewhere cancels, and no pad plays while you type). That length is what plays and what the next recording takes. Each trip around a two-bar loop records one two-bar pass. A longer loop repeats the step pattern into the new bars, and a shorter one cuts the steps past its end (Undo brings them back). In Newest pass, the newest pass is repeated or cut to the new length, and the next pass builds on that. Passes already recorded keep the length they were played at. Song and Export WAV play every pass in turn, so three two-bar trips at 160 BPM export as about 9 s (plus the ring-out). The tempo field works the same way: typed values share one field mechanism (`Session::{begin_typing, apply_typed, typed}` with `Field`).
 
 ## Steps per bar
 
