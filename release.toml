@@ -8,7 +8,7 @@ project = "drummachine"
 require_message = true
 tag_message = "{tag}: {title}"
 next = [
-  "scripts/dist-linux.sh on each Linux builder (needs nfpm for deb, rpm and pkg.tar.zst), upload dist/ to the release",
+  "scripts/dist-linux-container.sh (Ubuntu 24.04 container, so the binary runs on current distributions; NFPM_DIR holds nfpm), scripts/package-smoke.sh, upload dist/ to the release",
   "scripts/weirdnet-release/run github {version}, then scripts/weirdnet-release/run assets {version}",
 ]
 

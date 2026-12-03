@@ -897,3 +897,19 @@ fn touches_sound_and_a_lost_focus_releases_them() {
     r.session.focus_lost();
     assert!(r.session.touched.is_empty(), "no finger is held any more (a one-shot still rings out)");
 }
+
+#[test]
+fn a_tempo_given_as_text_is_applied_limited_or_refused() {
+    let mut r = rig(false);
+    assert!(r.session.apply_bpm_text(" 96 "));
+    assert_eq!(r.session.bpm(), 96.0);
+    assert!(r.session.apply_bpm_text("92.5"));
+    assert_eq!(r.session.bpm(), 92.5);
+    assert!(r.session.apply_bpm_text("999"));
+    assert_eq!(r.session.bpm(), 400.0);
+    for bad in ["", "abc", ".", "1e3", "-5", "12345678"] {
+        assert!(!r.session.apply_bpm_text(bad), "{bad:?}");
+        assert_eq!(r.session.bpm(), 400.0, "{bad:?} changes nothing");
+        assert!(r.session.bpm_editing().is_none());
+    }
+}

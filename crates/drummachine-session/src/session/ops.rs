@@ -73,6 +73,21 @@ impl Session {
         self.message = Some("Type a tempo, Enter to apply, Escape to cancel".into());
     }
 
+    /// Sets the tempo from text (the phone has no key-by-key field): limited to the allowed range with a message saying so; text that is
+    /// not a number sets a message and returns false.
+    pub fn apply_bpm_text(&mut self, text: &str) -> bool {
+        let typed = text.trim();
+        if typed.is_empty() || typed.len() > 7 || !typed.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            self.message = Some(format!("'{typed}' is not a tempo; type a number such as 96 or 92.5"));
+            return false;
+        }
+        self.bpm_edit = Some(typed.to_string());
+        self.commit_bpm_edit();
+        let accepted = self.bpm_edit.is_none();
+        self.bpm_edit = None;
+        accepted
+    }
+
     /// Leaves the tempo field without changing the tempo.
     pub fn cancel_bpm_edit(&mut self) {
         if self.bpm_edit.take().is_some() {

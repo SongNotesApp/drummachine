@@ -1,0 +1,27 @@
+[package]
+name = "drummachine-bridge"
+description = "SongNotes drum machine: the Rust side of the Android app (flutter_rust_bridge). A thin command and snapshot API over drummachine-session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+drummachine-core.workspace = true
+drummachine-session.workspace = true
+weirdnet-audio-engine = { workspace = true, features = ["cpal"] }
+weirdnet-audio-plugin.workspace = true
+flutter_rust_bridge = "=2.13.0"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
+jni-sys = "0.3"

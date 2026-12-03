@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/drummachine-core",
     "crates/drummachine-session",
+    "crates/drummachine-bridge",
     "crates/drummachine-desktop",
 ]
 # Spike code lives in spikes/, each spike is its own workspace and never ships.
@@ -31,6 +32,7 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "703b5ac3
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 
 [workspace.lints.clippy]
 dbg_macro = "deny"
