@@ -13,6 +13,7 @@ pub mod align;
 pub mod along;
 pub mod bus;
 pub mod clocked;
+pub mod collab;
 pub mod consent;
 pub mod follow;
 pub mod headless;
@@ -341,6 +342,18 @@ impl LiveNet {
 
     fn hint(&self, peer: &UserId, addrs: &[String]) {
         hint(&self.dialer, peer, addrs);
+    }
+
+    /// Remember addresses to try for `peer` (a peer id).
+    pub fn hint_peer(&self, peer: &str, addrs: &[String]) {
+        if let Ok(u) = UserId::parse(peer) {
+            hint(&self.dialer, &u, addrs);
+        }
+    }
+
+    /// A client for other services on this node.
+    pub fn client(&self) -> &Client {
+        &self.client
     }
 
     /// The session, to read it.

@@ -8759,12 +8759,13 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-songnotes"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e29d91152461436af2d158f9d517447cbea50cb2b1ce12b138ef99b05a1667cd"
+checksum = "72955c85e81f96cbbfba967d1e668f867178591d839a4ce8c52b19daa9e21f9f"
 dependencies = [
  "getrandom 0.3.4",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "weirdnet-collab",
  "weirdnet-contacts",

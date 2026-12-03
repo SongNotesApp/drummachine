@@ -5,6 +5,10 @@
 //! Environment: `DRUMMACHINE_AUDIO` is `pipewire`, `none` or unset (the default device); `DRUMMACHINE_BUFFER` is a preferred device
 //! buffer in frames; `DRUMMACHINE_LOG` (or `DRUMMACHINE_LATENCY_LOG`) prints one press-to-block line per press and each message the window shows; `DRUMMACHINE_EXIT_AFTER_MS` quits (for scripts);
 //! `DRUMMACHINE_IDENTITY` is the live-session key file (default `identity.key` next to the settings);
+//! `--collab PROJECT` (an id or a `weirdnet-songnotes://collab/…` link) makes this window a stage app of a collab-managed
+//! project: the collab app on this machine owns roles, links and grants; this window shows a thin strip, gates edits and
+//! streams by the host's answers (or the stored certificate, `DRUMMACHINE_STAGE_STORE`, while the collab app is closed) and
+//! opens the collab app at a panel (`DRUMMACHINE_COLLAB` is the collab binary, default `collab` on the PATH);
 //! `DRUMMACHINE_CONFIG` is the settings file (default `$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
 
 mod app;
@@ -26,7 +30,7 @@ pub static EXIT: AtomicBool = AtomicBool::new(false);
 /// Master volume at start: a loop and a few pads together stay near full scale (the engine does not limit).
 const MASTER_GAIN: f32 = 0.8;
 
-const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK] [--instance NAME] [--follow]";
+const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK | --collab PROJECT] [--instance NAME] [--follow]";
 
 enum LiveArg {
     None,
@@ -38,11 +42,12 @@ struct Args {
     live: LiveArg,
     instance: Option<String>,
     follow: bool,
+    collab: Option<String>,
     rest: Vec<String>,
 }
 
 fn live_args(args: &[String]) -> Result<Args, Box<dyn std::error::Error>> {
-    let mut out = Args { live: LiveArg::None, instance: None, follow: false, rest: Vec::new() };
+    let mut out = Args { live: LiveArg::None, instance: None, follow: false, collab: None, rest: Vec::new() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -50,6 +55,7 @@ fn live_args(args: &[String]) -> Result<Args, Box<dyn std::error::Error>> {
             "--join" => out.live = LiveArg::Join(it.next().ok_or(USAGE)?.clone()),
             "--instance" => out.instance = Some(it.next().ok_or(USAGE)?.clone()),
             "--follow" => out.follow = true,
+            "--collab" => out.collab = Some(it.next().ok_or(USAGE)?.clone()),
             _ => out.rest.push(a.clone()),
         }
     }
@@ -101,7 +107,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    let Args { live: live_arg, instance, follow, rest } = live_args(&args)?;
+    let Args { live: live_arg, instance, follow, collab: collab_project, rest } = live_args(&args)?;
+    if collab_project.is_some() && !matches!(live_arg, LiveArg::None) {
+        return Err("--collab manages the session through the collab app; leave out --share and --join".into());
+    }
     let instance = match instance {
         Some(n) => drummachine_live::instance::InstanceId::named(&n).ok_or("an instance name is letters, digits, - and _ (up to 40)")?,
         None => drummachine_live::instance::InstanceId::fresh(),
@@ -164,6 +173,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match collab.follow_local(&session, instance.clone(), destination, latency, audio.sample_rate) {
             Ok(()) => println!("follow: instance {instance} waits for a master"),
             Err(e) => session.set_message(format!("Could not follow: {e}")),
+        }
+    }
+    if let Some(p) = &collab_project {
+        match collab.collab_mode(p, &mut session) {
+            Ok(()) => println!("collab: stage app for project {p}"),
+            Err(e) => return Err(format!("--collab: {e}").into()),
         }
     }
     // held until the process ends; dropping removes the lock file

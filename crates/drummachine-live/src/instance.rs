@@ -245,9 +245,13 @@ impl Drop for Registered {
 }
 
 impl Registry {
-    /// The default folder: `$DRUMMACHINE_REGISTRY`, else `$XDG_RUNTIME_DIR/songnotes/instances`,
+    /// The default folder: `$SONGNOTES_REGISTRY` (shared with the collab app), else
+    /// `$DRUMMACHINE_REGISTRY`, else `$XDG_RUNTIME_DIR/songnotes/instances`,
     /// else a per-user folder under the temporary folder.
     pub fn default_dir() -> PathBuf {
+        if let Some(d) = std::env::var_os("SONGNOTES_REGISTRY") {
+            return PathBuf::from(d);
+        }
         if let Some(d) = std::env::var_os("DRUMMACHINE_REGISTRY") {
             return PathBuf::from(d);
         }

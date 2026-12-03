@@ -1032,6 +1032,9 @@ impl Render for DrumMachine {
 impl DrumMachine {
     /// The live session row: Share (host and copy the link), who is here, Let in, Leave.
     fn live_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.collab.mode().is_some() {
+            return self.collab_strip(cx);
+        }
         let status = self.collab.status();
         let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
         // Let in comes first so it stays put while the status text changes length
@@ -1077,6 +1080,52 @@ impl DrumMachine {
 }
 
 impl DrumMachine {
+    /// Collab mode's thin strip: who is in the project (you first, with your role), where the answers come from, and Open
+    /// in Collab. Roles, links and grants are changed only in the collab app.
+    fn collab_strip(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
+        let Some(mode) = self.collab.mode() else { return row };
+        let now = weirdnet_songnotes::live::service::now_ms();
+        for (i, p) in mode.strip().into_iter().enumerate().take(8) {
+            let name = if p.me { "you".to_string() } else { drummachine_live::collab::short_name(&p.user) };
+            let apps = if p.apps.is_empty() { String::new() } else { format!(" · {}", p.apps.join(", ")) };
+            row = row.child(
+                div()
+                    .id(("strip-p", i))
+                    .px_2()
+                    .py(px(2.0))
+                    .rounded_sm()
+                    .bg(rgb(if p.me { BUTTON_ON } else { BUTTON }))
+                    .text_sm()
+                    .text_color(rgb(TEXT))
+                    .child(format!("{name} ({}){apps}", p.role)),
+            );
+        }
+        row = row.child(div().text_sm().text_color(rgb(DIM)).child(mode.status_line(now)));
+        let edit = self.collab.locked(weirdnet_songnotes::perm::PROJECT_EDIT);
+        row = row
+            .child(self.button("collab-open", "Open in Collab", false, BUTTON_ON, cx, |t, cx| t.open_collab(weirdnet_songnotes::Panel::Collab, cx)));
+        if edit.is_some() {
+            row = row.child(
+                self.button("collab-why", "Why read only?", false, BUTTON_ON, cx, |t, cx| t.open_collab(weirdnet_songnotes::Panel::Settings, cx)),
+            );
+        }
+        row
+    }
+
+    fn open_collab(&mut self, panel: weirdnet_songnotes::Panel, cx: &mut Context<Self>) {
+        use drummachine_live::collab::Opened;
+        match self.collab.open_in_collab(panel) {
+            Some(Opened::Asked) => self.session.set_message("Opened in the collab app"),
+            Some(Opened::Launched) => self.session.set_message("Starting the collab app"),
+            Some(Opened::Copy(link)) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+                self.session.set_message("The collab app is not installed; its link is copied");
+            }
+            None => {}
+        }
+    }
+
     /// Record-along: your dry stream, your last loop as a take, and each person's take or live playing on your loop.
     fn along_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();

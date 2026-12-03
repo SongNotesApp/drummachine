@@ -36,6 +36,20 @@ pub struct Collab {
     /// Following a local master (P6e): this instance's registry entry.
     local: Option<Local>,
     ticks: u32,
+    /// Collab mode (C5): the collab app owns the collaboration controls and the gates.
+    mode: Option<drummachine_live::collab::CollabMode>,
+    /// The read-only reason collab mode set, to lift only its own.
+    mode_ro: Option<String>,
+}
+
+/// One line for a locked gate: the first reason.
+pub fn locked_line(g: &weirdnet_songnotes::stage::Gate) -> Option<String> {
+    use weirdnet_songnotes::stage::Gate;
+    match g {
+        Gate::Allowed => None,
+        Gate::Locked { why, .. } => Some(why.first().cloned().unwrap_or_else(|| "locked".into())),
+        Gate::NeedsConsent { why, .. } => Some(format!("needs consent: {}", why.first().cloned().unwrap_or_default())),
+    }
 }
 
 /// This instance in the local registry.
@@ -176,10 +190,70 @@ impl Collab {
         self.net.as_ref().map_or(0, |n| n.with(|l| if l.is_host() { l.pending().len() } else { 0 }))
     }
 
+    /// Collab mode for `project` (an id or a `weirdnet-songnotes://collab/…` link): start the node, list this window in the
+    /// local registry, and from now on gate edits and streams by what the collab app (or the stored certificate) says.
+    pub fn collab_mode(&mut self, project: &str, session: &mut Session) -> Result<(), String> {
+        let mut mode = drummachine_live::collab::CollabMode::new(project, std::env::var_os("DRUMMACHINE_STAGE_STORE").map(PathBuf::from))?;
+        let net = self.net()?;
+        for _ in 0..50 {
+            if !net.addrs().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        mode.register(net)?;
+        self.say(&format!("collab mode for {}", mode.project()));
+        self.mode = Some(mode);
+        self.apply_gates(session);
+        Ok(())
+    }
+
+    /// Collab mode, if on.
+    pub fn mode(&self) -> Option<&drummachine_live::collab::CollabMode> {
+        self.mode.as_ref()
+    }
+
+    /// Open a panel of the project in the collab app.
+    pub fn open_in_collab(&self, panel: weirdnet_songnotes::Panel) -> Option<drummachine_live::collab::Opened> {
+        let (mode, net) = (self.mode.as_ref()?, self.net.as_ref()?);
+        let name = format!("{panel:?}");
+        let r = mode.open(net, panel);
+        self.say(&format!("open in collab {name}: {r:?}"));
+        Some(r)
+    }
+
+    /// In collab mode: why `permission` is not allowed now, if it is not.
+    pub fn locked(&self, permission: &str) -> Option<String> {
+        locked_line(&self.mode.as_ref()?.gate(permission))
+    }
+
+    /// Edits follow `project.edit`: read only (with the reason) while it is not allowed. Another reason to be read only
+    /// (the project lock, following a live host) is left alone.
+    fn apply_gates(&mut self, session: &mut Session) {
+        let Some(mode) = &self.mode else { return };
+        let want = locked_line(&mode.gate(weirdnet_songnotes::perm::PROJECT_EDIT)).map(|w| format!("collab: {w}"));
+        let ours = session.read_only().is_none() || session.read_only() == self.mode_ro.as_deref();
+        if ours && session.read_only() != want.as_deref() {
+            self.say(&format!("edits: {}", want.as_deref().unwrap_or("allowed")));
+            session.set_read_only(want.clone());
+            self.mode_ro = want;
+        }
+    }
+
     /// Take in what arrived and publish our changes while hosting. Returns whether the window should redraw.
     pub fn tick(&mut self, session: &mut Session) -> bool {
-        let Some(net) = self.net.as_mut() else { return false };
         let mut changed = false;
+        if let (Some(mode), Some(net)) = (self.mode.as_mut(), self.net.as_ref()) {
+            let before = mode.status_line(weirdnet_songnotes::live::service::now_ms());
+            changed |= mode.tick(net);
+            let after = mode.status_line(weirdnet_songnotes::live::service::now_ms());
+            if after != before {
+                self.say(&format!("collab: {after}"));
+                changed = true;
+            }
+            self.apply_gates(session);
+        }
+        let Some(net) = self.net.as_mut() else { return changed };
         self.ticks = self.ticks.wrapping_add(1);
         let mut lines = Vec::new();
         // every 2 s while listening: what arrived and how late
@@ -274,6 +348,12 @@ fn weirdnet_net_key() -> weirdnet_songnotes::Keypair {
 impl Collab {
     /// As host: start or stop streaming the master out.
     pub fn toggle_stream(&mut self) -> Result<String, String> {
+        // stopping is always allowed
+        if !self.net.as_ref().is_some_and(LiveNet::streaming)
+            && let Some(why) = self.locked(weirdnet_songnotes::perm::STREAM_PUBLISH)
+        {
+            return Err(format!("locked by collab: {why}"));
+        }
         let net = self.net.as_mut().ok_or("share first")?;
         if net.streaming() {
             net.stream_off();
@@ -287,6 +367,11 @@ impl Collab {
 
     /// As member: start or stop hearing the host's master out.
     pub fn toggle_listen(&mut self) -> Result<String, String> {
+        if !self.net.as_ref().is_some_and(LiveNet::listening)
+            && let Some(why) = self.locked(weirdnet_songnotes::perm::STREAM_SUBSCRIBE)
+        {
+            return Err(format!("locked by collab: {why}"));
+        }
         let net = self.net.as_mut().ok_or("join first")?;
         if net.listening() {
             net.listen_off();
@@ -374,6 +459,11 @@ impl Collab {
 
     /// Start or stop streaming your own voices with loop markers.
     pub fn toggle_dry(&mut self) -> Result<String, String> {
+        if !self.net.as_ref().is_some_and(LiveNet::dry_streaming)
+            && let Some(why) = self.locked(weirdnet_songnotes::perm::STREAM_PUBLISH)
+        {
+            return Err(format!("locked by collab: {why}"));
+        }
         let net = self.net.as_mut().ok_or("share or join first")?;
         if net.dry_streaming() {
             net.dry_off();
@@ -387,6 +477,9 @@ impl Collab {
 
     /// Publish your last loop as a stamped take.
     pub fn share_take(&mut self) -> Result<String, String> {
+        if let Some(why) = self.locked(weirdnet_songnotes::perm::STREAM_RECORD) {
+            return Err(format!("locked by collab: {why}"));
+        }
         let net = self.net.as_ref().ok_or("share or join first")?;
         let frames = net.publish_take()?;
         self.say(&format!("take published {frames} frames"));
@@ -412,6 +505,11 @@ impl Collab {
     /// Play or stop someone's take (`take`) or live dry stream.
     pub fn toggle_along(&mut self, user: &weirdnet_songnotes::UserId, take: bool) -> Result<String, String> {
         let current = self.others().into_iter().find(|o| &o.0 == user).and_then(|o| if take { o.1 } else { o.2 });
+        if current.is_none()
+            && let Some(why) = self.locked(weirdnet_songnotes::perm::STREAM_SUBSCRIBE)
+        {
+            return Err(format!("locked by collab: {why}"));
+        }
         let net = self.net.as_mut().ok_or("not in a session")?;
         let who = short(user.as_str()).to_string();
         if let Some(slot) = current {
