@@ -22,6 +22,7 @@ pub mod instance;
 pub mod listen;
 pub mod master;
 pub mod stage;
+pub mod suite;
 
 use bus::Ends;
 use drummachine_core::Project;

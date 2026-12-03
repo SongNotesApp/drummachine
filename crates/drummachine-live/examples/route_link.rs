@@ -11,9 +11,14 @@
 //! cargo run --release -p drummachine-live --example route_link -- sink --name stranger --link /tmp/dm-link --seconds 5
 //! ```
 //!
+//! S4: `send --transport /tmp/transport-link` follows the session transport of a weirdnet-songnotes host (for example
+//! `cargo run --example metronome -- host --link /tmp/transport-link` in weirdnet-songnotes) instead of playing at once: it starts
+//! on the host's start and takes the host's tempo changes on their bar.
+//!
 //! On two machines, start the sender with `--listen /ip4/0.0.0.0/tcp/PORT` and copy the link file (one line: peer id and
 //! address) to the other machine, editing the address if needed; copy the sink's printed peer id into the allow file.
 use drummachine_live::clocked::Clocked;
+use drummachine_live::suite::{Step, SuiteFollow};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,6 +30,10 @@ use weirdnet_audio_stream::clock::monotonic;
 use weirdnet_audio_stream::net::AllowAll;
 use weirdnet_audio_stream::remote::{LinkState, Peers, RemoteExecutor, RemoteOptions};
 use weirdnet_net::{DiscoveryMode, Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
+use weirdnet_service::Client;
+use weirdnet_service::net::NetDialer;
+use weirdnet_songnotes::transport::service::sync;
+use weirdnet_songnotes::transport::{Ready, SYNC_MS, TransportFollower};
 
 struct H;
 impl Handler<String, String> for H {
@@ -71,10 +80,18 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     let allow = arg(args, "--allow").unwrap_or_else(|| std::env::temp_dir().join("dm-allow").display().to_string());
     let rate = 48_000;
     let mut store = drummachine_core::MemoryStore::new();
-    let project = drummachine_core::starter::starter_project(&mut store).map_err(|e| e.to_string())?;
+    let mut project = drummachine_core::starter::starter_project(&mut store).map_err(|e| e.to_string())?;
+    let registry = weirdnet_audio_plugin::Registry::with_builtins();
     let (mut live, audio) = drummachine_core::Live::new(SinkConfig::new(rate, 2), EngineOptions::default()).map_err(|e| e.to_string())?;
-    live.set_project(&project, &store, &weirdnet_audio_plugin::Registry::with_builtins()).map_err(|e| e.to_string())?;
-    live.play();
+    live.set_project(&project, &store, &registry).map_err(|e| e.to_string())?;
+    let suite = match arg(args, "--transport") {
+        Some(t) => Some(follow_transport(&node, rt, &t, &live)?),
+        None => {
+            live.play();
+            None
+        }
+    };
+    let mut follow = SuiteFollow::new(256, project.tempo.bpm);
     let (mut control, raudio) = router(SinkConfig::new(rate, 2));
     control.add_source("dm/out", audio.into_render()).map_err(|e| e.to_string())?;
     let control = Arc::new(Mutex::new(control));
@@ -94,13 +111,66 @@ fn send(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::R
     println!("link file {link}; listeners must be listed in {allow}");
     let seconds: f64 = num(args, "--seconds", f64::INFINITY);
     let start = Instant::now();
+    let mut next = 1.0;
     while start.elapsed().as_secs_f64() < seconds {
-        std::thread::sleep(Duration::from_secs(1));
-        for r in exec.reports() {
-            println!("{:.0} s: {} {:?}, {} frames sent", start.elapsed().as_secs_f64(), r.from, r.state, r.frames);
+        std::thread::sleep(Duration::from_millis(2));
+        if let Some(f) = &suite {
+            let f = f.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            match follow.tick(&live, &f) {
+                Some(Step::Tempo(bpm)) => {
+                    project.set_tempo(bpm).map_err(|e| e.to_string())?;
+                    live.set_project(&project, &store, &registry).map_err(|e| e.to_string())?;
+                    println!("{:.1} s: tempo {bpm} from the session", start.elapsed().as_secs_f64());
+                }
+                Some(Step::Did(a)) => println!("{:.1} s: follow {a:?}", start.elapsed().as_secs_f64()),
+                None => {}
+            }
+        }
+        if start.elapsed().as_secs_f64() >= next {
+            next += 1.0;
+            for r in exec.reports() {
+                println!("{:.0} s: {} {:?}, {} frames sent", start.elapsed().as_secs_f64(), r.from, r.state, r.frames);
+            }
+            if suite.is_some() {
+                let fl = &follow.run.follower;
+                println!("   following the session: error {} frames, worst {}, {} corrections", fl.last_error, fl.worst_error, fl.corrections);
+            }
         }
     }
     Ok(())
+}
+
+/// Syncs with the transport host in `link` (peer id and address) every 250 ms on the engine's clock.
+fn follow_transport(
+    node: &Arc<Node<String, String>>,
+    rt: &tokio::runtime::Runtime,
+    link: &str,
+    live: &drummachine_core::Live,
+) -> Result<Arc<Mutex<TransportFollower>>, String> {
+    let line = std::fs::read_to_string(link).map_err(|e| format!("{link}: {e} (start the transport host first)"))?;
+    let (peer, addr) = line.trim().split_once(' ').ok_or("a bad transport link file")?;
+    let dialer = Arc::new(NetDialer::new(node.clone()));
+    dialer.hint(peer.parse().map_err(|e| format!("{e:?}"))?, vec![addr.parse().map_err(|e| format!("{e}"))?]);
+    let client = Client::new(dialer);
+    let f = Arc::new(Mutex::new(TransportFollower::new()));
+    f.lock().unwrap_or_else(|e| e.into_inner()).set_ready(Ready {
+        app: "drummachine".into(),
+        instance: "route_link".into(),
+        output_latency_frames: 0,
+        sample_rate: 48_000,
+    });
+    let clock = SuiteFollow::engine_clock(live);
+    let (f2, host) = (f.clone(), peer.to_string());
+    rt.spawn(async move {
+        loop {
+            if let Err(e) = sync(&client, &host, &f2, &clock).await {
+                eprintln!("transport sync: {e}");
+            }
+            tokio::time::sleep(Duration::from_millis(SYNC_MS)).await;
+        }
+    });
+    println!("following the session transport hosted by {peer}");
+    Ok(f)
 }
 
 fn sink(args: &[String], node: Arc<Node<String, String>>, rt: &tokio::runtime::Runtime, link: &str, drift: f64) -> Result<(), String> {

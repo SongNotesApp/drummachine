@@ -23,7 +23,7 @@ publish = false
 drummachine-core = { path = "crates/drummachine-core" }
 drummachine-session = { path = "crates/drummachine-session" }
 drummachine-live = { path = "crates/drummachine-live" }
-weirdnet-songnotes = "0.9"
+weirdnet-songnotes = "0.10"
 weirdnet-net = "0.8.2"
 weirdnet-service = "0.1"
 weirdnet-audio-stream = { version = "0.3", features = ["route"] }

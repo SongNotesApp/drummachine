@@ -2,6 +2,14 @@
 
 Running notes, newest first.
 
+## 2026-12-03: following the session transport (S4)
+
+- What changed: weirdnet-songnotes 0.10 (its `transport` module: a session host's plan of beats on session time, with starts and tempo changes on bars). New `drummachine_live::suite::SuiteFollow` turns each segment of the plan into a P6e follow `Start` on this engine's clock, and asks the caller to set the project's tempo first when a segment changes it. `route_link send --transport LINKFILE` follows a transport host (weirdnet-songnotes' `metronome host`) instead of playing at once.
+- Measured (one machine, four processes: metronome host 100 bpm then 120 from a bar, `route_link send --transport`, the controller's `click_source --transport --hold 25`, the controller's `mix --check click:dm`, 20 s takes spanning the change): aligned at 80 ms, dm minus click median −0.81 ms and −0.71 ms (10th to 90th percentile within −1.02 to −0.46); unaligned −26.79 ms. The drum machine took the tempo at the bar; follower error 0 to 1 frames once started.
+- New test `tests/suite.rs`: a host on a clock 3 s ahead, in-process syncs; start, the session tempo, a tempo change at a bar and a stop, follower within 256 frames.
+- Checks: fmt, clippy `-D warnings`, `cargo test --workspace`, CI.
+- Not tested: two physical machines; the collab app as the transport host (it will host `/songnotes/transport` in CA).
+
 ## 2026-12-03: weirdnet-audio-stream 0.3
 
 - What changed: `route_link` and the desktop use weirdnet-audio-stream 0.3 (0.3.1). Its sender stamps `epoch_ns` on the frame it reads, no longer a block early, and re-sends it every second. The controller's S3 proof aligns this stream with another to within about 2 ms (see the controller's HANDOFF).
