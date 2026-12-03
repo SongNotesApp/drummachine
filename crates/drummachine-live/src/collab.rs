@@ -45,8 +45,14 @@ pub struct CollabMode {
     asked_ms: i64,
     pushed: String,
     error: Option<String>,
+    talk: Option<tokio::task::JoinHandle<bool>>,
+    talk_ms: i64,
+    talking: bool,
     _entry: Option<local::Registered>,
 }
+
+/// How often the drum machine asks whether someone talks (for ducking).
+pub const TALK_POLL_MS: i64 = 100;
 
 fn now_ms() -> i64 {
     weirdnet_songnotes::live::service::now_ms()
@@ -79,6 +85,9 @@ impl CollabMode {
             asked_ms: i64::MIN / 2,
             pushed: String::new(),
             error: None,
+            talk: None,
+            talk_ms: i64::MIN / 2,
+            talking: false,
             _entry: None,
         })
     }
@@ -129,6 +138,7 @@ impl CollabMode {
                 }
             }
         }
+        self.poll_talking(net, now);
         if self.pending.is_none() && now - self.asked_ms >= RE_AUTH_MS {
             self.asked_ms = now;
             match self.collab() {
@@ -154,6 +164,28 @@ impl CollabMode {
             changed |= self.push_status(net, now);
         }
         changed
+    }
+
+    fn poll_talking(&mut self, net: &LiveNet, now: i64) {
+        if self.talk.as_ref().is_some_and(|h| h.is_finished()) {
+            let h = self.talk.take().expect("talk");
+            self.talking = net.block_on(h).unwrap_or(false);
+        }
+        if self.talk.is_none() && now - self.talk_ms >= TALK_POLL_MS {
+            self.talk_ms = now;
+            match self.collab() {
+                Some(e) => {
+                    let (client, project) = (net.client().clone(), self.project.to_string());
+                    self.talk = Some(net.spawn(async move { local::talking(&client, &e, &project).await.unwrap_or(false) }));
+                }
+                None => self.talking = false,
+            }
+        }
+    }
+
+    /// Whether talkback is audible on this machine now (the collab app says), for ducking.
+    pub fn talking(&self) -> bool {
+        self.talking
     }
 
     fn take(&mut self, v: LocalView, now: i64) {

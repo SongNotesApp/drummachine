@@ -69,6 +69,7 @@ fn gates_follow_the_collab_app_then_the_stored_certificate() {
                     let cert = Cert::issue(&host, &v, &me, now(), CERT_TTL_MS).ok();
                     Resp::View(Box::new(LocalView { me, view: v, cert }))
                 }
+                Req::Talking { project } => Resp::Talking(project == "p1"),
                 _ => Resp::Done,
             }
         }
@@ -120,6 +121,15 @@ fn gates_follow_the_collab_app_then_the_stored_certificate() {
     assert_eq!(dm.open(&net, Panel::People), Opened::Asked);
     assert!(seen.lock().unwrap().iter().any(|r| matches!(r, Req::Open { link } if link.ends_with("/p1/people"))));
     assert!(store.exists(), "the certificate is stored");
+    // ducking: the collab app says someone talks in p1
+    for _ in 0..100 {
+        dm.tick(&net);
+        if dm.talking() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(dm.talking(), "the drum machine hears that someone talks");
 
     // the collab app closes; a drum machine started now decides from the stored certificate
     drop(server);

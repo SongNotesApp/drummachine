@@ -9,6 +9,7 @@
 //! project: the collab app on this machine owns roles, links and grants; this window shows a thin strip, gates edits and
 //! streams by the host's answers (or the stored certificate, `DRUMMACHINE_STAGE_STORE`, while the collab app is closed) and
 //! opens the collab app at a panel (`DRUMMACHINE_COLLAB` is the collab binary, default `collab` on the PATH);
+//! `DRUMMACHINE_DUCK_DB` is how far the music ducks in collab mode while someone talks on talkback (default 6; 0 is off);
 //! `DRUMMACHINE_CONFIG` is the settings file (default `$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
 
 mod app;
@@ -28,7 +29,7 @@ use std::time::Duration;
 pub static EXIT: AtomicBool = AtomicBool::new(false);
 
 /// Master volume at start: a loop and a few pads together stay near full scale (the engine does not limit).
-const MASTER_GAIN: f32 = 0.8;
+pub(crate) const MASTER_GAIN: f32 = 0.8;
 
 const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK | --collab PROJECT] [--instance NAME] [--follow]";
 

@@ -8576,9 +8576,9 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "weirdnet-audio-engine"
-version = "0.3.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e4285d9e14ef2ba7803fc96f6acabe0d4a4b1db5d8df3174b80aee861fe2de2"
+checksum = "e9d8227ce4cb5e30cb7d9b7bd8146388ee8cbb23a3fe8cea643fd33c77e9467d"
 dependencies = [
  "cpal",
  "crossbeam-queue",
@@ -8759,9 +8759,9 @@ dependencies = [
 
 [[package]]
 name = "weirdnet-songnotes"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72955c85e81f96cbbfba967d1e668f867178591d839a4ce8c52b19daa9e21f9f"
+checksum = "33c6fc39a1c88eed9d30c21d6f74f9ede33971ca4f2f16b9827ced7bc31b1e3f"
 dependencies = [
  "getrandom 0.3.4",
  "serde",

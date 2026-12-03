@@ -1111,6 +1111,9 @@ impl DrumMachine {
             );
         }
         row = row.child(div().text_sm().text_color(rgb(DIM)).child(mode.status_line(now)));
+        if self.collab.ducked() {
+            row = row.child(div().id("ducked").text_sm().text_color(rgb(DIM)).child("talkback: music ducked"));
+        }
         row
     }
 

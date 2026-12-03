@@ -4,6 +4,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Talkback ducking (C6): in collab mode the music ducks (6 dB by default, `DRUMMACHINE_DUCK_DB`, 0 is off) while the collab app plays someone talking; the strip says so. Master gain changes now ramp (weirdnet-audio-engine 0.4.1).
 - Desktop app: pads, loop, recording and passes, timeline, plugins, follow tempo, project files, key rebinding.
 - Export to WAV, FLAC, MP3 and Opus (ffmpeg for the last three).
 - Type a tempo; resize the loop strip.

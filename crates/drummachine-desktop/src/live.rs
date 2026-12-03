@@ -40,6 +40,13 @@ pub struct Collab {
     mode: Option<drummachine_live::collab::CollabMode>,
     /// The read-only reason collab mode set, to lift only its own.
     mode_ro: Option<String>,
+    /// Ducking under talkback (C6) in collab mode: the ducker and the gain last sent.
+    duck: Option<(weirdnet_audio_engine::talkback::Ducker, f32, std::time::Instant)>,
+}
+
+/// How far the music ducks while someone talks on talkback, from `DRUMMACHINE_DUCK_DB` (default 6 dB; 0 is off).
+pub fn duck_db() -> f32 {
+    std::env::var("DRUMMACHINE_DUCK_DB").ok().and_then(|s| s.parse::<f32>().ok()).filter(|d| d.is_finite()).map_or(6.0, |d| d.abs().min(40.0))
 }
 
 /// One line for a locked gate: the first reason.
@@ -208,6 +215,29 @@ impl Collab {
         Ok(())
     }
 
+    /// Duck the music while talkback is audible (the collab app says so).
+    fn duck(&mut self, session: &Session) {
+        let Some(mode) = self.mode.as_ref() else { return };
+        let talking = mode.talking();
+        let now = std::time::Instant::now();
+        let (d, last, at) = self.duck.get_or_insert_with(|| (weirdnet_audio_engine::talkback::Ducker::new(duck_db(), 80.0, 500.0, 1000), 1.0, now));
+        let ms = now.duration_since(*at).as_millis().min(1000) as usize;
+        *at = now;
+        let g = d.next(talking, ms);
+        if (g - *last).abs() > 0.002 || (g == 1.0 && *last != 1.0) {
+            *last = g;
+            session.live().set_gain(crate::MASTER_GAIN * g);
+            if self.log {
+                println!("duck gain {g:.3} talking {talking}");
+            }
+        }
+    }
+
+    /// Whether the music is ducked now (talkback audible).
+    pub fn ducked(&self) -> bool {
+        self.duck.as_ref().is_some_and(|(_, g, _)| *g < 0.999)
+    }
+
     /// Collab mode, if on.
     pub fn mode(&self) -> Option<&drummachine_live::collab::CollabMode> {
         self.mode.as_ref()
@@ -252,6 +282,7 @@ impl Collab {
                 changed = true;
             }
             self.apply_gates(session);
+            self.duck(session);
         }
         let Some(net) = self.net.as_mut() else { return changed };
         self.ticks = self.ticks.wrapping_add(1);
