@@ -2,6 +2,15 @@
 
 Running notes, newest first.
 
+## 2026-12-03: C6 ducking under talkback
+
+- What changed:
+  - `drummachine-live::collab::CollabMode` asks the collab app `Talking` every 100 ms (`TALK_POLL_MS`, through `weirdnet_songnotes::local::talking`) and exposes `talking()`.
+  - The desktop in collab mode runs a `Ducker`: the master gain drops by `DRUMMACHINE_DUCK_DB` (default 6, 0 is off) with an 80 ms attack and a 500 ms release, and the strip shows "talkback: music ducked".
+  - weirdnet-audio-engine 0.4.1 ramps gain changes across one block, so ducking does not click. weirdnet-songnotes is now 0.9.
+  - `scripts/virtual/drive-collab.sh`: the host's Editor button moved below the collab app's new talkback controls (25/25 again).
+- Checks: `tests/collab.rs` sees `talking()` follow the collab app. The collab repo's `scripts/virtual/run-talk.sh OUT DRUMMACHINE_BIN` runs this drum machine in collab mode on a private PipeWire, and it logs `duck gain 0.507 talking true` while the host talks. Workspace tests: 209 passed.
+
 ## 2026-12-03: C5 collab mode (the drum machine as a stage app)
 
 - What changed:
