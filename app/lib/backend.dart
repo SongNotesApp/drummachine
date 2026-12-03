@@ -16,6 +16,8 @@ abstract class DrumBackend {
   void nudgeBpm(int by);
   bool setBpmText(String text);
   void toggleStep(int pad, int step);
+  /// Clones bar [bar] (from 0) into a new bar right after it (Bars grows by one, up to 16; undoable).
+  void cloneBar(int bar);
   void toggleGate(int pad);
   void toggleFollow(int pad);
   void saveProject();
@@ -78,6 +80,8 @@ class RustBackend implements DrumBackend {
   bool setBpmText(String text) => api.setBpmText(text: text);
   @override
   void toggleStep(int pad, int step) => api.toggleStep(pad: pad, step: step);
+  @override
+  void cloneBar(int bar) => api.cloneBar(bar: bar);
   @override
   void toggleGate(int pad) => api.toggleGate(pad: pad);
   @override

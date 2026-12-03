@@ -170,6 +170,10 @@ void setParamChoice({
 /// The recorded passes in timeline order.
 List<PassBlock> timeline() => RustLib.instance.api.crateApiTimeline();
 
+/// Clones bar `bar` (from 0) of the loop into a new bar right after it (Bars grows by one, up to 16; undoable).
+void cloneBar({required int bar}) =>
+    RustLib.instance.api.crateApiCloneBar(bar: bar);
+
 /// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or None, clears it.
 void selectPass({int? id}) => RustLib.instance.api.crateApiSelectPass(id: id);
 

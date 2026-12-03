@@ -7,9 +7,11 @@ const double minCell = 14;
 /// The step grid: a row per pad, a cell per step, a tap toggles it. The playhead is a line over the cells. Rows scroll when they do not
 /// fit, and steps scroll sideways when a long loop would make them too narrow. [rowHeight] is smaller in the thin landscape strip.
 class LoopStrip extends StatelessWidget {
-  const LoopStrip({super.key, required this.snap, required this.onToggle, this.rowHeight = 34});
+  const LoopStrip({super.key, required this.snap, required this.onToggle, this.onClone, this.rowHeight = 34});
   final Snapshot snap;
   final void Function(int pad, int step) onToggle;
+  /// Clones a bar (from 0) into a new bar after it; the strip shows a clone button over each bar when set and the loop shows.
+  final void Function(int bar)? onClone;
   final double rowHeight;
 
   @override
@@ -53,12 +55,35 @@ class LoopStrip extends StatelessWidget {
             ],
           ),
         );
+        // a row of clone buttons over the bars (not while the strip shows a selected pass, which is view only)
+        final bars = perBar > 0 ? steps ~/ perBar : 0;
+        final clones = onClone != null && snap.stripPass == 0 && bars > 0 && steps % perBar == 0;
+        final full = bars >= 16;
+        const cloneH = 20.0;
         final body = SizedBox(
           width: labelW + cellsW,
           height: box.maxHeight,
           child: Stack(
             children: [
-              rows,
+              Positioned.fill(top: clones ? cloneH : 0, child: rows),
+              if (clones)
+                for (var b = 0; b < bars; b++)
+                  Positioned(
+                    left: labelW + b * perBar * cell,
+                    top: 0,
+                    height: cloneH,
+                    child: Tooltip(
+                      message: full ? 'Clone bar ${b + 1}: the loop is at its 16 bars' : 'Clone bar ${b + 1}: a copy goes right after it',
+                      child: InkWell(
+                        key: Key('clone-bar-$b'),
+                        onTap: full ? null : () => onClone!(b),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Icon(Icons.copy_all, size: 16, color: full ? Colors.white24 : Colors.white70),
+                        ),
+                      ),
+                    ),
+                  ),
               if (snap.playhead >= 0)
                 Positioned(
                   left: labelW + cellsW * snap.playhead,

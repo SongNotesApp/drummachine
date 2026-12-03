@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1370075300;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1351237670;
 
 // Section: executor
 
@@ -88,6 +88,29 @@ fn wire__crate__api__add_plugin_impl(
             deserializer.end();
             transform_result_sse::<_, String>((move || {
                 let output_ok = crate::api::add_plugin(api_pad, api_id)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__clone_bar_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "clone_bar",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_bar = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let output_ok = crate::api::clone_bar(api_bar)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -1281,43 +1304,44 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         1 => wire__crate__api__add_pad_impl(ptr, rust_vec_len, data_len),
         2 => wire__crate__api__add_plugin_impl(ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__collab_status_impl(ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__delete_pass_impl(ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__export_mix_impl(ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__export_pad_impl(ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__move_plugin_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__nudge_bars_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__nudge_bpm_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__pad_detail_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__pad_down_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__pad_up_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__plugin_ids_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__release_all_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__remove_pad_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__remove_plugin_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__resolutions_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__save_project_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__select_pass_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__set_bpm_text_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__set_param_choice_impl(ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__set_param_number_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__set_param_on_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__set_resolution_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__set_view_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__snapshot_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__start_engine_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__stop_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__timeline_impl(ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__toggle_arm_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__toggle_bypass_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__toggle_follow_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__toggle_gate_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__toggle_pass_muted_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__toggle_play_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__toggle_step_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__type_value_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__undo_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__undo_pass_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__clone_bar_impl(ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__collab_status_impl(ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__delete_pass_impl(ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__export_mix_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__export_pad_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__move_plugin_impl(ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__nudge_bars_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__nudge_bpm_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__pad_detail_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__pad_down_impl(ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__pad_up_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__plugin_ids_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__release_all_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__remove_pad_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__remove_plugin_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__resolutions_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__save_project_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__select_pass_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__set_bpm_text_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__set_param_choice_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__set_param_number_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__set_param_on_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__set_resolution_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__set_view_impl(ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__snapshot_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__start_engine_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__stop_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__timeline_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__toggle_arm_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__toggle_bypass_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__toggle_follow_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__toggle_gate_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__toggle_pass_muted_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__toggle_play_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__toggle_step_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__type_value_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__undo_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__undo_pass_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

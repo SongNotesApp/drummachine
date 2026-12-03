@@ -532,6 +532,15 @@ pub fn timeline() -> Result<Vec<PassBlock>, String> {
     })
 }
 
+/// Clones bar `bar` (from 0) of the loop into a new bar right after it (Bars grows by one, up to 16; undoable).
+#[frb(sync)]
+pub fn clone_bar(bar: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.clone_bar(bar.min(u32::from(u16::MAX)) as u16);
+        h.session.note(r);
+    })
+}
+
 /// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or None, clears it.
 #[frb(sync)]
 pub fn select_pass(id: Option<u32>) -> Result<(), String> {

@@ -121,6 +121,14 @@ fn the_phone_panels_drive_the_session() {
     assert!(timeline().unwrap().is_empty());
     toggle_pass_muted(7).unwrap();
     delete_pass(7).unwrap();
+    // Cloning bar 1 of a one-bar loop makes two bars; a bar that does not exist changes nothing.
+    let bars = snapshot().unwrap().bars;
+    clone_bar(0).unwrap();
+    assert_eq!(snapshot().unwrap().bars, bars + 1);
+    clone_bar(99).unwrap();
+    assert_eq!(snapshot().unwrap().bars, bars + 1);
+    assert!(undo().unwrap());
+    assert_eq!(snapshot().unwrap().bars, bars);
     // Selecting a pass that does not exist leaves the strip on the step loop, and it still edits it.
     select_pass(Some(7)).unwrap();
     let s = snapshot().unwrap();

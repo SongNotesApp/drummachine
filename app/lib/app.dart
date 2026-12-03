@@ -149,7 +149,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onAdd: () => act(() => be.addPad()),
       act: act,
     );
-    final strip = LoopStrip(snap: snap, rowHeight: landscape && !tablet ? 26 : 34, onToggle: (p, s) => act(() => be.toggleStep(p, s)));
+    final strip = LoopStrip(snap: snap, rowHeight: landscape && !tablet ? 26 : 34, onToggle: (p, s) => act(() => be.toggleStep(p, s)), onClone: (b) => act(() => be.cloneBar(b)));
     final timeline = TimelinePage(blocks: blocks, onSelect: (id) => act(() => be.selectPass(id)), onMute: (id) => act(() => be.togglePassMuted(id)), onRemove: (id) => act(() => be.deletePass(id)));
     final panel = LoopPanel(strip: strip, timeline: timeline, both: tablet, horizontal: tablet && landscape);
     final transport = TransportBar(

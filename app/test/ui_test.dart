@@ -117,6 +117,12 @@ class FakeBackend implements DrumBackend {
   }
 
   @override
+  void cloneBar(int bar) {
+    calls.add('cloneBar $bar');
+    if (bars < 16) bars++;
+  }
+
+  @override
   void toggleGate(int pad) {
     calls.add('gate $pad');
     gates.contains(pad) ? gates.remove(pad) : gates.add(pad);
@@ -366,6 +372,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('4 bars'), findsOneWidget);
     expect(find.byKey(const Key('strip-scroll')), findsOneWidget, reason: '64 steps do not fit 400 dp at 14 dp a step');
+  });
+
+  testWidgets('a clone button over each bar clones it; none while a pass is selected', (tester) async {
+    final be = await pump(tester);
+    expect(find.byKey(const Key('clone-bar-0')), findsOneWidget);
+    expect(find.byKey(const Key('clone-bar-1')), findsNothing);
+    await tester.tap(find.byKey(const Key('clone-bar-0')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(be.calls.last, 'cloneBar 0');
+    expect(find.byKey(const Key('clone-bar-1')), findsOneWidget, reason: 'two bars now');
+    be.stripPass = 1;
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('clone-bar-0')), findsNothing);
   });
 
   testWidgets('steps per bar are picked from a list', (tester) async {
