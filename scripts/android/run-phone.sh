@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The P7 check on a headless emulator (or a phone over USB): the phone panels driven through the real app and engine.
 # Portrait: bars, steps per bar, undo, the pad sheet (long press, a typed name and plugin value, a switch), Edit pads (add a
-# pad), a recorded pass muted from the timeline page, the collaborators slide-over and the lock. Then landscape (the rail and a
+# pad), a recorded pass muted from the timeline page, the loop bank and the arrangement (R2b), the collaborators slide-over and
+# the lock. Then landscape (the rail and a
 # slide-over with live pads), a tablet-sized screen (wm size), and the project after a force stop. Each step is checked against
 # the app's status messages in logcat ("DM message: ...") and leaves a screenshot.
 #
@@ -230,6 +231,28 @@ check "a long press opens its menu, which mutes it" msg "Muted the pass"
 ui_shot 08-pass-muted
 tap_label '^Loop$'
 stop_at timeline
+
+say "-- the loop bank and the arrangement (R2b)"
+tap_label '^Bank$'
+tap_label '^Save loop$'
+check "Save loop puts the strip in the bank" msg 'Saved "Loop 1" to the bank'
+check "the bank lists it" seen '^Loop 1 · [0-9]+ bars?$'
+tap_label '^Add to the end of the arrangement$'
+check "+ lines it up on the arrangement" msg '"Loop 1" is on the arrangement at bar 1'
+tap_label '^Loop 1 · [0-9]+ bars?$'
+check "a tap loads it onto the loop strip" msg 'Loaded "Loop 1" onto the loop strip'
+tap_label '^Loop 1$'
+tap_label '^A bar later$'
+check "the clip's sheet moves it a bar later" msg "Clip 1 starts on bar 2"
+tap_label '^Plays$'
+ui_shot 08b-bank
+tap_label '^Remove from the bank'
+check "removing the saved loop takes its clip too" msg 'Removed "Loop 1" from the bank and 1 clip from the arrangement'
+tap_label '^Undo'
+check "Undo brings both back" msg "Undid removing the saved loop"
+check "the clip is back" seen '^Loop 1$'
+tap_label '^Loop$'
+stop_at bank
 
 say "-- the collaborators slide-over and the lock"
 tap_label '^People$'
