@@ -70,6 +70,12 @@ pub struct Settings {
     /// The height in pixels the user dragged the loop strip to; none means "show every pad row".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_strip_height: Option<f32>,
+    /// The height in pixels the user dragged the arrangement lane to; none means the default (34 px).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrangement_height: Option<f32>,
+    /// The width in pixels of the loop strip pad-label column; none means the default (84 px).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_label_width: Option<f32>,
 }
 
 impl Default for Settings {
@@ -80,6 +86,8 @@ impl Default for Settings {
             project_keys: BTreeMap::new(),
             record: RecordSettings::default(),
             loop_strip_height: None,
+            arrangement_height: None,
+            loop_label_width: None,
         }
     }
 }

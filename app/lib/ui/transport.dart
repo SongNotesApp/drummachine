@@ -129,11 +129,15 @@ class TransportBar extends StatelessWidget {
   static Widget _group(List<Widget> children) => Row(mainAxisSize: MainAxisSize.min, children: children);
 
   List<PopupMenuEntry<String>> _items() => [
+        const PopupMenuItem(key: Key('menu-new'), value: 'new', child: Text('New project')),
         const PopupMenuItem(value: 'save', child: Text('Save project')),
         const PopupMenuItem(value: 'export', child: Text('Export mix (WAV)')),
         const PopupMenuDivider(),
         CheckedPopupMenuItem(key: const Key('menu-edit'), value: 'edit', checked: editPads, child: const Text('Edit pads')),
         PopupMenuItem(key: const Key('menu-add-pad'), value: 'add', enabled: snap.pads.length < snap.maxPads, child: const Text('Add a pad')),
+        PopupMenuItem(key: const Key('menu-add-stock'), value: 'stock', enabled: snap.pads.length < snap.maxPads, child: const Text('Add a stock sound')),
+        const PopupMenuItem(key: Key('menu-clear-arrangement'), value: 'clear-arrangement', child: Text('Clear arrangement')),
+        const PopupMenuItem(key: Key('menu-clear-bank'), value: 'clear-bank', child: Text('Clear loop bank')),
         PopupMenuItem(key: const Key('menu-pads'), value: 'pads', child: Text('Pad count (${snap.pads.length})…')),
         PopupMenuItem(key: const Key('menu-latency'), value: 'latency', child: Text('Recording delay (${numberText(snap.latencyMs)} ms)…')),
         const PopupMenuDivider(),
@@ -153,10 +157,62 @@ class TransportBar extends StatelessWidget {
         onEditPads();
       case 'add':
         act(() => be.addPad());
+      case 'new':
+        if (snap.dirty) {
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: const Text('Start a new project?'),
+              content: const Text('The current project has unsaved changes.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                TextButton(key: const Key('confirm-new'), onPressed: () => Navigator.pop(context, true), child: const Text('Start new')),
+              ],
+            ),
+          );
+          if (ok != true) return;
+        }
+        act(be.newProject);
+      case 'stock':
+        final names = be.stockNames();
+        final name = await showDialog<String>(
+          context: context,
+          builder: (_) => SimpleDialog(
+            title: const Text('Stock sound'),
+            children: [for (final n in names) SimpleDialogOption(key: Key('stock-$n'), onPressed: () => Navigator.pop(context, n), child: Text(n))],
+          ),
+        );
+        if (name != null) act(() => be.addStockPad(name));
+      case 'clear-arrangement':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Clear the arrangement?'),
+            content: const Text('Every clip is removed. Undo brings them back.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              TextButton(key: const Key('confirm-clear-arrangement'), onPressed: () => Navigator.pop(context, true), child: const Text('Clear arrangement')),
+            ],
+          ),
+        );
+        if (ok == true) act(be.clearArrangement);
+      case 'clear-bank':
+        final okBank = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Clear the loop bank?'),
+            content: const Text('This also clears the arrangement (every saved loop and every clip). Undo brings them back.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              TextButton(key: const Key('confirm-clear-bank'), onPressed: () => Navigator.pop(context, true), child: const Text('Clear bank')),
+            ],
+          ),
+        );
+        if (okBank == true) act(be.clearBank);
       case 'lock':
         onLock(true);
       case 'pads':
-        final t = await askValue(context, key: 'pads', title: 'Pad count', initial: '${snap.pads.length}', helper: '1 to ${snap.maxPads}; fewer removes pads from the end (Undo brings them back)');
+        final t = await askValue(context, key: 'pads', title: 'Pad count', initial: '${snap.pads.length}', helper: '0 to ${snap.maxPads}; fewer removes pads from the end (Undo brings them back)');
         if (t != null) act(() => be.typeValue('pads', t));
       case 'latency':
         final t = await askValue(context, key: 'latency', title: 'Recording delay', initial: numberText(snap.latencyMs), suffix: 'ms', helper: '0 to 500 ms, taken off each recorded press');

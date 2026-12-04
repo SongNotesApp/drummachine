@@ -79,6 +79,26 @@ fn the_bank_and_the_arrangement_are_saved_and_older_files_have_none() {
 }
 
 #[test]
+fn moving_a_saved_loop_keeps_arrangement_clips_by_id() {
+    let (mut p, _) = starter();
+    let a = p.save_loop("A").unwrap();
+    let _b = p.save_loop("B").unwrap();
+    let _c = p.save_loop("C").unwrap();
+    p.arrange(a, Some(3)).unwrap();
+    p.move_saved(a, 2).unwrap();
+    assert_eq!(p.bank.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["B", "C", "A"]);
+    assert_eq!(p.arrangement.clips[0].saved, a, "clips follow the saved id, not the bank index");
+    assert_eq!(p.arrangement.clips[0].bar, 3);
+    p.move_saved(a, 0).unwrap();
+    assert_eq!(p.bank.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
+    let back = file::from_json(&file::to_json(&p).unwrap()).unwrap();
+    assert_eq!(back.bank.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
+    assert_eq!(back.arrangement.clips[0].saved, a);
+    assert!(p.move_saved(SavedId(99), 0).is_err());
+    p.validate().unwrap();
+}
+
+#[test]
 fn removing_a_pad_drops_its_hits_from_saved_loops_and_bad_references_are_refused() {
     let (mut p, _) = starter();
     let id = p.save_loop("x").unwrap();
@@ -109,4 +129,45 @@ fn a_pass_cell_toggles_inside_the_pass_only() {
     assert!(p.toggle_pass_step(id, key, 16).is_err(), "past the end of a one-bar pass");
     assert!(p.toggle_pass_step(id, KeyId(99), 0).is_err(), "no such key");
     assert_eq!(p.loop_.hits, loop_before, "the loop is untouched");
+}
+
+#[test]
+fn a_long_arrangement_holds_a_full_song_past_five_hundred_bars() {
+    let (mut p, store) = starter();
+    let id = p.save_loop("Verse").unwrap();
+    let t0 = std::time::Instant::now();
+    for bar in 0..500u16 {
+        p.arrange(id, Some(bar)).unwrap();
+    }
+    p.arrange(id, Some(512)).unwrap();
+    p.move_clip(p.arrangement.clips.len() - 1, 1000).unwrap();
+    p.validate().unwrap();
+    assert!(p.arrangement.clips.len() > 256, "no clip-count cap");
+    assert_eq!(p.arrangement_bars(), 1001);
+    let (hits, beats) = p.arrangement_hits();
+    assert_eq!(beats, 1001 * 4);
+    assert!(!hits.is_empty());
+    let far = hits.iter().any(|h| h.at >= 1000 * BAR);
+    assert!(far, "hits reach the clip that starts at bar 1000");
+    let json = file::to_json(&p).unwrap();
+    let back = file::from_json(&json).unwrap();
+    assert_eq!(back.arrangement.clips.len(), p.arrangement.clips.len());
+    assert_eq!(back.arrangement_bars(), 1001);
+    let spec = RenderSpec::default();
+    let scene = looping_scene(&p, &store, &Registry::with_builtins(), &spec, &LoopSource::Arrangement).unwrap();
+    assert_eq!(scene.loop_ticks, 1001 * BAR);
+    assert!(
+        t0.elapsed() < std::time::Duration::from_millis(500),
+        "building, saving and looping a 500+ bar arrangement stays quick: {:?}",
+        t0.elapsed()
+    );
+    if let Ok(dir) = std::env::var("DM_LONG_PROJECT") {
+        let mut store = MemoryStore::new();
+        let mut shot = starter_project(&mut store).unwrap();
+        let id = shot.save_loop("Verse").unwrap();
+        for bar in (0..=500).step_by(50) {
+            shot.arrange(id, Some(bar as u16)).unwrap();
+        }
+        file::save(std::path::Path::new(&dir), &shot, &store).unwrap();
+    }
 }

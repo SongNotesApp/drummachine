@@ -26,8 +26,10 @@ pub struct Snapshot {
     pub playing: bool,
     pub armed: bool,
     pub recording: bool,
-    /// Where the loop is, 0 to 1; -1 when nothing plays.
+    /// Where the loop is, 0 to 1; -1 when the position is unknown.
     pub playhead: f64,
+    /// The playhead in beats from the start of what is playing (parked while stopped); -1 when unknown.
+    pub playhead_beats: f64,
     pub steps: u32,
     pub beats: u32,
     pub subdivision: u32,
@@ -146,13 +148,15 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
         })
         .collect();
     let grid = (0..n).flat_map(|p| (0..steps).map(move |st| (p, st))).map(|(p, st)| s.strip_is_on(p, st)).collect();
-    let playhead = if s.is_playing() { s.playhead_beats().map(|b| (b / f64::from(beats.max(1))).rem_euclid(1.0)).unwrap_or(-1.0) } else { -1.0 };
+    let playhead_beats = s.playhead_beats().unwrap_or(-1.0);
+    let playhead = s.playhead_beats().map(|b| (b / f64::from(beats.max(1))).rem_euclid(1.0)).unwrap_or(-1.0);
     Snapshot {
         bpm: s.bpm(),
         playing: s.is_playing(),
         armed: s.is_armed(),
         recording: s.rec_state() == RecState::Recording,
         playhead,
+        playhead_beats,
         steps,
         beats,
         subdivision,
@@ -288,6 +292,12 @@ pub fn toggle_play() -> Result<(), String> {
 #[frb(sync)]
 pub fn stop() -> Result<(), String> {
     host::call(|h| h.session.stop())
+}
+
+/// Seeks the playhead to `beats` from the start of what is playing, snapped to a beat, or to a bar when `to_bar`.
+#[frb(sync)]
+pub fn seek_beats(beats: f64, to_bar: bool) -> Result<(), String> {
+    host::call(move |h| h.session.seek_beats_snapped(beats, to_bar))
 }
 
 #[frb(sync)]
@@ -683,6 +693,70 @@ pub fn nudge_clip(index: u32, bars: i32) -> Result<(), String> {
 pub fn remove_clip(index: u32) -> Result<(), String> {
     host::call(move |h| {
         let r = h.session.remove_clip(index as usize);
+        h.session.note(r);
+    })
+}
+
+/// Starts a fresh starter project (empty passes and arrangement, default tempo and bars). The previous project is not kept for Undo.
+#[frb(sync)]
+pub fn new_project() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.new_project();
+        h.session.note(r);
+    })
+}
+
+/// The starter-kit sound names a new pad can take.
+#[frb(sync)]
+pub fn stock_names() -> Result<Vec<String>, String> {
+    Ok(drummachine_core::starter::stock_names().iter().map(|s| (*s).to_string()).collect())
+}
+
+/// Adds a pad playing a starter-kit sound (`Kick`, `Snare`, and the rest of [`stock_names`]).
+#[frb(sync)]
+pub fn add_stock_pad(name: String) -> Result<Option<u32>, String> {
+    host::call(move |h| {
+        let r = h.session.add_stock_pad(&name);
+        let pad = r.as_ref().ok().map(|p| *p as u32);
+        h.session.note(r);
+        pad
+    })
+}
+
+/// Adds a pad whose sound is the WAV at `path`.
+#[frb(sync)]
+pub fn add_pad_from_path(path: String) -> Result<Option<u32>, String> {
+    host::call(move |h| {
+        let r = h.session.add_pad(Some(std::path::Path::new(&path)));
+        let pad = r.as_ref().ok().map(|p| *p as u32);
+        h.session.note(r);
+        pad
+    })
+}
+
+/// Removes every clip from the arrangement (one Undo).
+#[frb(sync)]
+pub fn clear_arrangement() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.clear_arrangement();
+        h.session.note(r);
+    })
+}
+
+/// Removes every saved loop and every clip on the arrangement (one Undo).
+#[frb(sync)]
+pub fn clear_bank() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.clear_bank();
+        h.session.note(r);
+    })
+}
+
+/// Moves the saved loop `id` so it sits at index `to` in the bank (0 is first). One Undo. Clips keep their ids.
+#[frb(sync)]
+pub fn move_saved(id: u32, to: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.move_saved(drummachine_core::SavedId(id), to as usize);
         h.session.note(r);
     })
 }

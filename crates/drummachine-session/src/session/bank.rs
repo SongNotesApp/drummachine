@@ -20,7 +20,7 @@ pub struct ClipBlock {
 }
 
 impl Session {
-    /// The saved loops, in the order they were saved.
+    /// The saved loops, in bank order.
     pub fn bank(&self) -> &[SavedLoop] {
         &self.project.bank
     }
@@ -125,6 +125,49 @@ impl Session {
         Ok(())
     }
 
+    /// Removes every clip from the arrangement (one Undo). Followers receive the change.
+    pub fn clear_arrangement(&mut self) -> Result<(), CoreError> {
+        if self.project.arrangement.is_empty() {
+            self.message = Some("The arrangement is already empty".into());
+            return Ok(());
+        }
+        self.edit("clearing the arrangement", |s| {
+            s.project.arrangement.clips.clear();
+            Ok(())
+        })?;
+        self.after_arrangement_change();
+        self.message = Some("Cleared the arrangement".into());
+        Ok(())
+    }
+
+    /// Removes every saved loop and every clip on the arrangement (one Undo). Followers receive the change.
+    pub fn clear_bank(&mut self) -> Result<(), CoreError> {
+        if self.project.bank.is_empty() && self.project.arrangement.is_empty() {
+            self.message = Some("The loop bank is already empty".into());
+            return Ok(());
+        }
+        self.edit("clearing the loop bank", |s| {
+            s.project.bank.clear();
+            s.project.arrangement.clips.clear();
+            Ok(())
+        })?;
+        self.after_arrangement_change();
+        self.message = Some("Cleared the loop bank and the arrangement".into());
+        Ok(())
+    }
+
+    /// Moves the saved loop `id` so it sits at index `to` in the bank (0 is first). One Undo. Clips keep their ids.
+    pub fn move_saved(&mut self, id: SavedId, to: usize) -> Result<(), CoreError> {
+        let from = self.project.bank.iter().position(|s| s.id == id);
+        if from == Some(to.min(self.project.bank.len().saturating_sub(1))) {
+            return Ok(());
+        }
+        let name = self.saved_name(id);
+        self.edit("reordering the loop bank", |s| s.project.move_saved(id, to))?;
+        self.message = Some(format!("Moved \"{name}\" in the bank"));
+        Ok(())
+    }
+
     /// The arrangement's clips, in the order they were placed.
     pub fn clip_blocks(&self) -> Vec<ClipBlock> {
         self.project
@@ -139,17 +182,17 @@ impl Session {
             .collect()
     }
 
-    /// Moves clip `index` by `bars` (left when negative), stopping at bar 1.
+    /// Moves clip `index` by `bars` (left when negative), stopping at bar 1. There is no fixed end bar; the start is a u16.
     pub fn nudge_clip(&mut self, index: usize, bars: i32) -> Result<(), CoreError> {
         let Some(c) = self.project.arrangement.clips.get(index) else {
             return Err(CoreError::Invalid(format!("there is no clip {}", index + 1)));
         };
-        let to = (i32::from(c.bar) + bars).clamp(0, i32::from(drummachine_core::bank::MAX_BAR));
+        let to = (i32::from(c.bar) + bars).clamp(0, i32::from(u16::MAX));
         self.move_clip(index, to as u16)
     }
 
     /// The arrangement's length in bars (0 when empty).
-    pub fn arrangement_bars(&self) -> u16 {
+    pub fn arrangement_bars(&self) -> u32 {
         self.project.arrangement_bars()
     }
 

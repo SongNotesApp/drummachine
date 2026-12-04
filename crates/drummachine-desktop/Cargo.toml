@@ -24,3 +24,6 @@ gpui.workspace = true
 gpui_platform.workspace = true
 weirdnet-media.workspace = true
 songnotes-theme.workspace = true
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = "0.13"

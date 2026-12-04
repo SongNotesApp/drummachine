@@ -16,7 +16,7 @@ fn the_phone_api_drives_the_session() {
     assert_eq!((s.pads.len(), s.steps, s.beats), (8, 16, 4));
     assert_eq!(s.grid.len(), 8 * 16);
     assert!(s.pads[0].label == "Kick" && s.pads[0].has_sound);
-    assert!(!s.playing && s.playhead < 0.0 && !s.armed && !s.dirty);
+    assert!(!s.playing && s.playhead == 0.0 && s.playhead_beats == 0.0 && !s.armed && !s.dirty);
     assert_eq!(s.bpm, 100.0);
 
     // Several fingers: three pads lit together, each lifted alone.

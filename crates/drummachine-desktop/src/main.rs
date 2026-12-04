@@ -14,6 +14,7 @@
 
 mod app;
 mod live;
+mod x11_chromeless;
 
 use drummachine_core::settings::Settings;
 use drummachine_core::{ContentStore, MemoryStore, Project, file, starter};

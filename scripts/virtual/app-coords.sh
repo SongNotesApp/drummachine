@@ -6,6 +6,6 @@ KEY1="76 427"          # pad 1's Key chip
 FOLLOW1="66 551"       # pad 1's Follow tempo
 BPM_FIELD="333 62"     # the typed tempo
 AWAY="1000 140"        # an empty spot in the header
-EXPORT="678 62"        # Export WAV (the format's name follows the list)
-FORMAT="764 62"        # the export format list
+EXPORT="766 62"        # Export WAV (the format's name follows the list; New sits to the left of Open/Save)
+FORMAT="850 62"        # the export format list
 GRIP_Y=819 GRIP_X=550  # the grip under the loop strip rows

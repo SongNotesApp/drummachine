@@ -16,7 +16,7 @@ window_of() { xdotool search --pid "$1" 2>/dev/null | tail -1; }
 focus() { xdotool windowactivate --sync "$1" 2>/dev/null || xdotool windowfocus "$1"; sleep 0.3; }
 click() { xdotool mousemove "$1" "$2"; sleep 0.3; xdotool click 1; sleep 0.5; }
 stop_at() { [ "${STOP_AT:-}" = "$1" ] && { say "stopped at $1"; exit 0; }; }
-openbox >"$out/wm.log" 2>&1 & wm=$!
+openbox --config-file "$(dirname "$0")/openbox-rc.xml" >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
 run_collab() {
   local name=$1; shift

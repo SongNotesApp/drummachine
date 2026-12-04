@@ -386,8 +386,8 @@ impl Project {
     /// Sets the number of pads. New pads are labelled with their number; removed pads take their hits (in the loop and in passes) with
     /// them. The number of steps is not touched.
     pub fn set_pad_count(&mut self, count: usize) -> Result<(), CoreError> {
-        if count == 0 || count > MAX_KEYS {
-            return Err(invalid(format!("a project has 1 to {MAX_KEYS} pads, not {count}")));
+        if count > MAX_KEYS {
+            return Err(invalid(format!("a project has at most {MAX_KEYS} pads, not {count}")));
         }
         if self.keys.len() > count {
             let gone: BTreeSet<KeyId> = self.keys.drain(count..).map(|k| k.id).collect();
@@ -521,14 +521,11 @@ impl Project {
     }
 
     /// Removes the pad `key`, with its steps in the loop and its hits in recorded passes. Its sound leaves the project when no other
-    /// pad uses it. The last pad cannot go.
+    /// pad uses it. The last pad may go, leaving an empty kit.
     pub fn remove_pad(&mut self, key: KeyId) -> Result<RemovedPad, CoreError> {
         let Some(i) = self.keys.iter().position(|k| k.id == key) else {
             return Err(invalid(format!("there is no key {}", key.0)));
         };
-        if self.keys.len() == 1 {
-            return Err(invalid("a project keeps at least one pad"));
-        }
         let gone = self.keys.remove(i);
         let mut r = RemovedPad::default();
         let before = self.loop_.hits.len();
@@ -683,8 +680,8 @@ impl Project {
             return Err(invalid("the quantize strength must be between 0 and 1"));
         }
         Loop::check_shape(self.loop_.beats, self.loop_.subdivision)?;
-        if self.keys.is_empty() || self.keys.len() > MAX_KEYS {
-            return Err(invalid(format!("a project has 1 to {MAX_KEYS} pads, not {}", self.keys.len())));
+        if self.keys.len() > MAX_KEYS {
+            return Err(invalid(format!("a project has at most {MAX_KEYS} pads, not {}", self.keys.len())));
         }
         unique("key", self.keys.iter().map(|k| k.id.0))?;
         unique("instrument", self.instruments.iter().map(|i| i.id.0))?;
@@ -772,7 +769,7 @@ mod tests {
         p.set_loop_shape(8, 3).unwrap();
         assert_eq!((p.keys.len(), p.loop_.steps()), (32, 24));
         p.validate().unwrap();
-        assert!(p.set_pad_count(0).is_err() && p.set_pad_count(MAX_KEYS + 1).is_err());
+        assert!(p.set_pad_count(0).is_ok() && p.set_pad_count(MAX_KEYS + 1).is_err());
         assert!(p.set_loop_shape(0, 4).is_err() && p.set_loop_shape(4, 0).is_err() && p.set_loop_shape(4, 7).is_err());
         assert_eq!(p.loop_.steps(), 24, "a refused change leaves the loop alone");
     }
@@ -932,11 +929,12 @@ mod tests {
         let first = p.keys[0].id;
         assert!(!p.remove_pad(first).unwrap().sound_dropped);
         assert!(p.instrument(kick).is_some());
-        assert!(p.remove_pad(KeyId(0)).is_err());
-        while p.keys.len() > 1 {
+        assert!(p.remove_pad(KeyId(0)).is_err(), "a missing id is still refused");
+        while !p.keys.is_empty() {
             p.remove_pad(p.keys[0].id).unwrap();
         }
-        assert!(p.remove_pad(p.keys[0].id).unwrap_err().to_string().contains("at least one"));
+        assert!(p.keys.is_empty());
+        p.validate().unwrap();
         while p.keys.len() < MAX_KEYS {
             p.add_pad("").unwrap();
         }

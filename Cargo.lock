@@ -2075,6 +2075,7 @@ dependencies = [
  "weirdnet-audio-stream 0.3.1",
  "weirdnet-media",
  "weirdnet-songnotes",
+ "x11rb",
 ]
 
 [[package]]

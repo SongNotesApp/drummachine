@@ -54,6 +54,7 @@ pub enum View {
 pub enum Command {
     Save,
     Open,
+    New,
     Export,
 }
 
@@ -80,6 +81,8 @@ pub struct Session {
     /// The session transport drives playback (collab mode, CA): Play and Stop become requests.
     external: bool,
     transport_request: Option<bool>,
+    /// A locate asked for while the session transport drives playback.
+    locate_request: Option<f64>,
     view: View,
     /// The pass picked on the timeline (R2a): it plays alone and the loop strip shows it. See `selection`.
     selected: Option<drummachine_core::model::PassId>,
@@ -136,6 +139,7 @@ impl Session {
             at_start: true,
             external: false,
             transport_request: None,
+            locate_request: None,
             view: View::Loop,
             selected: None,
             pending_saved: None,
@@ -380,6 +384,7 @@ impl Session {
             return match key {
                 "s" => Some(Command::Save),
                 "o" => Some(Command::Open),
+                "n" => Some(Command::New),
                 "e" => Some(Command::Export),
                 "r" => {
                     self.toggle_arm();
@@ -492,6 +497,7 @@ impl Session {
     pub fn set_external_transport(&mut self, on: bool) {
         self.external = on;
         self.transport_request = None;
+        self.locate_request = None;
     }
 
     /// Whether the session transport drives playback.
@@ -560,6 +566,44 @@ impl Session {
         self.last_frame = None;
     }
 
+    /// Seeks the playhead to `beats` from the start of what is playing, snapped to a beat.
+    /// While stopped this is the start position; while playing the engine locates there (sounding voices finish, so the jump is clean).
+    /// In a collab session this becomes a request for [`Session::take_locate_request`].
+    pub fn seek_beats(&mut self, beats: f64) {
+        self.seek_beats_snapped(beats, false);
+    }
+
+    /// Seeks, snapped to a beat, or to a bar when `to_bar`.
+    pub fn seek_beats_snapped(&mut self, beats: f64, to_bar: bool) {
+        let unit = if to_bar { f64::from(drummachine_core::BEATS_PER_BAR) } else { 1.0 };
+        let mut beats = if beats.is_finite() { (beats / unit).round() * unit } else { 0.0 };
+        if beats < 0.0 {
+            beats = 0.0;
+        }
+        let (_, loop_ticks) = self.live.loop_size();
+        if loop_ticks > 0 {
+            let max = loop_ticks as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT);
+            if beats >= max {
+                beats = (max - unit).max(0.0);
+            }
+        }
+        if self.external {
+            self.locate_request = Some(beats);
+            return;
+        }
+        let rate = self.live.timing().sample_rate.max(1);
+        let tick = (beats * f64::from(drummachine_core::time::TICKS_PER_BEAT)).round() as drummachine_core::time::Tick;
+        let frame = self.project.tempo.tick_to_frame(tick, rate);
+        self.live.locate(frame);
+        self.at_start = tick == 0;
+        self.last_frame = None;
+    }
+
+    /// The last locate asked for while the session transport drives playback.
+    pub fn take_locate_request(&mut self) -> Option<f64> {
+        self.locate_request.take()
+    }
+
     /// Reads what the audio thread reported and follows the loop. Returns whether anything drawn changed.
     pub fn poll(&mut self) -> bool {
         self.events.clear();
@@ -607,10 +651,10 @@ impl Session {
         std::mem::take(&mut self.samples)
     }
 
-    /// Where the loop is now, in beats from its start, for the playhead. `None` when nothing plays.
+    /// Where the loop is now, in beats from its start, for the playhead. Also the parked start position while stopped. `None` before a project is set.
     pub fn playhead_beats(&self) -> Option<f64> {
         let pos = self.live.position_at((self.clock)(&self.live), 0)?;
-        pos.playing.then(|| pos.tick as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT))
+        Some(pos.tick as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT))
     }
 
     /// Follows the transport: a drop in the loop position means the loop wrapped, which is when a recording starts or ends.

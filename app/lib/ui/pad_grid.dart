@@ -25,6 +25,7 @@ class PadGrid extends StatefulWidget {
     required this.selected,
     required this.onOpen,
     required this.onAdd,
+    this.onAddStock,
     required this.act,
   });
   final DrumBackend backend;
@@ -34,6 +35,7 @@ class PadGrid extends StatefulWidget {
   final int? selected;
   final void Function(int pad) onOpen;
   final VoidCallback onAdd;
+  final VoidCallback? onAddStock;
   final void Function(void Function()) act;
 
   @override
@@ -46,6 +48,20 @@ class _PadGridState extends State<PadGrid> {
   @override
   Widget build(BuildContext context) {
     final n = widget.snap.pads.length;
+    if (n == 0 && !widget.editMode) {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('No pads. Add a blank pad, a WAV, or a stock sound.', textAlign: TextAlign.center, style: TextStyle(color: kTextDim)),
+            const SizedBox(height: 8),
+            TextButton.icon(key: const Key('empty-add-pad'), onPressed: widget.onAdd, icon: const Icon(Icons.add), label: const Text('Add a pad')),
+            if (widget.onAddStock != null)
+              TextButton.icon(key: const Key('empty-add-stock'), onPressed: widget.onAddStock, icon: const Icon(Icons.library_music), label: const Text('Add a stock sound')),
+          ]),
+        ),
+      );
+    }
     final tiles = n + (widget.editMode && n < widget.snap.maxPads ? 1 : 0);
     final banks = (tiles / widget.perBank).ceil().clamp(1, 64);
     if (bank >= banks) bank = banks - 1;

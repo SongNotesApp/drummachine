@@ -1,7 +1,17 @@
 import 'package:drummachine_app/src/rust/api.dart' as api;
-import 'package:drummachine_app/src/rust/api.dart' show ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
+import 'package:drummachine_app/src/rust/api.dart'
+    show ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
 
-export 'package:drummachine_app/src/rust/api.dart' show ClipInfo, PadDetail, PadInfo, ParamInfo, PassBlock, PluginInfo, SavedInfo, Snapshot;
+export 'package:drummachine_app/src/rust/api.dart'
+    show
+        ClipInfo,
+        PadDetail,
+        PadInfo,
+        ParamInfo,
+        PassBlock,
+        PluginInfo,
+        SavedInfo,
+        Snapshot;
 
 /// Everything the UI asks of the engine. The app uses [RustBackend]; widget tests use a fake. Dart holds no audio or project logic.
 abstract class DrumBackend {
@@ -16,6 +26,7 @@ abstract class DrumBackend {
   void nudgeBpm(int by);
   bool setBpmText(String text);
   void toggleStep(int pad, int step);
+
   /// Clones bar [bar] (from 0) into a new bar right after it (Bars grows by one, up to 16; undoable).
   void cloneBar(int bar);
   void toggleGate(int pad);
@@ -36,7 +47,13 @@ abstract class DrumBackend {
 
   /// Types a value into `field` ("tempo", "bars", "latency", "pads", "name" for pad [pad], "param" for setting [name] of the plugin
   /// at [index] on pad [pad]). False when the text is not a value; the message says why.
-  bool typeValue(String field, String text, {int pad = 0, int index = 0, String name = ''});
+  bool typeValue(
+    String field,
+    String text, {
+    int pad = 0,
+    int index = 0,
+    String name = '',
+  });
   int? addPad();
   void removePad(int pad);
   PadDetail? padDetail(int pad);
@@ -52,23 +69,39 @@ abstract class DrumBackend {
   List<PassBlock> timeline();
   void togglePassMuted(int id);
   void deletePass(int id);
+
   /// Selects a pass (it plays alone and the loop strip shows it and edits it); the selected one again, or null, clears it.
   void selectPass(int? id);
+
   /// What plays: "loop", "newest", "song" or "arrangement".
   void setView(String view);
 
   // The loop bank and the arrangement (R2b).
   List<SavedInfo> bank();
+
   /// Saves the loop strip to the bank (an empty name gets "Loop N").
   void saveLoop(String name);
   void renameSaved(int id, String name);
   void deleteSaved(int id);
+
   /// A tap on a saved loop: while recording it goes into the recording from the next bar, else it loads onto the loop strip.
   void clickSaved(int id);
   void arrangeSaved(int id);
   List<ClipInfo> arrangement();
   void nudgeClip(int index, int bars);
   void removeClip(int index);
+  void newProject();
+  List<String> stockNames();
+  int? addStockPad(String name);
+  int? addPadFromPath(String path);
+  void clearArrangement();
+  void clearBank();
+
+  /// Moves the saved loop [id] so it sits at index [to] in the bank (0 is first).
+  void moveSaved(int id, int to);
+
+  /// Seeks the playhead to [beats] from the start of what is playing, snapped to a beat, or to a bar when [toBar].
+  void seekBeats(double beats, {bool toBar = false});
   String collabStatus();
 }
 
@@ -117,8 +150,19 @@ class RustBackend implements DrumBackend {
   @override
   void setResolution(String name) => api.setResolution(name: name);
   @override
-  bool typeValue(String field, String text, {int pad = 0, int index = 0, String name = ''}) =>
-      api.typeValue(field: field, pad: pad, index: index, name: name, text: text);
+  bool typeValue(
+    String field,
+    String text, {
+    int pad = 0,
+    int index = 0,
+    String name = '',
+  }) => api.typeValue(
+    field: field,
+    pad: pad,
+    index: index,
+    name: name,
+    text: text,
+  );
   @override
   int? addPad() => api.addPad();
   @override
@@ -130,17 +174,23 @@ class RustBackend implements DrumBackend {
   @override
   void addPlugin(int pad, String id) => api.addPlugin(pad: pad, id: id);
   @override
-  void removePlugin(int pad, int index) => api.removePlugin(pad: pad, index: index);
+  void removePlugin(int pad, int index) =>
+      api.removePlugin(pad: pad, index: index);
   @override
-  void movePlugin(int pad, int from, int to) => api.movePlugin(pad: pad, from: from, to: to);
+  void movePlugin(int pad, int from, int to) =>
+      api.movePlugin(pad: pad, from: from, to: to);
   @override
-  void toggleBypass(int pad, int index) => api.toggleBypass(pad: pad, index: index);
+  void toggleBypass(int pad, int index) =>
+      api.toggleBypass(pad: pad, index: index);
   @override
-  void setParamNumber(int pad, int index, String name, double value) => api.setParamNumber(pad: pad, index: index, name: name, value: value);
+  void setParamNumber(int pad, int index, String name, double value) =>
+      api.setParamNumber(pad: pad, index: index, name: name, value: value);
   @override
-  void setParamOn(int pad, int index, String name, bool on) => api.setParamOn(pad: pad, index: index, name: name, on_: on);
+  void setParamOn(int pad, int index, String name, bool on) =>
+      api.setParamOn(pad: pad, index: index, name: name, on_: on);
   @override
-  void setParamChoice(int pad, int index, String name, String choice) => api.setParamChoice(pad: pad, index: index, name: name, choice: choice);
+  void setParamChoice(int pad, int index, String name, String choice) =>
+      api.setParamChoice(pad: pad, index: index, name: name, choice: choice);
   @override
   void exportPad(int pad, String path) => api.exportPad(pad: pad, path: path);
   @override
@@ -170,7 +220,25 @@ class RustBackend implements DrumBackend {
   @override
   List<ClipInfo> arrangement() => api.arrangement();
   @override
-  void nudgeClip(int index, int bars) => api.nudgeClip(index: index, bars: bars);
+  void nudgeClip(int index, int bars) =>
+      api.nudgeClip(index: index, bars: bars);
   @override
   void removeClip(int index) => api.removeClip(index: index);
+  @override
+  void newProject() => api.newProject();
+  @override
+  List<String> stockNames() => api.stockNames();
+  @override
+  int? addStockPad(String name) => api.addStockPad(name: name);
+  @override
+  int? addPadFromPath(String path) => api.addPadFromPath(path: path);
+  @override
+  void clearArrangement() => api.clearArrangement();
+  @override
+  void clearBank() => api.clearBank();
+  @override
+  void moveSaved(int id, int to) => api.moveSaved(id: id, to: to);
+  @override
+  void seekBeats(double beats, {bool toBar = false}) =>
+      api.seekBeats(beats: beats, toBar: toBar);
 }

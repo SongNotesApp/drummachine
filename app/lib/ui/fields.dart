@@ -54,7 +54,10 @@ class TypedValue extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(border: Border.all(color: kLine), borderRadius: BorderRadius.circular(6)),
-        child: Text(suffix.isEmpty ? value : '$value $suffix', style: style ?? const TextStyle(fontSize: 16)),
+        child: Tooltip(
+          message: suffix.isEmpty ? value : '$value $suffix',
+          child: Text(suffix.isEmpty ? value : '$value $suffix', overflow: TextOverflow.ellipsis, style: style ?? const TextStyle(fontSize: 16)),
+        ),
       ),
     );
   }
@@ -82,13 +85,16 @@ class _ValueDialogState extends State<_ValueDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: TextField(
+      content: SizedBox(
+        width: 360,
+        child: TextField(
         key: Key('${widget.keyName}-field'),
         controller: controller,
         autofocus: true,
         keyboardType: widget.text ? TextInputType.text : TextInputType.numberWithOptions(decimal: true, signed: widget.signed),
         decoration: InputDecoration(suffixText: widget.suffix.isEmpty ? null : widget.suffix, helperText: widget.helper.isEmpty ? null : widget.helper),
         onSubmitted: (t) => Navigator.of(context).pop(t),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),

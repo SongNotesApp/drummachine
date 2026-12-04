@@ -1,5 +1,5 @@
 //! The loop bank and the arrangement (R2b). The bank holds the session's saved loops: copies of the loop strip (its length, steps
-//! per bar and hits) under a name. The arrangement lines saved loops up on bars, one lane, in any order; clips may overlap (they
+//! per bar and hits) under a name. The arrangement lines saved loops up on bars, one lane, in any order, with no fixed length cap; clips may overlap (they
 //! mix). Both are part of the project, so they are saved with it, undone with it and reach live followers and collab members with
 //! it like every other change.
 
@@ -57,9 +57,6 @@ impl Arrangement {
 pub const MAX_NAME: usize = 40;
 /// The most loops a bank holds.
 pub const MAX_SAVED: usize = 64;
-/// The most clips an arrangement holds, and the bar the last may start on.
-pub const MAX_CLIPS: usize = 256;
-pub const MAX_BAR: u16 = 999;
 
 impl Project {
     pub fn saved(&self, id: SavedId) -> Option<&SavedLoop> {
@@ -100,6 +97,21 @@ impl Project {
         Ok(clips - self.arrangement.clips.len())
     }
 
+    /// Moves the saved loop `id` so it sits at index `to` in the bank (0 is first). Clips keep their ids, so the arrangement is unchanged.
+    pub fn move_saved(&mut self, id: SavedId, to: usize) -> Result<(), CoreError> {
+        let from = self.bank.iter().position(|s| s.id == id).ok_or_else(|| no_saved(id))?;
+        if self.bank.is_empty() {
+            return Ok(());
+        }
+        let to = to.min(self.bank.len() - 1);
+        if from == to {
+            return Ok(());
+        }
+        let item = self.bank.remove(from);
+        self.bank.insert(to, item);
+        Ok(())
+    }
+
     /// Puts a saved loop back on the loop strip: its length, its steps per bar (and the snap grid with them) and its hits.
     pub fn load_saved(&mut self, id: SavedId) -> Result<(), CoreError> {
         let s = self.saved(id).ok_or_else(|| no_saved(id))?.clone();
@@ -118,22 +130,13 @@ impl Project {
         if self.saved(id).is_none() {
             return Err(no_saved(id));
         }
-        if self.arrangement.clips.len() >= MAX_CLIPS {
-            return Err(invalid(format!("the arrangement holds at most {MAX_CLIPS} loops")));
-        }
-        let bar = bar.unwrap_or_else(|| self.arrangement_bars());
-        if bar > MAX_BAR {
-            return Err(invalid(format!("the arrangement ends at bar {}", MAX_BAR + 1)));
-        }
+        let bar = bar.unwrap_or_else(|| u16::try_from(self.arrangement_bars()).unwrap_or(u16::MAX));
         self.arrangement.clips.push(Clip { saved: id, bar });
         Ok(self.arrangement.clips.len() - 1)
     }
 
     /// Moves clip `index` to start on `bar`.
     pub fn move_clip(&mut self, index: usize, bar: u16) -> Result<(), CoreError> {
-        if bar > MAX_BAR {
-            return Err(invalid(format!("the arrangement ends at bar {}", MAX_BAR + 1)));
-        }
         self.arrangement.clips.get_mut(index).ok_or_else(|| no_clip(index))?.bar = bar;
         Ok(())
     }
@@ -145,13 +148,14 @@ impl Project {
         Ok(self.arrangement.clips.remove(index))
     }
 
-    /// Where the arrangement ends, in bars (0 when it is empty).
-    pub fn arrangement_bars(&self) -> u16 {
-        self.arrangement.clips.iter().filter_map(|c| Some(c.bar + self.saved(c.saved)?.bars())).max().unwrap_or(0)
+    /// Where the arrangement ends, in bars (0 when it is empty). There is no fixed length cap: a clip
+    /// may start on any bar a `u16` can name.
+    pub fn arrangement_bars(&self) -> u32 {
+        self.arrangement.clips.iter().filter_map(|c| Some(u32::from(c.bar) + u32::from(self.saved(c.saved)?.bars()))).max().unwrap_or(0)
     }
 
     /// The arrangement as one pattern: every clip's hits moved to its bar, over its whole length in beats (0 when empty).
-    pub fn arrangement_hits(&self) -> (Vec<Hit>, u16) {
+    pub fn arrangement_hits(&self) -> (Vec<Hit>, u32) {
         let mut hits = Vec::new();
         for c in &self.arrangement.clips {
             let Some(s) = self.saved(c.saved) else { continue };
@@ -160,7 +164,7 @@ impl Project {
         }
         hits.sort_by_key(|h| (h.at, h.key));
         hits.dedup_by(|a, b| a.at == b.at && a.key == b.key);
-        (hits, self.arrangement_bars() * BEATS_PER_BAR)
+        (hits, self.arrangement_bars().saturating_mul(u32::from(BEATS_PER_BAR)))
     }
 
     /// Drops a removed pad's hits from every saved loop (with the loop and the passes, in `remove_pad`).
@@ -193,9 +197,6 @@ impl Project {
         for c in &self.arrangement.clips {
             if self.saved(c.saved).is_none() {
                 return Err(invalid(format!("the arrangement places saved loop {} which does not exist", c.saved.0)));
-            }
-            if c.bar > MAX_BAR {
-                return Err(invalid(format!("a clip starts on bar {}, past the end", c.bar + 1)));
             }
         }
         Ok(())

@@ -141,6 +141,37 @@ impl Session {
         Ok(pad)
     }
 
+    /// Adds a pad playing a starter-kit sound (`Kick`, `Snare`, dots; see `starter::stock_names`).
+    pub fn add_stock_pad(&mut self, name: &str) -> Result<usize, CoreError> {
+        let Some(bytes) = drummachine_core::starter::stock_wav(name) else {
+            return Err(drummachine_core::CoreError::Invalid(format!("there is no stock sound {name}")));
+        };
+        let name = name.trim().to_string();
+        let map = self.tracker.map().clone();
+        self.edit_keeping("adding the pad", true, |s| {
+            s.settings.remember_project(&s.project_id, &s.project, &map);
+            let key = s.project.add_pad(&name)?;
+            edit::load_sound(&mut s.project, s.store.as_mut(), key, &name, &bytes, Some(Origin::Disk(format!("stock:{name}"))))?;
+            Ok(())
+        })?;
+        let pad = self.pad_count() - 1;
+        self.rebuild_keys();
+        let mut map = self.tracker.map().clone();
+        if map.key_of(PadId(pad as u16)).is_none() {
+            let defaults = drummachine_core::hotkeys::HotkeyMap::default_qwerty(32);
+            let free = (0..32).filter_map(|p| defaults.key_of(PadId(p))).find(|k| map.pad_for(k).is_none()).map(str::to_string);
+            if let Some(k) = free {
+                let _ = map.bind(&k, PadId(pad as u16));
+            }
+        }
+        self.tracker.set_map(map.clone(), &mut self.scratch);
+        self.dispatch();
+        self.settings.remember_project(&self.project_id, &self.project, &map);
+        self.save_settings();
+        self.message = Some(format!("Added pad {} ({name}) from the stock sounds", pad + 1));
+        Ok(pad)
+    }
+
     /// Removes pad `pad` with its loop steps and its hits in recorded passes (the passes stay on the timeline). The pads after it
     /// move up one and keep their keys. A recording in progress is dropped. Undo brings it all back.
     pub fn remove_pad(&mut self, pad: usize) -> Result<RemovedPad, CoreError> {
@@ -525,6 +556,35 @@ impl Session {
         Ok(())
     }
 
+    /// Replaces the current project with a fresh starter kit: empty passes and arrangement, default tempo and bars, no folder.
+    /// Undo is not kept (the previous project is gone, as with Open). Followers receive the new project.
+    pub fn new_project(&mut self) -> Result<(), CoreError> {
+        if let Some(e) = self.refused() {
+            return Err(e);
+        }
+        let mut store = drummachine_core::MemoryStore::new();
+        let project = drummachine_core::starter::starter_project(&mut store)?;
+        if !self.external {
+            self.stop();
+        }
+        self.discard_recording();
+        self.project = project;
+        self.clear_history();
+        self.store = Box::new(store);
+        self.folder = None;
+        self.project_id = self.project.name.clone();
+        self.view = View::Loop;
+        self.selected = None;
+        self.pending_saved = None;
+        self.dirty = false;
+        self.sounding.clear();
+        let r = self.resync();
+        self.note(r);
+        self.rebuild_keys();
+        self.message = Some("Started a new project".into());
+        Ok(())
+    }
+
     /// Exports what the project plays as a WAV: the arrangement in the Arrangement view, else the song if there are passes, else the
     /// loop (with its ring-out folded onto the start so it repeats cleanly).
     pub fn export_mix(&mut self, path: &Path) -> Result<(), CoreError> {
@@ -680,6 +740,42 @@ impl Session {
         self.settings.loop_strip_height = None;
         self.save_settings();
         self.message = Some("Loop strip height reset".to_string());
+    }
+
+    pub fn arrangement_height(&self) -> f32 {
+        crate::layout::clamp_arrangement_height(self.settings.arrangement_height.unwrap_or(crate::layout::DEFAULT_ARRANGEMENT_HEIGHT))
+    }
+
+    pub fn set_arrangement_height(&mut self, h: f32) {
+        self.settings.arrangement_height = Some(crate::layout::clamp_arrangement_height(h));
+    }
+
+    pub fn finish_arrangement_resize(&mut self) {
+        self.save_settings();
+    }
+
+    pub fn reset_arrangement_height(&mut self) {
+        self.settings.arrangement_height = None;
+        self.save_settings();
+        self.message = Some("Arrangement height reset".to_string());
+    }
+
+    pub fn loop_label_width(&self) -> f32 {
+        crate::layout::clamp_label_width(self.settings.loop_label_width.unwrap_or(crate::layout::DEFAULT_LABEL_WIDTH))
+    }
+
+    pub fn set_loop_label_width(&mut self, w: f32) {
+        self.settings.loop_label_width = Some(crate::layout::clamp_label_width(w));
+    }
+
+    pub fn finish_loop_label_resize(&mut self) {
+        self.save_settings();
+    }
+
+    pub fn reset_loop_label_width(&mut self) {
+        self.settings.loop_label_width = None;
+        self.save_settings();
+        self.message = Some("Pad label width reset".to_string());
     }
 
     /// Writes the settings file, if there is one; a failure goes to the message.

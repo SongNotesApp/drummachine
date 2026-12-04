@@ -1,4 +1,5 @@
 import 'package:drummachine_app/theme/theme.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -25,13 +26,56 @@ class FakeBackend implements DrumBackend {
   final List<PassBlock> passes = [];
   int stripPass = 0;
   final List<PluginInfo> chain = [
-    PluginInfo(id: 'weirdnet.gain', name: 'gain', bypass: false, params: [
-      ParamInfo(name: 'gain', unit: 'dB', kind: 'float', min: -60, max: 12, number: 0, text: '0', on_: false, choice: '', choices: const []),
-    ]),
-    PluginInfo(id: 'weirdnet.pitch', name: 'pitch', bypass: false, params: [
-      ParamInfo(name: 'preserve', unit: '', kind: 'bool', min: 0, max: 1, number: 0, text: '', on_: true, choice: '', choices: const []),
-      ParamInfo(name: 'quality', unit: '', kind: 'choice', min: 0, max: 0, number: 0, text: '', on_: false, choice: 'good', choices: const ['fast', 'good', 'best']),
-    ]),
+    PluginInfo(
+      id: 'weirdnet.gain',
+      name: 'gain',
+      bypass: false,
+      params: [
+        ParamInfo(
+          name: 'gain',
+          unit: 'dB',
+          kind: 'float',
+          min: -60,
+          max: 12,
+          number: 0,
+          text: '0',
+          on_: false,
+          choice: '',
+          choices: const [],
+        ),
+      ],
+    ),
+    PluginInfo(
+      id: 'weirdnet.pitch',
+      name: 'pitch',
+      bypass: false,
+      params: [
+        ParamInfo(
+          name: 'preserve',
+          unit: '',
+          kind: 'bool',
+          min: 0,
+          max: 1,
+          number: 0,
+          text: '',
+          on_: true,
+          choice: '',
+          choices: const [],
+        ),
+        ParamInfo(
+          name: 'quality',
+          unit: '',
+          kind: 'choice',
+          min: 0,
+          max: 0,
+          number: 0,
+          text: '',
+          on_: false,
+          choice: 'good',
+          choices: const ['fast', 'good', 'best'],
+        ),
+      ],
+    ),
   ];
 
   int get perBar => resolution == '1/8T' ? 12 : 16;
@@ -39,32 +83,43 @@ class FakeBackend implements DrumBackend {
 
   @override
   Snapshot snapshot() => Snapshot(
-        bpm: bpm,
-        playing: playing,
-        armed: armed,
-        recording: false,
-        playhead: playing ? 0.25 : -1,
-        steps: stepCount,
-        beats: 4 * bars,
-        subdivision: perBar ~/ 4,
-        pads: [
-          for (var i = 0; i < pads; i++) PadInfo(label: names[i] ?? 'Pad ${i + 1}', lit: lit.contains(i), gate: gates.contains(i), hasSound: true, follows: false),
-        ],
-        grid: [for (var p = 0; p < pads; p++) for (var s = 0; s < stepCount; s++) steps.contains(p * stepCount + s)],
-        passes: passes.length,
-        stretching: 0,
-        dirty: false,
-        message: message,
-        audio: 'fake audio',
-        view: 'loop',
-        bars: bars,
-        resolution: resolution,
-        undoLabel: undoLabel,
-        latencyMs: latency,
-        readOnly: '',
-        maxPads: 64,
-        stripPass: stripPass,
-      );
+    bpm: bpm,
+    playing: playing,
+    armed: armed,
+    recording: false,
+    playhead: playing ? 0.25 : -1,
+    playheadBeats: playing ? 1 : -1,
+    steps: stepCount,
+    beats: 4 * bars,
+    subdivision: perBar ~/ 4,
+    pads: [
+      for (var i = 0; i < pads; i++)
+        PadInfo(
+          label: names[i] ?? 'Pad ${i + 1}',
+          lit: lit.contains(i),
+          gate: gates.contains(i),
+          hasSound: true,
+          follows: false,
+        ),
+    ],
+    grid: [
+      for (var p = 0; p < pads; p++)
+        for (var s = 0; s < stepCount; s++) steps.contains(p * stepCount + s),
+    ],
+    passes: passes.length,
+    stretching: 0,
+    dirty: false,
+    message: message,
+    audio: 'fake audio',
+    view: 'loop',
+    bars: bars,
+    resolution: resolution,
+    undoLabel: undoLabel,
+    latencyMs: latency,
+    readOnly: '',
+    maxPads: 64,
+    stripPass: stripPass,
+  );
 
   @override
   void padDown(int pad) {
@@ -137,6 +192,7 @@ class FakeBackend implements DrumBackend {
     calls.add('audition $pad $on');
     on ? auditioned.add(pad) : auditioned.remove(pad);
   }
+
   @override
   void saveProject() => calls.add('save');
   @override
@@ -154,7 +210,14 @@ class FakeBackend implements DrumBackend {
   }
 
   @override
-  List<String> resolutions() => const ['1/4', '1/8', '1/16', '1/32', '1/8T', '1/16T'];
+  List<String> resolutions() => const [
+    '1/4',
+    '1/8',
+    '1/16',
+    '1/32',
+    '1/8T',
+    '1/16T',
+  ];
   @override
   void setResolution(String name) {
     calls.add('resolution $name');
@@ -162,8 +225,18 @@ class FakeBackend implements DrumBackend {
   }
 
   @override
-  bool typeValue(String field, String text, {int pad = 0, int index = 0, String name = ''}) {
-    calls.add(field == 'param' ? 'type param $pad $index $name $text' : (field == 'name' ? 'type name $pad $text' : 'type $field $text'));
+  bool typeValue(
+    String field,
+    String text, {
+    int pad = 0,
+    int index = 0,
+    String name = '',
+  }) {
+    calls.add(
+      field == 'param'
+          ? 'type param $pad $index $name $text'
+          : (field == 'name' ? 'type name $pad $text' : 'type $field $text'),
+    );
     final v = double.tryParse(text);
     switch (field) {
       case 'bars':
@@ -201,23 +274,40 @@ class FakeBackend implements DrumBackend {
   @override
   PadDetail? padDetail(int pad) => pad >= pads
       ? null
-      : PadDetail(label: names[pad] ?? 'Pad ${pad + 1}', gate: gates.contains(pad), follows: false, hasSound: true, auditioning: auditioned.contains(pad), peaks: Float32List.fromList([0.2, 0.9, 0.5, 0.1]), plugins: List.of(chain));
+      : PadDetail(
+          label: names[pad] ?? 'Pad ${pad + 1}',
+          gate: gates.contains(pad),
+          follows: false,
+          hasSound: true,
+          auditioning: auditioned.contains(pad),
+          peaks: Float32List.fromList([0.2, 0.9, 0.5, 0.1]),
+          plugins: List.of(chain),
+        );
   @override
-  List<String> pluginIds() => const ['weirdnet.duration', 'weirdnet.gain', 'weirdnet.pitch'];
+  List<String> pluginIds() => const [
+    'weirdnet.duration',
+    'weirdnet.gain',
+    'weirdnet.pitch',
+  ];
   @override
   void addPlugin(int pad, String id) => calls.add('addPlugin $pad $id');
   @override
-  void removePlugin(int pad, int index) => calls.add('removePlugin $pad $index');
+  void removePlugin(int pad, int index) =>
+      calls.add('removePlugin $pad $index');
   @override
-  void movePlugin(int pad, int from, int to) => calls.add('movePlugin $pad $from $to');
+  void movePlugin(int pad, int from, int to) =>
+      calls.add('movePlugin $pad $from $to');
   @override
   void toggleBypass(int pad, int index) => calls.add('bypass $pad $index');
   @override
-  void setParamNumber(int pad, int index, String name, double value) => calls.add('number $pad $index $name');
+  void setParamNumber(int pad, int index, String name, double value) =>
+      calls.add('number $pad $index $name');
   @override
-  void setParamOn(int pad, int index, String name, bool on) => calls.add('on $pad $index $name $on');
+  void setParamOn(int pad, int index, String name, bool on) =>
+      calls.add('on $pad $index $name $on');
   @override
-  void setParamChoice(int pad, int index, String name, String choice) => calls.add('choice $pad $index $name $choice');
+  void setParamChoice(int pad, int index, String name, String choice) =>
+      calls.add('choice $pad $index $name $choice');
   @override
   void exportPad(int pad, String path) => calls.add('exportPad $pad $path');
   @override
@@ -231,6 +321,7 @@ class FakeBackend implements DrumBackend {
     calls.add('select $id');
     stripPass = stripPass == 0 && id != null ? 1 : 0;
   }
+
   @override
   String collabStatus() => 'Not in a session (fake)';
   final List<SavedInfo> saved = [];
@@ -240,8 +331,15 @@ class FakeBackend implements DrumBackend {
   @override
   void saveLoop(String name) {
     calls.add('saveLoop');
-    saved.add(SavedInfo(id: saved.length + 1, name: 'Loop ${saved.length + 1}', bars: bars));
+    saved.add(
+      SavedInfo(
+        id: saved.length + 1,
+        name: 'Loop ${saved.length + 1}',
+        bars: bars,
+      ),
+    );
   }
+
   @override
   void renameSaved(int id, String name) => calls.add('rename $id $name');
   @override
@@ -249,15 +347,28 @@ class FakeBackend implements DrumBackend {
     calls.add('deleteSaved $id');
     saved.removeWhere((s) => s.id == id);
   }
+
   @override
   void clickSaved(int id) => calls.add('clickSaved $id');
   @override
   void arrangeSaved(int id) {
     calls.add('arrange $id');
     final s = saved.firstWhere((s) => s.id == id);
-    final end = clips.fold<int>(0, (m, c) => c.bar + c.bars > m ? c.bar + c.bars : m);
-    clips.add(ClipInfo(index: clips.length, saved: id, name: s.name, bar: end, bars: s.bars));
+    final end = clips.fold<int>(
+      0,
+      (m, c) => c.bar + c.bars > m ? c.bar + c.bars : m,
+    );
+    clips.add(
+      ClipInfo(
+        index: clips.length,
+        saved: id,
+        name: s.name,
+        bar: end,
+        bars: s.bars,
+      ),
+    );
   }
+
   @override
   List<ClipInfo> arrangement() => List.of(clips);
   @override
@@ -265,10 +376,50 @@ class FakeBackend implements DrumBackend {
   @override
   void removeClip(int index) => calls.add('removeClip $index');
   @override
+  void newProject() => calls.add('newProject');
+  @override
+  List<String> stockNames() => const ['Kick', 'Snare'];
+  @override
+  int? addStockPad(String name) {
+    calls.add('stock $name');
+    return 0;
+  }
+
+  @override
+  int? addPadFromPath(String path) {
+    calls.add('wav $path');
+    return 0;
+  }
+
+  @override
+  void clearArrangement() => calls.add('clearArrangement');
+  @override
+  void clearBank() {
+    calls.add('clearBank');
+    clips.clear();
+    saved.clear();
+  }
+
+  @override
+  void moveSaved(int id, int to) {
+    calls.add('moveSaved $id $to');
+    final i = saved.indexWhere((s) => s.id == id);
+    if (i < 0) return;
+    final item = saved.removeAt(i);
+    saved.insert(to.clamp(0, saved.length), item);
+  }
+
+  @override
+  void seekBeats(double beats, {bool toBar = false}) =>
+      calls.add('seek $beats $toBar');
+  @override
   void setView(String view) => calls.add('view $view');
 }
 
-Future<FakeBackend> pump(WidgetTester tester, {Size size = const Size(400, 800)}) async {
+Future<FakeBackend> pump(
+  WidgetTester tester, {
+  Size size = const Size(400, 800),
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -279,57 +430,107 @@ Future<FakeBackend> pump(WidgetTester tester, {Size size = const Size(400, 800)}
 }
 
 void main() {
-  for (final (name, size) in [('portrait', const Size(400, 800)), ('landscape', const Size(800, 400)), ('tablet', const Size(1000, 700))]) {
-    testWidgets('$name: every pad is at least 72 dp on its short side and all eight are shown', (tester) async {
-      await pump(tester, size: size);
-      for (var i = 0; i < 8; i++) {
-        final r = tester.getRect(find.byKey(Key('pad-$i')));
-        expect(r.shortestSide, greaterThanOrEqualTo(72), reason: 'pad $i is $r at $name');
-        expect(r.bottom, lessThanOrEqualTo(size.height));
-      }
-    });
+  for (final (name, size) in [
+    ('portrait', const Size(400, 800)),
+    ('landscape', const Size(800, 400)),
+    ('tablet', const Size(1000, 700)),
+  ]) {
+    testWidgets(
+      '$name: every pad is at least 72 dp on its short side and all eight are shown',
+      (tester) async {
+        await pump(tester, size: size);
+        for (var i = 0; i < 8; i++) {
+          final r = tester.getRect(find.byKey(Key('pad-$i')));
+          expect(
+            r.shortestSide,
+            greaterThanOrEqualTo(72),
+            reason: 'pad $i is $r at $name',
+          );
+          expect(r.bottom, lessThanOrEqualTo(size.height));
+        }
+      },
+    );
   }
 
-  testWidgets('pad 1 is the bottom left, like the keys on the desktop', (tester) async {
+  testWidgets('pad 1 is the bottom left, like the keys on the desktop', (
+    tester,
+  ) async {
     await pump(tester);
     final p0 = tester.getCenter(find.byKey(const Key('pad-0')));
     final p1 = tester.getCenter(find.byKey(const Key('pad-1')));
     final p2 = tester.getCenter(find.byKey(const Key('pad-2')));
     expect(p1.dx, greaterThan(p0.dx), reason: 'pad 2 is to the right of pad 1');
     expect(p2.dy, lessThan(p0.dy), reason: 'pad 3 is a row above pad 1');
-    expect(p0.dy, greaterThan(tester.getCenter(find.byKey(const Key('pad-6'))).dy));
+    expect(
+      p0.dy,
+      greaterThan(tester.getCenter(find.byKey(const Key('pad-6'))).dy),
+    );
   });
 
-  testWidgets('three fingers send three presses and each lifts alone; a cancel releases like a lift', (tester) async {
-    final be = await pump(tester);
-    final a = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-0'))), pointer: 1);
-    final b = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-1'))), pointer: 2);
-    final c = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-2'))), pointer: 3);
-    expect(be.calls.where((x) => x.startsWith('down')).toList(), ['down 0', 'down 1', 'down 2']);
-    await b.up();
-    expect(be.calls.last, 'up 1');
-    await c.cancel();
-    expect(be.calls.last, 'up 2');
-    expect(be.calls.where((x) => x == 'up 0'), isEmpty, reason: 'the first finger is still down');
-    await a.up();
-    expect(be.calls.last, 'up 0');
-  });
+  testWidgets(
+    'three fingers send three presses and each lifts alone; a cancel releases like a lift',
+    (tester) async {
+      final be = await pump(tester);
+      final a = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-0'))),
+        pointer: 1,
+      );
+      final b = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-1'))),
+        pointer: 2,
+      );
+      final c = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-2'))),
+        pointer: 3,
+      );
+      expect(be.calls.where((x) => x.startsWith('down')).toList(), [
+        'down 0',
+        'down 1',
+        'down 2',
+      ]);
+      await b.up();
+      expect(be.calls.last, 'up 1');
+      await c.cancel();
+      expect(be.calls.last, 'up 2');
+      expect(
+        be.calls.where((x) => x == 'up 0'),
+        isEmpty,
+        reason: 'the first finger is still down',
+      );
+      await a.up();
+      expect(be.calls.last, 'up 0');
+    },
+  );
 
-  testWidgets('sliding off a pad neither releases it early nor presses its neighbour', (tester) async {
-    final be = await pump(tester);
-    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-0'))));
-    await g.moveTo(tester.getCenter(find.byKey(const Key('pad-1'))));
-    await tester.pump();
-    expect(be.calls, ['down 0'], reason: 'no early release and no press on pad 2');
-    await g.up();
-    expect(be.calls, ['down 0', 'up 0']);
-  });
+  testWidgets(
+    'sliding off a pad neither releases it early nor presses its neighbour',
+    (tester) async {
+      final be = await pump(tester);
+      final g = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-0'))),
+      );
+      await g.moveTo(tester.getCenter(find.byKey(const Key('pad-1'))));
+      await tester.pump();
+      expect(be.calls, [
+        'down 0',
+      ], reason: 'no early release and no press on pad 2');
+      await g.up();
+      expect(be.calls, ['down 0', 'up 0']);
+    },
+  );
 
   testWidgets('a lit pad is drawn from the snapshot', (tester) async {
     final be = await pump(tester);
     be.lit.add(4);
     await tester.pump(const Duration(milliseconds: 50));
-    final box = tester.widget<Container>(find.descendant(of: find.byKey(const Key('pad-4')), matching: find.byType(Container)).first);
+    final box = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byKey(const Key('pad-4')),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
     expect((box.decoration as BoxDecoration).color, kLit);
   });
 
@@ -341,41 +542,57 @@ void main() {
     expect(be.steps, {2 * 16 + 5});
   });
 
-  testWidgets('the transport buttons send their commands and the tempo can be typed', (tester) async {
-    final be = await pump(tester);
-    await tester.tap(find.byKey(const Key('play')));
-    await tester.tap(find.byKey(const Key('rec')));
-    await tester.tap(find.byKey(const Key('undo')));
-    await tester.tap(find.byKey(const Key('stop')));
-    await tester.tap(find.byKey(const Key('bpm+')));
-    await tester.tap(find.byKey(const Key('bpm-')));
-    expect(be.calls, ['play', 'arm', 'undo', 'stop', 'nudge 1', 'nudge -1']);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(const Key('playhead')), findsOneWidget, reason: 'playing shows the playhead');
-    await tester.tap(find.byKey(const Key('bpm')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('bpm-field')), '96.5');
-    await tester.tap(find.byKey(const Key('bpm-apply')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'bpm 96.5');
-    expect(find.text('96.5 BPM'), findsOneWidget);
-  });
+  testWidgets(
+    'the transport buttons send their commands and the tempo can be typed',
+    (tester) async {
+      final be = await pump(tester);
+      await tester.tap(find.byKey(const Key('play')));
+      await tester.tap(find.byKey(const Key('rec')));
+      await tester.tap(find.byKey(const Key('undo')));
+      await tester.tap(find.byKey(const Key('stop')));
+      await tester.tap(find.byKey(const Key('bpm+')));
+      await tester.tap(find.byKey(const Key('bpm-')));
+      expect(be.calls, ['play', 'arm', 'undo', 'stop', 'nudge 1', 'nudge -1']);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.byKey(const Key('playhead')),
+        findsOneWidget,
+        reason: 'playing shows the playhead',
+      );
+      await tester.tap(find.byKey(const Key('bpm')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('bpm-field')), '96.5');
+      await tester.tap(find.byKey(const Key('bpm-apply')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'bpm 96.5');
+      expect(find.text('96.5 BPM'), findsOneWidget);
+    },
+  );
 
-  testWidgets('a message from the engine is shown in the status line', (tester) async {
+  testWidgets('a message from the engine is shown in the status line', (
+    tester,
+  ) async {
     final be = await pump(tester);
     be.message = 'Tempo limited to 400 BPM';
     await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.widget<Text>(find.byKey(const Key('status'))).data, contains('Tempo limited to 400 BPM'));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('status'))).data,
+      contains('Tempo limited to 400 BPM'),
+    );
   });
 
-  testWidgets('going to the background lets go of every pad and saves', (tester) async {
+  testWidgets('going to the background lets go of every pad and saves', (
+    tester,
+  ) async {
     final be = await pump(tester);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     expect(be.calls, ['releaseAll', 'releaseAll', 'save']);
   });
 
-  testWidgets('rotation keeps the lit pads and the running state', (tester) async {
+  testWidgets('rotation keeps the lit pads and the running state', (
+    tester,
+  ) async {
     final be = await pump(tester);
     await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-3'))));
     await tester.tap(find.byKey(const Key('play')));
@@ -399,86 +616,243 @@ void main() {
   Future<void> menu(WidgetTester tester, String item) async {
     await tester.tap(find.byKey(const Key('menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key(item)));
+    final found = find.byKey(Key(item));
+    await tester.ensureVisible(found);
+    await tester.pumpAndSettle();
+    await tester.tap(found);
     await tester.pumpAndSettle();
   }
 
-  testWidgets('bars: minus, plus and a typed value; a longer loop scrolls sideways in the strip', (tester) async {
+  testWidgets(
+    'bars: minus, plus and a typed value; a longer loop scrolls sideways in the strip',
+    (tester) async {
+      final be = await pump(tester);
+      await tester.tap(find.byKey(const Key('bars+')));
+      await tester.tap(find.byKey(const Key('bars-')));
+      expect(be.calls, ['bars 1', 'bars -1']);
+      expect(
+        find.byKey(const Key('strip-scroll')),
+        findsNothing,
+        reason: 'one bar fits',
+      );
+      await typeInto(tester, 'bars', '4');
+      expect(be.calls.last, 'type bars 4');
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('4 bars'), findsOneWidget);
+      expect(
+        find.byKey(const Key('strip-scroll')),
+        findsOneWidget,
+        reason: '64 steps do not fit 400 dp at 14 dp a step',
+      );
+    },
+  );
+
+  testWidgets(
+    'a clone button over each bar clones it; none while a pass is selected',
+    (tester) async {
+      final be = await pump(tester);
+      expect(find.byKey(const Key('clone-bar-0')), findsOneWidget);
+      expect(find.byKey(const Key('clone-bar-1')), findsNothing);
+      await tester.tap(find.byKey(const Key('clone-bar-0')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'cloneBar 0');
+      expect(
+        find.byKey(const Key('clone-bar-1')),
+        findsOneWidget,
+        reason: 'two bars now',
+      );
+      be.stripPass = 1;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('clone-bar-0')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the bank page saves loops, taps them, lines them up on the arrangement and moves a clip',
+    (tester) async {
+      final be = await pump(tester);
+      await tester.tap(find.byKey(const Key('page-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bank-save')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'saveLoop');
+      expect(find.text('Loop 1 · 1 bar'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('saved-1')));
+      expect(be.calls.last, 'clickSaved 1');
+      await tester.tap(find.byKey(const Key('saved-rename-1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Loop 1'),
+        findsWidgets,
+        reason: 'the dialog starts with the current name',
+      );
+      await tester.enterText(
+        find.byKey(const Key('saved-name-field')),
+        'Groove',
+      );
+      await tester.tap(find.byKey(const Key('saved-name-apply')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'type saved Groove');
+      expect(find.text('Groove · 1 bar'), findsOneWidget);
+      expect(find.byKey(const Key('play-arrangement')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('saved-arrange-1')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'arrange 1');
+      expect(find.byKey(const Key('clip-0')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('clip-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('clip-right')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'nudge 0 1');
+      // a sideways drag moves the clip: it shows the bar it lands on, and moves once on release
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('clip-0'))),
+      );
+      await tester.pump();
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await drag.moveBy(const Offset(90, 0));
+      await tester.pump();
+      expect(
+        find.text('bar 3'),
+        findsOneWidget,
+        reason: 'two bars of 44 px later',
+      );
+      expect(
+        be.calls.last,
+        'nudge 0 1',
+        reason: 'nothing moves until the finger lifts',
+      );
+      await drag.up();
+      await tester.pump();
+      expect(be.calls.last, 'nudge 0 2');
+      final back = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('clip-0'))),
+      );
+      await back.moveBy(const Offset(-60, 0));
+      await back.moveBy(const Offset(-200, 0));
+      await back.up();
+      await tester.pump();
+      expect(
+        be.calls.last,
+        'nudge 0 2',
+        reason: 'a drag left of bar 1 stays at bar 1: no move',
+      );
+      if (find.byKey(const Key('clip-done')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const Key('clip-done')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const Key('play-arrangement')));
+      expect(be.calls.last, 'view arrangement');
+      await tester.tap(find.byKey(const Key('saved-delete-1')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'deleteSaved 1');
+      expect(find.text('Groove · 1 bar'), findsNothing);
+    },
+  );
+
+  testWidgets('a long arrangement scrolls past five hundred bars', (
+    tester,
+  ) async {
     final be = await pump(tester);
-    await tester.tap(find.byKey(const Key('bars+')));
-    await tester.tap(find.byKey(const Key('bars-')));
-    expect(be.calls, ['bars 1', 'bars -1']);
-    expect(find.byKey(const Key('strip-scroll')), findsNothing, reason: 'one bar fits');
-    await typeInto(tester, 'bars', '4');
-    expect(be.calls.last, 'type bars 4');
+    be.clips.add(
+      const ClipInfo(index: 0, saved: 1, name: 'Verse', bar: 500, bars: 1),
+    );
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('4 bars'), findsOneWidget);
-    expect(find.byKey(const Key('strip-scroll')), findsOneWidget, reason: '64 steps do not fit 400 dp at 14 dp a step');
+    final scrollable = find.descendant(
+      of: find.byKey(const Key('arrangement-scroll')),
+      matching: find.byType(Scrollable),
+    );
+    expect(scrollable, findsOneWidget);
+    final pos = tester.state<ScrollableState>(scrollable);
+    expect(
+      pos.position.maxScrollExtent,
+      greaterThan(500 * 44 - 400),
+      reason: 'the lane is wide enough to scroll to bar 500',
+    );
   });
 
-  testWidgets('a clone button over each bar clones it; none while a pass is selected', (tester) async {
+  testWidgets(
+    'a long press on an arrangement clip shows its name, length and start bar',
+    (tester) async {
+      final be = await pump(tester);
+      be.clips.add(
+        const ClipInfo(
+          index: 0,
+          saved: 1,
+          name: 'Verse Groove',
+          bar: 2,
+          bars: 4,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.longPress(find.byKey(const Key('clip-0')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Verse Groove, 4 bars, starts at bar 3'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('tapping the arrangement ruler seeks the playhead', (
+    tester,
+  ) async {
     final be = await pump(tester);
-    expect(find.byKey(const Key('clone-bar-0')), findsOneWidget);
-    expect(find.byKey(const Key('clone-bar-1')), findsNothing);
-    await tester.tap(find.byKey(const Key('clone-bar-0')));
+    be.clips.add(
+      const ClipInfo(index: 0, saved: 1, name: 'Verse', bar: 0, bars: 4),
+    );
     await tester.pump(const Duration(milliseconds: 50));
-    expect(be.calls.last, 'cloneBar 0');
-    expect(find.byKey(const Key('clone-bar-1')), findsOneWidget, reason: 'two bars now');
-    be.stripPass = 1;
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(const Key('clone-bar-0')), findsNothing);
+    final ruler = tester.getRect(find.byKey(const Key('arrangement-ruler')));
+    // The clip covers bars 1-4; tap an empty bar so the ruler, not the clip, gets the seek.
+    await tester.tapAt(Offset(ruler.left + 5 * 44 + 22, ruler.center.dy));
+    expect(
+      be.calls.where((c) => c.startsWith('seek')),
+      isNotEmpty,
+      reason: 'a tap on the ruler seeks',
+    );
   });
 
-  testWidgets('the bank page saves loops, taps them, lines them up on the arrangement and moves a clip', (tester) async {
+  testWidgets('a selected clip shows a delete action that removes it', (
+    tester,
+  ) async {
+    final be = await pump(tester);
+    be.clips.add(
+      const ClipInfo(index: 0, saved: 1, name: 'Verse', bar: 0, bars: 4),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('clip-remove')), findsNothing);
+    await tester.tap(find.byKey(const Key('clip-0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('clip-remove')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('clip-remove')));
+    await tester.pump();
+    expect(be.calls.last, 'removeClip 0');
+  });
+
+  testWidgets('dragging a saved loop in the bank reorders it', (tester) async {
     final be = await pump(tester);
     await tester.tap(find.byKey(const Key('page-1')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('bank-save')));
+    be.saved.addAll(const [
+      SavedInfo(id: 1, name: 'One', bars: 1),
+      SavedInfo(id: 2, name: 'Two', bars: 1),
+    ]);
     await tester.pump(const Duration(milliseconds: 50));
-    expect(be.calls.last, 'saveLoop');
-    expect(find.text('Loop 1 · 1 bar'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('saved-1')));
-    expect(be.calls.last, 'clickSaved 1');
-    await tester.tap(find.byKey(const Key('saved-rename-1')));
-    await tester.pumpAndSettle();
-    expect(find.text('Loop 1'), findsWidgets, reason: 'the dialog starts with the current name');
-    await tester.enterText(find.byKey(const Key('saved-name-field')), 'Groove');
-    await tester.tap(find.byKey(const Key('saved-name-apply')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'type saved Groove');
-    expect(find.text('Groove · 1 bar'), findsOneWidget);
-    expect(find.byKey(const Key('play-arrangement')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('saved-arrange-1')));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(be.calls.last, 'arrange 1');
-    expect(find.byKey(const Key('clip-0')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('clip-0')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('clip-right')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'nudge 0 1');
-    // a sideways drag moves the clip: it shows the bar it lands on, and moves once on release
-    final drag = await tester.startGesture(tester.getCenter(find.byKey(const Key('clip-0'))));
-    await drag.moveBy(const Offset(30, 0));
-    await drag.moveBy(const Offset(60, 0));
+    expect(find.text('One · 1 bar'), findsOneWidget);
+    final g = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey(1))),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveBy(const Offset(0, 48));
     await tester.pump();
-    expect(find.text('bar 3'), findsOneWidget, reason: 'two bars of 44 px later');
-    expect(be.calls.last, 'nudge 0 1', reason: 'nothing moves until the finger lifts');
-    await drag.up();
-    await tester.pump();
-    expect(be.calls.last, 'nudge 0 2');
-    final back = await tester.startGesture(tester.getCenter(find.byKey(const Key('clip-0'))));
-    await back.moveBy(const Offset(-60, 0));
-    await back.moveBy(const Offset(-200, 0));
-    await back.up();
-    await tester.pump();
-    expect(be.calls.last, 'nudge 0 2', reason: 'a drag left of bar 1 stays at bar 1: no move');
-    await tester.tap(find.byKey(const Key('play-arrangement')));
-    expect(be.calls.last, 'view arrangement');
-    await tester.tap(find.byKey(const Key('saved-delete-1')));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(be.calls.last, 'deleteSaved 1');
-    expect(find.text('Groove · 1 bar'), findsNothing);
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(
+      be.calls.where((c) => c.startsWith('moveSaved')),
+      isNotEmpty,
+      reason: 'a long-press drag reorders the bank',
+    );
   });
 
   testWidgets('steps per bar are picked from a list', (tester) async {
@@ -493,7 +867,9 @@ void main() {
     expect(find.byKey(const Key('step-0-12')), findsNothing);
   });
 
-  testWidgets('undo takes back any change and is off with nothing to undo', (tester) async {
+  testWidgets('undo takes back any change and is off with nothing to undo', (
+    tester,
+  ) async {
     final be = await pump(tester);
     await tester.tap(find.byKey(const Key('undo')));
     expect(be.calls, ['undo']);
@@ -503,227 +879,366 @@ void main() {
     expect(be.calls, ['undo'], reason: 'disabled with nothing to undo');
   });
 
-  testWidgets('a long press opens the pad sheet, but not while record is armed', (tester) async {
-    final be = await pump(tester);
-    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-2'))));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byKey(const Key('pad-sheet')), findsNothing, reason: 'a short touch only plays');
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump();
-    expect(find.byKey(const Key('pad-sheet')), findsOneWidget);
-    expect(be.calls.first, 'down 2', reason: 'the touch played first');
-    await g.up();
-    await tester.tap(find.byKey(const Key('sheet-close')));
-    await tester.pump();
-    expect(find.byKey(const Key('pad-sheet')), findsNothing);
+  testWidgets(
+    'a long press opens the pad sheet, but not while record is armed',
+    (tester) async {
+      final be = await pump(tester);
+      final g = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-2'))),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        find.byKey(const Key('pad-sheet')),
+        findsNothing,
+        reason: 'a short touch only plays',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.byKey(const Key('pad-sheet')), findsOneWidget);
+      expect(be.calls.first, 'down 2', reason: 'the touch played first');
+      await g.up();
+      await tester.tap(find.byKey(const Key('sheet-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('pad-sheet')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('rec')));
-    await tester.pump(const Duration(milliseconds: 50));
-    final h = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-2'))));
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(find.byKey(const Key('pad-sheet')), findsNothing, reason: 'armed: a resting finger never opens the sheet');
-    await h.up();
-  });
+      await tester.tap(find.byKey(const Key('rec')));
+      await tester.pump(const Duration(milliseconds: 50));
+      final h = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-2'))),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        find.byKey(const Key('pad-sheet')),
+        findsNothing,
+        reason: 'armed: a resting finger never opens the sheet',
+      );
+      await h.up();
+    },
+  );
 
-  testWidgets('the pad sheet stays at half height so the pads above still play, and drags to full', (tester) async {
-    final be = await pump(tester);
-    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('pad-6'))));
-    await tester.pump(const Duration(milliseconds: 450));
-    await g.up();
-    await tester.pump();
-    final sheet = tester.getRect(find.byKey(const Key('pad-sheet')));
-    final top = tester.getRect(find.byKey(const Key('pad-6')));
-    expect(sheet.top, greaterThan(top.bottom), reason: 'the top pads stay uncovered');
-    be.calls.clear();
-    await tester.tap(find.byKey(const Key('pad-6')));
-    expect(be.calls, ['down 6', 'up 6']);
-    await tester.tap(find.byKey(const Key('sheet-handle')));
-    await tester.pump();
-    expect(tester.getRect(find.byKey(const Key('pad-sheet'))).top, lessThan(sheet.top));
-  });
+  testWidgets(
+    'the pad sheet stays at half height so the pads above still play, and drags to full',
+    (tester) async {
+      final be = await pump(tester);
+      final g = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('pad-6'))),
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      await g.up();
+      await tester.pump();
+      final sheet = tester.getRect(find.byKey(const Key('pad-sheet')));
+      final top = tester.getRect(find.byKey(const Key('pad-6')));
+      expect(
+        sheet.top,
+        greaterThan(top.bottom),
+        reason: 'the top pads stay uncovered',
+      );
+      be.calls.clear();
+      await tester.tap(find.byKey(const Key('pad-6')));
+      expect(be.calls, ['down 6', 'up 6']);
+      await tester.tap(find.byKey(const Key('sheet-handle')));
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const Key('pad-sheet'))).top,
+        lessThan(sheet.top),
+      );
+    },
+  );
 
-  testWidgets('edit pads mode: a tap selects instead of playing, the gate badge toggles, and a tile adds a pad', (tester) async {
-    final be = await pump(tester);
-    await tester.tap(find.byKey(const Key('gate-3')));
-    expect(be.calls.where((c) => c.startsWith('gate')), isEmpty, reason: 'in play mode the badge does nothing');
-    be.calls.clear();
-    await menu(tester, 'menu-edit');
-    expect(find.byKey(const Key('editing')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('gate-1')));
-    await tester.pump();
-    expect(be.calls, ['gate 1']);
-    expect(find.byKey(const Key('pad-sheet')), findsNothing, reason: 'the badge tap does not select the pad');
-    await tester.tap(find.byKey(const Key('pad-0')));
-    await tester.pump();
-    expect(find.byKey(const Key('pad-sheet')), findsOneWidget);
-    expect(be.calls.where((c) => c.startsWith('down')), isEmpty, reason: 'nothing played');
-    await tester.tap(find.byKey(const Key('sheet-close')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('add-pad')));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(be.calls.last, 'addPad');
-    expect(find.byKey(const Key('pad-8')), findsOneWidget);
-    await menu(tester, 'menu-edit');
-    expect(find.byKey(const Key('editing')), findsNothing);
-  });
+  testWidgets(
+    'edit pads mode: a tap selects instead of playing, the gate badge toggles, and a tile adds a pad',
+    (tester) async {
+      final be = await pump(tester);
+      await tester.tap(find.byKey(const Key('gate-3')));
+      expect(
+        be.calls.where((c) => c.startsWith('gate')),
+        isEmpty,
+        reason: 'in play mode the badge does nothing',
+      );
+      be.calls.clear();
+      await menu(tester, 'menu-edit');
+      expect(find.byKey(const Key('editing')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('gate-1')));
+      await tester.pump();
+      expect(be.calls, ['gate 1']);
+      expect(
+        find.byKey(const Key('pad-sheet')),
+        findsNothing,
+        reason: 'the badge tap does not select the pad',
+      );
+      await tester.tap(find.byKey(const Key('pad-0')));
+      await tester.pump();
+      expect(find.byKey(const Key('pad-sheet')), findsOneWidget);
+      expect(
+        be.calls.where((c) => c.startsWith('down')),
+        isEmpty,
+        reason: 'nothing played',
+      );
+      await tester.tap(find.byKey(const Key('sheet-close')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('add-pad')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'addPad');
+      expect(find.byKey(const Key('pad-8')), findsOneWidget);
+      await menu(tester, 'menu-edit');
+      expect(find.byKey(const Key('editing')), findsNothing);
+    },
+  );
 
-  testWidgets('the pad sheet: name typed, a number typed beside its slider, a switch, a list, bypass, chain order, remove', (tester) async {
-    final be = await pump(tester, size: const Size(400, 1000));
-    await menu(tester, 'menu-edit');
-    await tester.tap(find.byKey(const Key('pad-1')));
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.byKey(const Key('sheet-handle')));
-    await tester.pump();
-    await typeInto(tester, 'pad-name', 'Snare 2');
-    expect(be.calls.last, 'type name 1 Snare 2');
-    expect(find.text('Snare 2'), findsWidgets);
-    expect(find.byKey(const Key('waveform')), findsOneWidget);
+  testWidgets(
+    'the pad sheet: name typed, a number typed beside its slider, a switch, a list, bypass, chain order, remove',
+    (tester) async {
+      final be = await pump(tester, size: const Size(400, 1000));
+      await menu(tester, 'menu-edit');
+      await tester.tap(find.byKey(const Key('pad-1')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const Key('sheet-handle')));
+      await tester.pump();
+      await typeInto(tester, 'pad-name', 'Snare 2');
+      expect(be.calls.last, 'type name 1 Snare 2');
+      expect(find.text('Snare 2'), findsWidgets);
+      expect(find.byKey(const Key('waveform')), findsOneWidget);
 
-    await typeInto(tester, 'param-gain', '-6.5');
-    expect(be.calls.last, 'type param 1 0 gain -6.5');
-    await tester.drag(find.byKey(const Key('slider-gain')), const Offset(40, 0));
-    expect(be.calls.last, 'number 1 0 gain', reason: 'the slider stays beside the typed number');
-    await tester.tap(find.byKey(const Key('plugin-on')));
-    expect(be.calls.last, 'bypass 1 0');
-    await tester.tap(find.byKey(const Key('plugin-right')));
-    expect(be.calls.last, 'movePlugin 1 0 1');
-    await tester.pump(const Duration(milliseconds: 50));
+      await typeInto(tester, 'param-gain', '-6.5');
+      expect(be.calls.last, 'type param 1 0 gain -6.5');
+      await tester.drag(
+        find.byKey(const Key('slider-gain')),
+        const Offset(40, 0),
+      );
+      expect(
+        be.calls.last,
+        'number 1 0 gain',
+        reason: 'the slider stays beside the typed number',
+      );
+      await tester.tap(find.byKey(const Key('plugin-on')));
+      expect(be.calls.last, 'bypass 1 0');
+      await tester.tap(find.byKey(const Key('plugin-right')));
+      expect(be.calls.last, 'movePlugin 1 0 1');
+      await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.byKey(const Key('chip-1')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('param-preserve')));
-    expect(be.calls.last, 'on 1 1 preserve false');
-    await tester.tap(find.byKey(const Key('param-quality')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('best').last);
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'choice 1 1 quality best');
-    await tester.tap(find.byKey(const Key('plugin-remove')));
-    expect(be.calls.last, 'removePlugin 1 1');
+      await tester.tap(find.byKey(const Key('chip-1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('param-preserve')));
+      expect(be.calls.last, 'on 1 1 preserve false');
+      await tester.tap(find.byKey(const Key('param-quality')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('best').last);
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'choice 1 1 quality best');
+      await tester.tap(find.byKey(const Key('plugin-remove')));
+      expect(be.calls.last, 'removePlugin 1 1');
 
-    await tester.tap(find.byKey(const Key('add-plugin')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add-weirdnet.duration')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'addPlugin 1 weirdnet.duration');
-    await tester.tap(find.byKey(const Key('sheet-gate')));
-    expect(be.calls.last, 'gate 1');
-    await tester.tap(find.byKey(const Key('sheet-hold')));
-    await tester.pump();
-    expect(be.calls.last, 'audition 1 true');
-    expect(tester.widget<FilterChip>(find.byKey(const Key('sheet-hold'))).selected, isTrue, reason: 'the chip shows the pad is held');
-    await tester.tap(find.byKey(const Key('sheet-hold')));
-    await tester.pump();
-    expect(be.calls.last, 'audition 1 false');
-    await tester.tap(find.byKey(const Key('sheet-export')));
-    expect(be.calls.last, 'exportPad 1 /files/pad-2.wav');
-    await tester.tap(find.byKey(const Key('sheet-remove-pad')));
-    await tester.pump();
-    expect(be.calls.last, 'removePad 1');
-    expect(find.byKey(const Key('pad-sheet')), findsNothing);
-  });
+      await tester.tap(find.byKey(const Key('add-plugin')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('add-weirdnet.duration')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'addPlugin 1 weirdnet.duration');
+      await tester.tap(find.byKey(const Key('sheet-gate')));
+      expect(be.calls.last, 'gate 1');
+      await tester.tap(find.byKey(const Key('sheet-hold')));
+      await tester.pump();
+      expect(be.calls.last, 'audition 1 true');
+      expect(
+        tester.widget<FilterChip>(find.byKey(const Key('sheet-hold'))).selected,
+        isTrue,
+        reason: 'the chip shows the pad is held',
+      );
+      await tester.tap(find.byKey(const Key('sheet-hold')));
+      await tester.pump();
+      expect(be.calls.last, 'audition 1 false');
+      await tester.tap(find.byKey(const Key('sheet-export')));
+      expect(be.calls.last, 'exportPad 1 /files/pad-2.wav');
+      await tester.tap(find.byKey(const Key('sheet-remove-pad')));
+      await tester.pump();
+      expect(be.calls.last, 'removePad 1');
+      expect(find.byKey(const Key('pad-sheet')), findsNothing);
+    },
+  );
 
-  testWidgets('the timeline sits at the top, above the pads: tap a pass to select it, long-press to mute or remove it', (tester) async {
-    final be = await pump(tester);
-    expect(find.byKey(const Key('timeline')), findsOneWidget);
-    expect(tester.getTopLeft(find.byKey(const Key('timeline'))).dy, lessThan(tester.getTopLeft(find.byKey(const Key('pad-0'))).dy), reason: 'the timeline is above the pads');
-    expect(tester.getTopLeft(find.byKey(const Key('arrangement-lane'))).dy, lessThan(tester.getTopLeft(find.byKey(const Key('pad-0'))).dy), reason: 'the arrangement is above the pads');
-    be.passes.addAll([PassBlock(id: 1, start: 0, beats: 4, muted: false, hits: 5, selected: false), PassBlock(id: 2, start: 4, beats: 4, muted: true, hits: 3, selected: false)]);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.textContaining('(muted)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('pass-1')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'select 1');
-    await tester.tap(find.byKey(const Key('page-0')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Editing pass 1'), findsOneWidget, reason: 'the strip says it is editing the pass');
-    await tester.tap(find.byKey(const Key('step-0-3')));
-    expect(be.calls.last, 'step 0 3', reason: 'a tap on a cell goes to the engine, which edits the selected pass');
-    await tester.tap(find.byKey(const Key('pass-1')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'select 1');
-    expect(be.stripPass, 0, reason: 'the selected pass again clears it');
-    await tester.longPress(find.byKey(const Key('pass-1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pass-mute')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'mute 1');
-    await tester.longPress(find.byKey(const Key('pass-2')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pass-remove')));
-    await tester.pumpAndSettle();
-    expect(be.calls.last, 'deletePass 2');
-    await tester.tap(find.byKey(const Key('page-0')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('strip-rows')), findsOneWidget);
-  });
+  testWidgets(
+    'the timeline sits at the top, above the pads: tap a pass to select it, long-press to mute or remove it',
+    (tester) async {
+      final be = await pump(tester);
+      expect(find.byKey(const Key('timeline')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('timeline'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('pad-0'))).dy),
+        reason: 'the timeline is above the pads',
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('arrangement-lane'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('pad-0'))).dy),
+        reason: 'the arrangement is above the pads',
+      );
+      be.passes.addAll([
+        PassBlock(
+          id: 1,
+          start: 0,
+          beats: 4,
+          muted: false,
+          hits: 5,
+          selected: false,
+        ),
+        PassBlock(
+          id: 2,
+          start: 4,
+          beats: 4,
+          muted: true,
+          hits: 3,
+          selected: false,
+        ),
+      ]);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.textContaining('(muted)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pass-1')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'select 1');
+      await tester.tap(find.byKey(const Key('page-0')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Editing pass 1'),
+        findsOneWidget,
+        reason: 'the strip says it is editing the pass',
+      );
+      await tester.tap(find.byKey(const Key('step-0-3')));
+      expect(
+        be.calls.last,
+        'step 0 3',
+        reason:
+            'a tap on a cell goes to the engine, which edits the selected pass',
+      );
+      await tester.tap(find.byKey(const Key('pass-1')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'select 1');
+      expect(be.stripPass, 0, reason: 'the selected pass again clears it');
+      await tester.longPress(find.byKey(const Key('pass-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pass-mute')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'mute 1');
+      await tester.longPress(find.byKey(const Key('pass-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pass-remove')));
+      await tester.pumpAndSettle();
+      expect(be.calls.last, 'deletePass 2');
+      await tester.tap(find.byKey(const Key('page-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('strip-rows')), findsOneWidget);
+    },
+  );
 
-  testWidgets('portrait: the collaborators slide-over dims the pads and blocks them', (tester) async {
-    final be = await pump(tester);
-    await tester.tap(find.byKey(const Key('people')));
-    await tester.pump();
-    expect(find.byKey(const Key('collaborators')), findsOneWidget);
-    expect(find.text('Not in a session (fake)'), findsOneWidget);
-    expect(tester.getRect(find.byKey(const Key('collaborators'))).width, closeTo(400 * 0.85, 1));
-    await tester.tapAt(tester.getTopLeft(find.byKey(const Key('pad-0'))) + const Offset(10, 10), kind: PointerDeviceKind.touch);
-    expect(be.calls.where((c) => c.startsWith('down')), isEmpty, reason: 'the pads are off under the slide-over');
-    await tester.tap(find.byKey(const Key('collaborators-close')));
-    await tester.pump();
-    expect(find.byKey(const Key('collaborators')), findsNothing);
-  });
+  testWidgets(
+    'portrait: the collaborators slide-over dims the pads and blocks them',
+    (tester) async {
+      final be = await pump(tester);
+      await tester.tap(find.byKey(const Key('people')));
+      await tester.pump();
+      expect(find.byKey(const Key('collaborators')), findsOneWidget);
+      expect(find.text('Not in a session (fake)'), findsOneWidget);
+      expect(
+        tester.getRect(find.byKey(const Key('collaborators'))).width,
+        closeTo(400 * 0.85, 1),
+      );
+      await tester.tapAt(
+        tester.getTopLeft(find.byKey(const Key('pad-0'))) +
+            const Offset(10, 10),
+        kind: PointerDeviceKind.touch,
+      );
+      expect(
+        be.calls.where((c) => c.startsWith('down')),
+        isEmpty,
+        reason: 'the pads are off under the slide-over',
+      );
+      await tester.tap(find.byKey(const Key('collaborators-close')));
+      await tester.pump();
+      expect(find.byKey(const Key('collaborators')), findsNothing);
+    },
+  );
 
-  testWidgets('landscape: the transport is a rail, and the pads stay live under the slide-over', (tester) async {
-    final be = await pump(tester, size: const Size(800, 400));
-    expect(tester.getCenter(find.byKey(const Key('play'))).dx, lessThan(tester.getRect(find.byKey(const Key('pad-0'))).left), reason: 'the rail is left of the pads');
-    await tester.tap(find.byKey(const Key('people')));
-    await tester.pump();
-    expect(tester.getRect(find.byKey(const Key('collaborators'))).width, closeTo(800 * 0.4, 1));
-    await tester.tap(find.byKey(const Key('pad-0')));
-    expect(be.calls, ['down 0', 'up 0']);
-  });
+  testWidgets(
+    'landscape: the transport is a rail, and the pads stay live under the slide-over',
+    (tester) async {
+      final be = await pump(tester, size: const Size(800, 400));
+      expect(
+        tester.getCenter(find.byKey(const Key('play'))).dx,
+        lessThan(tester.getRect(find.byKey(const Key('pad-0'))).left),
+        reason: 'the rail is left of the pads',
+      );
+      await tester.tap(find.byKey(const Key('people')));
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const Key('collaborators'))).width,
+        closeTo(800 * 0.4, 1),
+      );
+      await tester.tap(find.byKey(const Key('pad-0')));
+      expect(be.calls, ['down 0', 'up 0']);
+    },
+  );
 
-  testWidgets('tablet: loop strip and timeline at once, the collaborators panel always there, the sheet at the side', (tester) async {
-    await pump(tester, size: const Size(1200, 800));
-    expect(find.byKey(const Key('strip-rows')), findsOneWidget);
-    expect(find.byKey(const Key('timeline')), findsOneWidget);
-    expect(find.byKey(const Key('loop-pages')), findsNothing);
-    expect(find.byKey(const Key('collaborators')), findsOneWidget);
-    expect(find.byKey(const Key('collaborators-close')), findsNothing, reason: 'permanent in landscape');
-    await menu(tester, 'menu-edit');
-    await tester.tap(find.byKey(const Key('pad-0')));
-    await tester.pump(const Duration(milliseconds: 50));
-    final sheet = tester.getRect(find.byKey(const Key('pad-sheet')));
-    expect(sheet.width, 380);
-    expect(sheet.right, 1200);
-  });
+  testWidgets(
+    'tablet: loop strip and timeline at once, the collaborators panel always there, the sheet at the side',
+    (tester) async {
+      await pump(tester, size: const Size(1200, 800));
+      expect(find.byKey(const Key('strip-rows')), findsOneWidget);
+      expect(find.byKey(const Key('timeline')), findsOneWidget);
+      expect(find.byKey(const Key('loop-pages')), findsNothing);
+      expect(find.byKey(const Key('collaborators')), findsOneWidget);
+      expect(
+        find.byKey(const Key('collaborators-close')),
+        findsNothing,
+        reason: 'permanent in landscape',
+      );
+      await menu(tester, 'menu-edit');
+      await tester.tap(find.byKey(const Key('pad-0')));
+      await tester.pump(const Duration(milliseconds: 50));
+      final sheet = tester.getRect(find.byKey(const Key('pad-sheet')));
+      expect(sheet.width, 380);
+      expect(sheet.right, 1200);
+    },
+  );
 
-  testWidgets('tablet: 4 by 4 for 16 pads and 8 by 4 for 32, without banks', (tester) async {
+  testWidgets('tablet: 4 by 4 for 16 pads and 8 by 4 for 32, without banks', (
+    tester,
+  ) async {
     final be = await pump(tester, size: const Size(1200, 800));
     be.pads = 16;
     await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.getCenter(find.byKey(const Key('pad-4'))).dy, lessThan(tester.getCenter(find.byKey(const Key('pad-3'))).dy), reason: 'four a row');
+    expect(
+      tester.getCenter(find.byKey(const Key('pad-4'))).dy,
+      lessThan(tester.getCenter(find.byKey(const Key('pad-3'))).dy),
+      reason: 'four a row',
+    );
     be.pads = 32;
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('bank-0')), findsNothing);
     expect(find.byKey(const Key('pad-31')), findsOneWidget);
-    expect(tester.getCenter(find.byKey(const Key('pad-8'))).dy, lessThan(tester.getCenter(find.byKey(const Key('pad-7'))).dy), reason: 'eight a row');
+    expect(
+      tester.getCenter(find.byKey(const Key('pad-8'))).dy,
+      lessThan(tester.getCenter(find.byKey(const Key('pad-7'))).dy),
+      reason: 'eight a row',
+    );
   });
 
-  testWidgets('a phone splits more than 16 pads into banks; the grid never scrolls', (tester) async {
-    final be = await pump(tester);
-    be.pads = 20;
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(const Key('pad-15')), findsOneWidget);
-    expect(find.byKey(const Key('pad-16')), findsNothing);
-    await tester.tap(find.byKey(const Key('bank-1')));
-    await tester.pump();
-    expect(find.byKey(const Key('pad-16')), findsOneWidget);
-    expect(find.byKey(const Key('pad-0')), findsNothing);
-    final r = tester.getRect(find.byKey(const Key('pad-16')));
-    expect(r.shortestSide, greaterThanOrEqualTo(72));
-  });
+  testWidgets(
+    'a phone splits more than 16 pads into banks; the grid never scrolls',
+    (tester) async {
+      final be = await pump(tester);
+      be.pads = 20;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('pad-15')), findsOneWidget);
+      expect(find.byKey(const Key('pad-16')), findsNothing);
+      await tester.tap(find.byKey(const Key('bank-1')));
+      await tester.pump();
+      expect(find.byKey(const Key('pad-16')), findsOneWidget);
+      expect(find.byKey(const Key('pad-0')), findsNothing);
+      final r = tester.getRect(find.byKey(const Key('pad-16')));
+      expect(r.shortestSide, greaterThanOrEqualTo(72));
+    },
+  );
 
-  testWidgets('the pad count and the recording delay are typed from the menu', (tester) async {
+  testWidgets('the pad count and the recording delay are typed from the menu', (
+    tester,
+  ) async {
     final be = await pump(tester);
     await menu(tester, 'menu-pads');
     await tester.enterText(find.byKey(const Key('pads-field')), '12');

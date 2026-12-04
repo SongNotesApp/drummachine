@@ -68,16 +68,7 @@ pub fn starter_project(store: &mut dyn ContentStore) -> Result<Project, CoreErro
     let mut p = Project::new("Starter");
     p.set_pad_count(8)?;
     p.set_tempo(100.0)?;
-    let sounds: [(&str, Vec<f32>); 8] = [
-        ("Kick", thump(150.0, 45.0, 0.35, 0.95)),
-        ("Snare", mix(thump(220.0, 160.0, 0.12, 0.45), noise(1, 0.18, 0.55, 6.0, false))),
-        ("Hat", noise(2, 0.06, 0.5, 5.0, true)),
-        ("Open hat", noise(3, 0.30, 0.45, 4.0, true)),
-        ("Clap", mix(noise(4, 0.15, 0.6, 7.0, false), noise(5, 0.03, 0.5, 1.0, false))),
-        ("Tom", thump(220.0, 110.0, 0.30, 0.8)),
-        ("Rim", ring(1800.0, 2400.0, 0.04, 0.5, 5.0)),
-        ("Cowbell", ring(540.0, 810.0, 0.25, 0.4, 5.0)),
-    ];
+    let sounds = stock_sounds();
     for (i, (name, samples)) in sounds.into_iter().enumerate() {
         let id = p.add_instrument(name, store.put(&wav(samples.into_iter().map(|s| s * HEADROOM).collect()))?);
         p.keys[i].label = name.to_string();
@@ -95,6 +86,33 @@ pub fn starter_project(store: &mut dyn ContentStore) -> Result<Project, CoreErro
     }
     p.validate()?;
     Ok(p)
+}
+
+/// The eight starter-kit sounds, in the same order as a new project, that can be added to an empty (or any) kit.
+pub fn stock_names() -> &'static [&'static str] {
+    &["Kick", "Snare", "Hat", "Open hat", "Clap", "Tom", "Rim", "Cowbell"]
+}
+
+fn stock_sounds() -> [(&'static str, Vec<f32>); 8] {
+    [
+        ("Kick", thump(150.0, 45.0, 0.35, 0.95)),
+        ("Snare", mix(thump(220.0, 160.0, 0.12, 0.45), noise(1, 0.18, 0.55, 6.0, false))),
+        ("Hat", noise(2, 0.06, 0.5, 5.0, true)),
+        ("Open hat", noise(3, 0.30, 0.45, 4.0, true)),
+        ("Clap", mix(noise(4, 0.15, 0.6, 7.0, false), noise(5, 0.03, 0.5, 1.0, false))),
+        ("Tom", thump(220.0, 110.0, 0.30, 0.8)),
+        ("Rim", ring(1800.0, 2400.0, 0.04, 0.5, 5.0)),
+        ("Cowbell", ring(540.0, 810.0, 0.25, 0.4, 5.0)),
+    ]
+}
+
+/// The 16-bit WAV bytes of a starter-kit sound, named as in [`stock_names`].
+pub fn stock_wav(name: &str) -> Option<Vec<u8>> {
+    let want = name.trim();
+    stock_sounds()
+        .into_iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(want))
+        .map(|(_, samples)| wav(samples.into_iter().map(|s| s * HEADROOM).collect()))
 }
 
 #[cfg(test)]

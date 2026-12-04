@@ -10,7 +10,7 @@ log=$out/app.log report=$out/report.txt
 fail=0
 say() { echo "## $*" | tee -a "$report"; }
 check() { local d=$1; shift; if "$@"; then say "PASS $d"; else say "FAIL $d"; fail=1; fi; }
-openbox >"$out/wm.log" 2>&1 & wm=$!
+openbox --config-file "$(dirname "$0")/openbox-rc.xml" >"$out/wm.log" 2>&1 & wm=$!
 sleep 1
 DRUMMACHINE_AUDIO=pipewire DRUMMACHINE_LOG=1 DRUMMACHINE_CONFIG="$out/settings.json" DRUMMACHINE_EXIT_AFTER_MS=120000 "$bin" >>"$log" 2>&1 &
 pid=$!

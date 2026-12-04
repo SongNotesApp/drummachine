@@ -483,6 +483,18 @@ impl Collab {
                 }
             }
         }
+        if let Some(beat) = session.take_locate_request()
+            && let Some(net) = self.net.as_ref()
+        {
+            match mode.control(net, weirdnet_songnotes::transport::Control::Locate { beat }) {
+                Ok(()) => println!("asked the host to locate to beat {beat}"),
+                Err(e) => {
+                    println!("session transport: {e}");
+                    session.set_message(format!("The session transport: {e}"));
+                    changed = true;
+                }
+            }
+        }
         let step = {
             let f = mode.follower();
             suite.tick(session.live(), &f)

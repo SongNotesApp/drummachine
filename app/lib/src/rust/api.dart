@@ -38,6 +38,10 @@ void togglePlay() => RustLib.instance.api.crateApiTogglePlay();
 
 void stop() => RustLib.instance.api.crateApiStop();
 
+/// Seeks the playhead to `beats` from the start of what is playing, snapped to a beat, or to a bar when `to_bar`.
+void seekBeats({required double beats, required bool toBar}) =>
+    RustLib.instance.api.crateApiSeekBeats(beats: beats, toBar: toBar);
+
 void toggleArm() => RustLib.instance.api.crateApiToggleArm();
 
 void undoPass() => RustLib.instance.api.crateApiUndoPass();
@@ -223,6 +227,30 @@ void nudgeClip({required int index, required int bars}) =>
 
 void removeClip({required int index}) =>
     RustLib.instance.api.crateApiRemoveClip(index: index);
+
+/// Starts a fresh starter project (empty passes and arrangement, default tempo and bars). The previous project is not kept for Undo.
+void newProject() => RustLib.instance.api.crateApiNewProject();
+
+/// The starter-kit sound names a new pad can take.
+List<String> stockNames() => RustLib.instance.api.crateApiStockNames();
+
+/// Adds a pad playing a starter-kit sound (`Kick`, `Snare`, and the rest of [`stock_names`]).
+int? addStockPad({required String name}) =>
+    RustLib.instance.api.crateApiAddStockPad(name: name);
+
+/// Adds a pad whose sound is the WAV at `path`.
+int? addPadFromPath({required String path}) =>
+    RustLib.instance.api.crateApiAddPadFromPath(path: path);
+
+/// Removes every clip from the arrangement (one Undo).
+void clearArrangement() => RustLib.instance.api.crateApiClearArrangement();
+
+/// Removes every saved loop and every clip on the arrangement (one Undo).
+void clearBank() => RustLib.instance.api.crateApiClearBank();
+
+/// Moves the saved loop `id` so it sits at index `to` in the bank (0 is first). One Undo. Clips keep their ids.
+void moveSaved({required int id, required int to}) =>
+    RustLib.instance.api.crateApiMoveSaved(id: id, to: to);
 
 /// A clip on the arrangement (R2b): a saved loop starting on a bar.
 class ClipInfo {
@@ -516,8 +544,11 @@ class Snapshot {
   final bool armed;
   final bool recording;
 
-  /// Where the loop is, 0 to 1; -1 when nothing plays.
+  /// Where the loop is, 0 to 1; -1 when the position is unknown.
   final double playhead;
+
+  /// The playhead in beats from the start of what is playing (parked while stopped); -1 when unknown.
+  final double playheadBeats;
   final int steps;
   final int beats;
   final int subdivision;
@@ -565,6 +596,7 @@ class Snapshot {
     required this.armed,
     required this.recording,
     required this.playhead,
+    required this.playheadBeats,
     required this.steps,
     required this.beats,
     required this.subdivision,
@@ -592,6 +624,7 @@ class Snapshot {
       armed.hashCode ^
       recording.hashCode ^
       playhead.hashCode ^
+      playheadBeats.hashCode ^
       steps.hashCode ^
       beats.hashCode ^
       subdivision.hashCode ^
@@ -621,6 +654,7 @@ class Snapshot {
           armed == other.armed &&
           recording == other.recording &&
           playhead == other.playhead &&
+          playheadBeats == other.playheadBeats &&
           steps == other.steps &&
           beats == other.beats &&
           subdivision == other.subdivision &&

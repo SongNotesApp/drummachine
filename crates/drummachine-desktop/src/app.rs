@@ -2,19 +2,19 @@
 //! to the [`Session`] and draws what the session says; the rules it follows are in the library and tested there.
 
 use crate::live::Collab;
-use drummachine_core::ExportFormat;
 use drummachine_core::hotkeys::Modifiers;
 use drummachine_core::model::Param;
 use drummachine_core::quantize::Grid;
 use drummachine_core::record::RecordMode;
+use drummachine_core::{ExportFormat, SavedId};
 use drummachine_desktop::audio::Audio;
 use drummachine_desktop::layout::{bar_of_beat, beat_labels};
 use drummachine_desktop::session::{Command, Field, RecState, Session, View, number_text};
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
-    App, Context, CursorStyle, Decorations, Div, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent,
-    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge,
-    SharedString, Stateful, Styled, Window, anchored, deferred, div, img, point, prelude::*, px, relative, rgb,
+    App, Bounds, Context, CursorStyle, Div, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, SharedString, Stateful, Styled,
+    Window, anchored, canvas, deferred, div, img, point, prelude::*, px, relative, rgb, size,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -73,6 +73,24 @@ enum Menu {
     Param { pad: usize, index: usize, name: &'static str },
     /// The selected pass's menu (mute or remove it).
     Pass,
+    /// The starter-kit sounds for a new pad.
+    Stock,
+}
+
+/// An in-window confirm: the current project or a list is about to be thrown away.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Confirm {
+    New,
+    ClearArrangement,
+    ClearBank,
+}
+
+/// Which timeline a playhead drag is seeking on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SeekLane {
+    Arrangement,
+    Loop,
+    Song,
 }
 
 /// Positions on a plugin number's slider: the ends and nineteen between, the same notches as − and +.
@@ -109,6 +127,21 @@ pub struct DrumMachine {
     clip_sel: Option<usize>,
     /// The lane panel shows the arrangement instead of the timeline of passes.
     show_arrangement: bool,
+    /// A confirm dialog: New, or clearing the arrangement or the loop bank.
+    confirm: Option<Confirm>,
+    /// Drag of the arrangement lane height: pointer y and the height where it began.
+    arrangement_drag: Option<(f32, f32)>,
+    /// Drag of the loop-strip pad-label column width: pointer x and the width where it began.
+    label_drag: Option<(f32, f32)>,
+    /// Horizontal zoom of the arrangement lane (1 is 48 px per bar).
+    arrangement_zoom: f32,
+    /// Dragging the playhead or a timeline ruler, and whether the seek snaps to a bar.
+    playhead_drag: Option<(SeekLane, bool)>,
+    /// A saved loop being dragged in the bank, and the index it would be inserted before.
+    bank_drag: Option<(SavedId, Option<usize>)>,
+    arrangement_seek_bounds: Bounds<gpui::Pixels>,
+    loop_seek_bounds: Bounds<gpui::Pixels>,
+    song_seek_bounds: Bounds<gpui::Pixels>,
     /// The output watch's warning cell (muted, zero volume or a changed default output), when the device is watched.
     pub(crate) output_watch: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
     /// The warning shown in the title bar, and one dismissed (hidden until the warning changes).
@@ -150,6 +183,15 @@ impl DrumMachine {
             clip_drag: None,
             clip_sel: None,
             show_arrangement: false,
+            arrangement_zoom: 1.0,
+            confirm: None,
+            arrangement_drag: None,
+            label_drag: None,
+            playhead_drag: None,
+            bank_drag: None,
+            arrangement_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
+            loop_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
+            song_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
             output_watch: None,
             output_warning: None,
             dismissed_warning: None,
@@ -158,6 +200,7 @@ impl DrumMachine {
 
     /// Starts the poll of what the audio thread reported, and the blur handlers. Call once after the window exists.
     pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::x11_chromeless::apply();
         // Losing focus or the window going inactive releases every held pad, so none sticks.
         cx.on_blur(&self.focus.clone(), window, |this, _, cx| {
             this.session.focus_lost();
@@ -183,6 +226,9 @@ impl DrumMachine {
                 n = n.wrapping_add(1);
                 let alive = this
                     .update(cx, |this, cx| {
+                        if n == 1 || n == 25 {
+                            crate::x11_chromeless::apply();
+                        }
                         // The playhead is redrawn about thirty times a second while the loop plays; other changes at once.
                         if this.session.poll() || (n.is_multiple_of(8) && this.session.is_playing()) {
                             cx.notify();
@@ -330,10 +376,27 @@ impl DrumMachine {
         });
     }
 
+    /// Removes the selected arrangement clip on Delete or Backspace, unless a text field is being typed.
+    fn delete_selected_clip_key(&mut self, key: &str, mods: &gpui::Modifiers) {
+        if mods.control || mods.alt || mods.platform {
+            return;
+        }
+        if key != "backspace" && key != "delete" {
+            return;
+        }
+        if self.session.typing().is_some() {
+            return;
+        }
+        let Some(index) = self.clip_sel.take() else { return };
+        let r = self.session.remove_clip(index);
+        self.session.note(r);
+    }
+
     fn run(&mut self, command: Command, cx: &mut Context<Self>) {
         match command {
             Command::Save => self.save_project(cx),
             Command::Open => self.open_project(cx),
+            Command::New => self.ask_new_project(),
             Command::Export => self.export_mix(cx),
         }
     }
@@ -553,6 +616,7 @@ impl DrumMachine {
             .into_any_element(),
             div().text_color(rgb(DIM)).child(pos).into_any_element(),
             div().w(px(8.0)).into_any_element(),
+            self.button("file-new", "New", false, BUTTON_ON, cx, |t, _| t.ask_new_project()).into_any_element(),
             self.button("file-open", "Open", false, BUTTON_ON, cx, |t, cx| t.open_project(cx)).into_any_element(),
             self.button("file-save", "Save", false, BUTTON_ON, cx, |t, cx| t.save_project(cx)).into_any_element(),
             self.button("file-export", format!("Export {}", self.session.export_format().label()), false, BUTTON_ON, cx, |t, cx| t.export_mix(cx))
@@ -686,12 +750,7 @@ impl DrumMachine {
                     .flex_row()
                     .items_center()
                     .gap_1()
-                    .child(
-                        self.typed_box(("pad-name", i), Field::PadName { pad: i }, s.pad_label(i).to_string(), "", false, cx)
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm(),
-                    )
+                    .child(self.name_field(("pad-name", i), Field::PadName { pad: i }, s.pad_label(i).to_string(), cx).text_sm())
                     .child(
                         self.button(("remove-pad", i), "✕", false, BUTTON_ON, cx, move |t, _| {
                             t.panel = None; // the pads after it move up one
@@ -889,6 +948,117 @@ impl DrumMachine {
         r
     }
 
+    fn capture_bounds(&self, cx: &mut Context<Self>, lane: SeekLane) -> impl IntoElement {
+        let entity = cx.entity();
+        canvas(
+            move |bounds, _, cx| {
+                entity.update(cx, |this, _| match lane {
+                    SeekLane::Arrangement => this.arrangement_seek_bounds = bounds,
+                    SeekLane::Loop => this.loop_seek_bounds = bounds,
+                    SeekLane::Song => this.song_seek_bounds = bounds,
+                });
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .right_0()
+        .bottom_0()
+        .left_0()
+    }
+
+    pub(super) fn seekable_ruler(&self, lane: SeekLane, ruler: impl IntoElement, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = match lane {
+            SeekLane::Arrangement => "arrangement-ruler-hit",
+            SeekLane::Loop => "loop-ruler-hit",
+            SeekLane::Song => "song-ruler-hit",
+        };
+        div()
+            .id(id)
+            .relative()
+            .cursor(CursorStyle::PointingHand)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.menu = None;
+                    this.playhead_drag = Some((lane, ev.modifiers.shift));
+                    this.seek_playhead(ev.position.x, ev.modifiers.shift);
+                    cx.notify();
+                }),
+            )
+            .child(ruler)
+            .child(self.capture_bounds(cx, lane))
+    }
+
+    pub(super) fn playhead_at_px(&self, x: f32, lane: SeekLane, cx: &mut Context<Self>) -> impl IntoElement {
+        self.playhead_handle(lane, cx).left(px((x - 5.0).max(0.0)))
+    }
+
+    pub(super) fn playhead_at_frac(&self, f: f32, lane: SeekLane, cx: &mut Context<Self>) -> impl IntoElement {
+        self.playhead_handle(lane, cx).left(relative(f.clamp(0.0, 1.0))).ml(px(-5.0))
+    }
+
+    fn playhead_handle(&self, lane: SeekLane, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = match lane {
+            SeekLane::Arrangement => "arrangement-playhead",
+            SeekLane::Loop => "loop-playhead",
+            SeekLane::Song => "song-playhead",
+        };
+        div()
+            .id(id)
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .w(px(10.0))
+            .cursor(CursorStyle::ResizeColumn)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.menu = None;
+                    this.playhead_drag = Some((lane, ev.modifiers.shift));
+                    this.seek_playhead(ev.position.x, ev.modifiers.shift);
+                    cx.notify();
+                }),
+            )
+            .child(div().absolute().top_0().bottom_0().left(px(4.0)).w(px(2.0)).bg(rgb(PLAYHEAD)))
+    }
+
+    pub(super) fn seek_playhead(&mut self, x: gpui::Pixels, to_bar: bool) {
+        let Some((lane, _)) = self.playhead_drag else { return };
+        if let Some((_, snap)) = &mut self.playhead_drag {
+            *snap = to_bar;
+        }
+        let (origin, width, beats) = match lane {
+            SeekLane::Arrangement => {
+                let b = self.arrangement_seek_bounds;
+                let bar_px = self.arrangement_bar_px();
+                if bar_px <= 0.0 {
+                    return;
+                }
+                let bars = f32::from(b.size.width) / bar_px;
+                (b.origin.x, b.size.width, f64::from(bars) * f64::from(drummachine_core::BEATS_PER_BAR))
+            }
+            SeekLane::Loop => {
+                let b = self.loop_seek_bounds;
+                (b.origin.x, b.size.width, f64::from(self.session.strip_beats()))
+            }
+            SeekLane::Song => {
+                let b = self.song_seek_bounds;
+                let blocks = self.session.timeline_blocks();
+                let end = blocks.iter().map(|bl| bl.start + bl.beats).fold(f64::from(self.session.project().loop_.beats), f64::max);
+                (b.origin.x, b.size.width, end.ceil().max(1.0))
+            }
+        };
+        let w = f32::from(width);
+        if w <= 0.0 {
+            return;
+        }
+        let t = ((f32::from(x) - f32::from(origin)) / w).clamp(0.0, 1.0);
+        self.session.seek_beats_snapped(f64::from(t) * beats, to_bar);
+    }
+
     fn loop_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let s = &self.session;
         let loop_ = &s.project().loop_;
@@ -951,7 +1121,21 @@ impl DrumMachine {
                 })
                 .text_xs(),
             )
-            .child(self.button("add-pad-wav", "+ Pad from WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)).text_xs());
+            .child(self.button("add-pad-wav", "+ Pad from WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)).text_xs())
+            .child(
+                self.dropdown(
+                    "add-pad-stock",
+                    Menu::Stock,
+                    "+ Stock",
+                    drummachine_core::starter::stock_names().iter().map(|n| (n.to_string(), false)).collect(),
+                    cx,
+                    |t, i| {
+                        let r = t.session.add_stock_pad(drummachine_core::starter::stock_names()[i]);
+                        t.session.note(r);
+                    },
+                )
+                .text_xs(),
+            );
         let playhead = (selected.is_some() || s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
         let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().flex_none().h(px(self.session.loop_strip_height()));
         for i in 0..s.pad_count() {
@@ -995,25 +1179,17 @@ impl DrumMachine {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .w(px(84.0))
-                            .flex_none()
-                            .text_xs()
-                            .text_color(rgb(DIM))
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(s.pad_label(i).to_string()),
-                    )
+                    .child(self.label_column(i, s.pad_label(i).to_string(), cx))
                     .child(cells),
             );
         }
-        let mut body = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .child(div().flex().flex_row().gap_2().child(div().w(px(84.0)).flex_none()).child(div().flex_1().child(self.ruler(beats))));
+        let mut body = div().relative().flex().flex_col().flex_1().child(
+            div().flex().flex_row().gap_2().child(self.label_spacer()).child(div().flex_1().child(self.seekable_ruler(
+                SeekLane::Loop,
+                self.ruler(beats),
+                cx,
+            ))),
+        );
         if selected.is_none() && beats.is_multiple_of(u32::from(drummachine_core::BEATS_PER_BAR)) {
             body = body.child(self.clone_row(beats / u32::from(drummachine_core::BEATS_PER_BAR), cx));
         }
@@ -1021,13 +1197,11 @@ impl DrumMachine {
         if let Some(f) = playhead {
             // The playhead line sits over the cells, to the right of the label column.
             body = body.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(92.0))
-                    .right_0()
-                    .child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD))),
+                div().absolute().top_0().bottom_0().left(px(self.session.loop_label_width() + 8.0)).right_0().child(self.playhead_at_frac(
+                    f,
+                    SeekLane::Loop,
+                    cx,
+                )),
             );
         }
         div().flex_none().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL)).child(steps_row).child(body).child(self.strip_handle(cx))
@@ -1072,7 +1246,7 @@ impl DrumMachine {
                 ),
             );
         }
-        div().flex().flex_row().gap_2().mt(px(2.0)).child(div().w(px(84.0)).flex_none()).child(row)
+        div().flex().flex_row().gap_2().mt(px(2.0)).child(self.label_spacer()).child(row)
     }
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
@@ -1158,6 +1332,160 @@ impl DrumMachine {
     }
 
     /// A value that takes a typed one; numbers sit to the right (`end`), names to the left.
+    fn ask_new_project(&mut self) {
+        if self.session.is_dirty() {
+            self.confirm = Some(Confirm::New);
+        } else {
+            let r = self.session.new_project();
+            self.session.note(r);
+            self.panel = None;
+            self.clip_sel = None;
+            self.show_arrangement = false;
+        }
+    }
+
+    fn run_confirm(&mut self, yes: bool) {
+        let Some(kind) = self.confirm.take() else { return };
+        if !yes {
+            return;
+        }
+        let r = match kind {
+            Confirm::New => {
+                self.panel = None;
+                self.clip_sel = None;
+                self.show_arrangement = false;
+                self.session.new_project()
+            }
+            Confirm::ClearArrangement => self.session.clear_arrangement(),
+            Confirm::ClearBank => self.session.clear_bank(),
+        };
+        self.session.note(r);
+    }
+
+    fn confirm_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let kind = self.confirm?;
+        let (title, yes, id) = match kind {
+            Confirm::New => ("The project has unsaved changes. Start a new one anyway?", "Start new", "confirm-new"),
+            Confirm::ClearArrangement => {
+                ("Clear every clip from the arrangement? Undo brings them back.", "Clear arrangement", "confirm-clear-arrangement")
+            }
+            Confirm::ClearBank => (
+                "Clear the loop bank? This also clears the arrangement (every saved loop and every clip). Undo brings them back.",
+                "Clear bank",
+                "confirm-clear-bank",
+            ),
+        };
+        Some(
+            div()
+                .id("confirm-bar")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .mx_3()
+                .p_2()
+                .rounded_md()
+                .bg(rgb(WARN_BG))
+                .child(div().flex_1().text_sm().text_color(rgb(TEXT)).child(title.to_string()))
+                .child(self.button("confirm-cancel", "Cancel", false, BUTTON_ON, cx, |t, _| t.run_confirm(false)))
+                .child(self.button(id, yes, false, BUTTON_ON, cx, |t, _| t.run_confirm(true))),
+        )
+    }
+
+    /// A truncated name with a tooltip of the full text. Clicking it types in a wide pop-up (Enter saves, Escape cancels).
+    fn name_field(&self, id: impl Into<gpui::ElementId>, which: Field, value: String, cx: &mut Context<Self>) -> Div {
+        let full: SharedString = value.clone().into();
+        let editing = self.session.typed(which);
+        let mut field = self.typed_box(id, which, value, "", false, cx).flex_1().min_w_0();
+        field = field.tooltip(move |_, cx| cx.new(|_| Tip(full.clone())).into());
+        if let Some(text) = editing {
+            let popup = div()
+                .id("name-popup")
+                .w(px(280.0))
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .bg(rgb(FIELD))
+                .border_1()
+                .border_color(rgb(PLAYHEAD))
+                .text_sm()
+                .text_color(rgb(TEXT))
+                .child(format!("{text}\u{258f}"))
+                .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.stop_propagation()));
+            field = field.child(deferred(anchored().offset(point(px(0.0), px(0.0))).snap_to_window().child(popup)).with_priority(2));
+        }
+        div().relative().flex_1().min_w_0().child(field)
+    }
+
+    fn arrangement_handle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("arrangement-resize")
+            .flex_none()
+            .h(px(10.0))
+            .mt_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor(CursorStyle::ResizeUpDown)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if ev.click_count >= 2 {
+                        this.session.reset_arrangement_height();
+                        this.arrangement_drag = None;
+                    } else {
+                        this.arrangement_drag = Some((f32::from(ev.position.y), this.session.arrangement_height()));
+                    }
+                    cx.notify();
+                }),
+            )
+            .child(div().w(px(48.0)).h(px(3.0)).rounded_full().bg(rgb(RULE)))
+    }
+
+    fn label_column(&self, i: usize, label: String, cx: &mut Context<Self>) -> Div {
+        let w = self.session.loop_label_width();
+        let tip: SharedString = label.clone().into();
+        div()
+            .relative()
+            .w(px(w))
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .id(("loop-pad-label", i))
+                    .flex_1()
+                    .min_w_0()
+                    .pr(px(6.0))
+                    .text_xs()
+                    .text_color(rgb(DIM))
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(label)
+                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
+            )
+            .child(div().id("label-resize").absolute().top_0().bottom_0().right_0().w(px(6.0)).cursor(CursorStyle::ResizeLeftRight).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if ev.click_count >= 2 {
+                        this.session.reset_loop_label_width();
+                        this.label_drag = None;
+                    } else {
+                        this.label_drag = Some((f32::from(ev.position.x), this.session.loop_label_width()));
+                    }
+                    cx.notify();
+                }),
+            ))
+    }
+
+    fn label_spacer(&self) -> Div {
+        div().w(px(self.session.loop_label_width())).flex_none()
+    }
+
     fn typed_box(
         &self,
         id: impl Into<gpui::ElementId>,
@@ -1283,7 +1611,7 @@ impl DrumMachine {
             );
         }
         if let Some(f) = playhead {
-            lane = lane.child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD)));
+            lane = lane.child(self.playhead_at_frac(f, SeekLane::Song, cx));
         }
         let hint = if blocks.is_empty() {
             "arm Record (Ctrl+R) and play to record a pass"
@@ -1307,7 +1635,7 @@ impl DrumMachine {
                     .child(self.lane_tabs(cx))
                     .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint))),
             )
-            .child(self.ruler(total as u32))
+            .child(self.seekable_ruler(SeekLane::Song, self.ruler(total as u32), cx))
             .child(lane)
     }
 
@@ -1375,6 +1703,41 @@ impl Render for DrumMachine {
         for i in 0..self.session.pad_count() {
             columns = columns.child(self.column(i, cx));
         }
+        if self.session.pad_count() == 0 {
+            columns = columns.child(
+                div()
+                    .id("empty-kit")
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_md()
+                    .bg(rgb(PANEL))
+                    .child(div().text_sm().text_color(rgb(DIM)).child("No pads. Add a blank pad, a WAV, or a stock sound."))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .child(self.button("empty-add-pad", "+ Pad", false, BUTTON_ON, cx, |t, _| {
+                                let r = t.session.add_pad(None);
+                                t.session.note(r);
+                            }))
+                            .child(self.button("empty-add-wav", "+ Pad from WAV", false, BUTTON_ON, cx, |t, cx| t.add_pad_from_wav(cx)))
+                            .child(self.dropdown(
+                                "empty-add-stock",
+                                Menu::Stock,
+                                "+ Stock",
+                                drummachine_core::starter::stock_names().iter().map(|n| ((*n).to_string(), false)).collect(),
+                                cx,
+                                |t, i| {
+                                    let r = t.session.add_stock_pad(drummachine_core::starter::stock_names()[i]);
+                                    t.session.note(r);
+                                },
+                            )),
+                    ),
+            );
+        }
         let stretching = self.session.stretching();
         let message = match (self.session.message(), stretching) {
             (Some(m), 0) => m.to_string(),
@@ -1389,6 +1752,8 @@ impl Render for DrumMachine {
                 let k = &ev.keystroke;
                 if let Some(command) = this.session.key_down(&k.key, Self::mods(&k.modifiers), ev.is_held) {
                     this.run(command, cx);
+                } else if !ev.is_held {
+                    this.delete_selected_clip_key(&k.key, &k.modifiers);
                 }
                 cx.notify();
             }))
@@ -1415,7 +1780,15 @@ impl Render for DrumMachine {
                     if this.strip_drag.take().is_some() {
                         this.session.finish_loop_strip_resize();
                     }
+                    if this.arrangement_drag.take().is_some() {
+                        this.session.finish_arrangement_resize();
+                    }
+                    if this.label_drag.take().is_some() {
+                        this.session.finish_loop_label_resize();
+                    }
+                    this.playhead_drag = None;
                     this.finish_clip_drag();
+                    this.finish_bank_drag();
                     this.session.mouse_up();
                     cx.notify();
                 }),
@@ -1431,6 +1804,32 @@ impl Render for DrumMachine {
                         this.session.finish_loop_strip_resize();
                     }
                 }
+                if let Some((y0, h0)) = this.arrangement_drag {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.session.set_arrangement_height(h0 + f32::from(ev.position.y) - y0);
+                        cx.notify();
+                    } else {
+                        this.arrangement_drag = None;
+                        this.session.finish_arrangement_resize();
+                    }
+                }
+                if let Some((x0, w0)) = this.label_drag {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.session.set_loop_label_width(w0 + f32::from(ev.position.x) - x0);
+                        cx.notify();
+                    } else {
+                        this.label_drag = None;
+                        this.session.finish_loop_label_resize();
+                    }
+                }
+                if let Some((_, _)) = this.playhead_drag {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.seek_playhead(ev.position.x, ev.modifiers.shift);
+                        cx.notify();
+                    } else {
+                        this.playhead_drag = None;
+                    }
+                }
                 if this.bar_pressed && ev.pressed_button == Some(MouseButton::Left) {
                     this.bar_pressed = false;
                     window.start_window_move();
@@ -1443,6 +1842,7 @@ impl Render for DrumMachine {
             .bg(rgb(BG))
             .child(self.title_bar(cx))
             .child(self.header(cx))
+            .children(self.confirm_bar(cx))
             .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() })
             .child(div().flex_none().px_3().flex().flex_row().gap_2().child(div().flex_1().min_w_0().child(columns)).child(self.bank_panel(cx)))
             .children(self.conflict_bar(cx))
@@ -1453,7 +1853,7 @@ impl Render for DrumMachine {
             } else {
                 format!("{message}   ·   {}", self.status)
             }));
-        if !window.is_maximized() && matches!(window.window_decorations(), Decorations::Client { .. }) {
+        if !window.is_maximized() {
             for e in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right, Edge::TopLeft, Edge::TopRight, Edge::BottomLeft, Edge::BottomRight] {
                 root = root.child(self.edge(e, cx));
             }

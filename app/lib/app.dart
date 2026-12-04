@@ -132,6 +132,71 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     act(() => be.exportMix(path));
   }
 
+  Future<void> confirmClearArrangement(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Clear the arrangement?'),
+        content: const Text('Every clip is removed. Undo brings them back.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('confirm-clear-arrangement'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear arrangement'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) act(be.clearArrangement);
+  }
+
+  Future<void> confirmClearBank(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Clear the loop bank?'),
+        content: const Text(
+          'This also clears the arrangement (every saved loop and every clip). Undo brings them back.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('confirm-clear-bank'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear bank'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) act(be.clearBank);
+  }
+
+  Future<void> addStock(BuildContext context) async {
+    final names = be.stockNames();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => SimpleDialog(
+        title: const Text('Stock sound'),
+        children: [
+          for (final n in names)
+            SimpleDialogOption(
+              key: Key('stock-$n'),
+              onPressed: () => Navigator.pop(context, n),
+              child: Text(n),
+            ),
+        ],
+      ),
+    );
+    if (name != null) act(() => be.addStockPad(name));
+  }
+
   void openSheet(int pad) {
     sheetPad = pad;
     sheetExpanded = false;
@@ -164,6 +229,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       selected: sheetPad,
       onOpen: openSheet,
       onAdd: () => act(() => be.addPad()),
+      onAddStock: () => addStock(context),
       act: act,
     );
     final strip = LoopStrip(
@@ -186,6 +252,8 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onArrange: (id) => act(() => be.arrangeSaved(id)),
       onDelete: (id) => act(() => be.deleteSaved(id)),
       onRename: (id, name) => act(() => be.typeValue('saved', name, pad: id)),
+      onClear: () => confirmClearBank(context),
+      onMove: (id, to) => act(() => be.moveSaved(id, to)),
     );
     final arrangement = ArrangementLane(
       clips: clips,
@@ -193,6 +261,10 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onNudge: (i, by) => act(() => be.nudgeClip(i, by)),
       onRemoveClip: (i) => act(() => be.removeClip(i)),
       onPlayArrangement: () => act(() => be.setView('arrangement')),
+      onClear: () => confirmClearArrangement(context),
+      playheadBeats: snap.view == 'arrangement' ? snap.playheadBeats : -1,
+      onSeek: (beats, {toBar = false}) =>
+          act(() => be.seekBeats(beats, toBar: toBar)),
     );
     final panel = LoopPanel(
       key: const Key('loop-panel'),
@@ -397,6 +469,7 @@ bool sameSnapshot(Snapshot a, Snapshot b) =>
     a.armed == b.armed &&
     a.recording == b.recording &&
     a.playhead == b.playhead &&
+    a.playheadBeats == b.playheadBeats &&
     a.steps == b.steps &&
     a.beats == b.beats &&
     a.subdivision == b.subdivision &&

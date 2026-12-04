@@ -636,7 +636,9 @@ fn pad_count_changes_rebuild_the_keys() {
     assert_eq!(r.session.pad_key(11), Some("r"));
     r.session.set_pad_count(4).unwrap();
     assert_eq!(r.session.pad_key(4), None);
-    assert!(r.session.set_pad_count(0).is_err());
+    r.session.set_pad_count(0).unwrap();
+    assert_eq!(r.session.pad_count(), 0);
+    r.session.set_pad_count(4).unwrap();
     assert_eq!(r.session.pad_count(), 4);
     assert!(r.session.project().passes.is_empty());
     let _ = Hit::new(KeyId(0), 0);
@@ -1118,11 +1120,11 @@ fn removing_a_pad_takes_its_steps_and_hits_and_the_others_keep_their_keys_until_
     assert!(r.session.undo());
     assert_eq!(r.session.project(), &before);
     assert_eq!((0..8).map(|i| r.session.pad_key(i).unwrap().to_string()).collect::<Vec<_>>(), keys);
-    while r.session.pad_count() > 1 {
+    while r.session.pad_count() > 0 {
         r.session.remove_pad(0).unwrap();
     }
-    assert!(r.session.remove_pad(0).is_err());
-    assert_eq!(r.session.pad_count(), 1);
+    assert_eq!(r.session.pad_count(), 0);
+    r.session.project().validate().unwrap();
 }
 
 #[test]
@@ -1766,4 +1768,171 @@ fn a_tempo_from_the_session_transport_is_taken_while_following_and_is_not_an_und
     assert!(r.session.transport_tempo(9_999.0).unwrap());
     assert_eq!(r.session.bpm(), drummachine_core::time::Tempo::MAX_BPM, "held to the range");
     assert!(r.session.transport_tempo(f64::NAN).is_err());
+}
+
+#[test]
+fn a_clip_can_move_past_five_hundred_bars_and_arrangement_mode_plays_it() {
+    let mut r = rig(false);
+    let id = r.session.save_loop("Verse").unwrap();
+    r.session.arrange_saved(id).unwrap();
+    r.session.move_clip(0, 500).unwrap();
+    assert_eq!(r.session.arrangement_bars(), 501);
+    r.session.nudge_clip(0, 500).unwrap();
+    assert_eq!(r.session.arrangement_bars(), 1001);
+    r.session.set_view(View::Arrangement).unwrap();
+    assert_eq!(r.session.view(), View::Arrangement);
+    r.session.toggle_play();
+    assert!(r.session.is_playing());
+}
+
+#[test]
+fn a_new_project_is_the_starter_kit_and_clears_the_arrangement() {
+    let mut r = rig(false);
+    let id = r.session.save_loop("Verse").unwrap();
+    r.session.arrange_saved(id).unwrap();
+    r.session.set_bpm(140.0).unwrap();
+    assert!(r.session.is_dirty());
+    r.session.new_project().unwrap();
+    assert!(!r.session.is_dirty());
+    assert!(r.session.folder().is_none());
+    assert_eq!(r.session.pad_count(), 8);
+    assert_eq!(r.session.bpm(), 100.0);
+    assert_eq!(r.session.bars(), 1);
+    assert!(r.session.project().arrangement.is_empty());
+    assert!(r.session.project().passes.is_empty());
+    assert_eq!(r.session.message(), Some("Started a new project"));
+    assert!(!r.session.undo(), "starting new is not undone, like opening a file");
+}
+
+#[test]
+fn every_pad_can_go_and_a_stock_sound_or_a_blank_pad_fills_an_empty_kit() {
+    let mut r = rig(false);
+    while r.session.pad_count() > 0 {
+        r.session.remove_pad(0).unwrap();
+    }
+    assert_eq!(r.session.pad_count(), 0);
+    r.session.project().validate().unwrap();
+    r.session.toggle_play();
+    assert!(r.session.is_playing());
+    r.session.toggle_play();
+    let dir = std::env::temp_dir().join(format!("dm-empty-export-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let wav = dir.join("empty.wav");
+    r.session.export_mix(&wav).unwrap();
+    assert!(wav.is_file());
+    let _ = std::fs::remove_file(&wav);
+    let _ = std::fs::remove_dir(&dir);
+    let blank = r.session.add_pad(None).unwrap();
+    assert_eq!(blank, 0);
+    assert!(r.session.project().keys[0].instrument.is_none());
+    r.session.remove_pad(0).unwrap();
+    let kick = r.session.add_stock_pad("Kick").unwrap();
+    assert_eq!(kick, 0);
+    assert_eq!(r.session.pad_label(0), "Kick");
+    assert!(r.session.project().keys[0].instrument.is_some());
+    r.session.project().validate().unwrap();
+    assert!(r.session.add_stock_pad("no-such").is_err());
+}
+
+#[test]
+fn the_arrangement_height_is_remembered_in_settings() {
+    let mut r = rig(false);
+    assert_eq!(r.session.arrangement_height(), crate::layout::DEFAULT_ARRANGEMENT_HEIGHT);
+    r.session.set_arrangement_height(80.0);
+    assert_eq!(r.session.arrangement_height(), 80.0);
+    r.session.reset_arrangement_height();
+    assert_eq!(r.session.arrangement_height(), crate::layout::DEFAULT_ARRANGEMENT_HEIGHT);
+}
+
+#[test]
+fn clearing_the_arrangement_and_the_bank_is_one_undo_each() {
+    let mut r = rig(false);
+    let id = r.session.save_loop("Verse").unwrap();
+    r.session.arrange_saved(id).unwrap();
+    r.session.clear_arrangement().unwrap();
+    assert!(r.session.project().arrangement.is_empty());
+    assert_eq!(r.session.bank().len(), 1);
+    assert!(r.session.undo());
+    assert_eq!(r.session.arrangement_bars(), 1);
+    r.session.clear_bank().unwrap();
+    assert!(r.session.bank().is_empty());
+    assert!(r.session.project().arrangement.is_empty());
+    assert!(r.session.undo());
+    assert_eq!(r.session.bank().len(), 1);
+    assert_eq!(r.session.arrangement_bars(), 1);
+}
+
+#[test]
+fn the_loop_label_width_is_remembered_in_settings() {
+    let mut r = rig(false);
+    assert_eq!(r.session.loop_label_width(), crate::layout::DEFAULT_LABEL_WIDTH);
+    r.session.set_loop_label_width(120.0);
+    assert_eq!(r.session.loop_label_width(), 120.0);
+    r.session.reset_loop_label_width();
+    assert_eq!(r.session.loop_label_width(), crate::layout::DEFAULT_LABEL_WIDTH);
+}
+
+#[test]
+fn seeking_the_playhead_parks_it_and_play_starts_there() {
+    let mut r = rig(false);
+    r.session.set_bars(4).unwrap();
+    r.block(256);
+    let at = r.session.playhead_beats().unwrap();
+    assert!(at.abs() < 0.15, "starts at 0, got {at}");
+    r.session.seek_beats(4.4);
+    r.block(256);
+    let at = r.session.playhead_beats().unwrap();
+    assert!((at - 4.0).abs() < 0.15, "parked at beat 4, got {at}");
+    r.session.seek_beats_snapped(6.1, true);
+    r.block(256);
+    let at = r.session.playhead_beats().unwrap();
+    assert!((at - 8.0).abs() < 0.15, "snap to a bar, got {at}");
+    r.session.seek_beats(4.0);
+    r.block(256);
+    r.session.toggle_play();
+    r.run(1000);
+    let at = r.session.playhead_beats().unwrap();
+    assert!(at >= 4.0, "play continues from the seek, got {at}");
+    assert!(at < 8.0, "not from the start, got {at}");
+}
+
+#[test]
+fn seeking_while_playing_jumps_and_keeps_playing() {
+    let mut r = rig(false);
+    r.session.set_bars(4).unwrap();
+    r.session.toggle_play();
+    r.run(2000);
+    let before = r.session.playhead_beats().unwrap();
+    r.session.seek_beats(8.0);
+    r.block(256);
+    let at = r.session.playhead_beats().unwrap();
+    assert!((at - 8.0).abs() < 0.6, "jumped to beat 8, got {at} (was {before})");
+    assert!(r.session.is_playing());
+}
+
+#[test]
+fn a_seek_in_a_collab_session_is_a_locate_request() {
+    let mut r = rig(false);
+    r.session.set_external_transport(true);
+    r.session.seek_beats(3.2);
+    assert_eq!(r.session.take_locate_request(), Some(3.0));
+    assert_eq!(r.session.take_locate_request(), None);
+    assert_eq!(r.session.take_transport_request(), None);
+}
+
+#[test]
+fn reordering_the_bank_is_one_undo_and_leaves_clips_in_place() {
+    let mut r = rig(false);
+    let a = r.session.save_loop("A").unwrap();
+    let _b = r.session.save_loop("B").unwrap();
+    let c = r.session.save_loop("C").unwrap();
+    r.session.arrange_saved(a).unwrap();
+    r.session.move_saved(a, 2).unwrap();
+    assert_eq!(r.session.bank().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["B", "C", "A"]);
+    assert_eq!(r.session.project().arrangement.clips[0].saved, a);
+    assert!(r.session.undo());
+    assert_eq!(r.session.bank().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
+    assert_eq!(r.session.project().arrangement.clips[0].saved, a);
+    r.session.move_saved(c, 0).unwrap();
+    assert_eq!(r.session.bank().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["C", "A", "B"]);
 }

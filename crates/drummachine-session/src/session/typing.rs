@@ -99,7 +99,7 @@ impl Session {
             Field::Tempo => "a number such as 96 or 92.5".into(),
             Field::Bars => format!("a whole number of bars from 1 to {}", Loop::MAX_BARS),
             Field::Latency => format!("milliseconds from 0 to {MAX_LATENCY_MS}"),
-            Field::Pads => format!("a whole number of pads from 1 to {MAX_KEYS}"),
+            Field::Pads => format!("a whole number of pads from 0 to {MAX_KEYS}"),
             Field::Param { pad, index, name } => match self.param_range(pad, index, name) {
                 Some((min, max, _)) => format!("a number from {} to {}", number_text(min), number_text(max)),
                 None => "a number".into(),
@@ -263,11 +263,11 @@ impl Session {
                 });
             }
             Field::Pads => {
-                let n = value.clamp(1.0, MAX_KEYS as f64) as usize;
+                let n = value.clamp(0.0, MAX_KEYS as f64) as usize;
                 let before = self.pad_count();
                 if self.set_pad_count(n).is_ok() {
                     self.message = Some(match (n as f64 != value, n < before) {
-                        (true, _) => format!("Pads limited to {n} (allowed 1 to {MAX_KEYS})"),
+                        (true, _) => format!("Pads limited to {n} (allowed 0 to {MAX_KEYS})"),
                         (false, true) => format!("{n} pads: removed {} from the end (Undo brings them back)", before - n),
                         (false, false) => format!("{n} pads"),
                     });

@@ -1,9 +1,10 @@
 //! The loop bank (right of the loop strip and timeline) and the arrangement lane (R2b). The rules live in the session; this draws
 //! them and forwards clicks and drags.
 
-use super::{BG, BUTTON_ON, CLIP, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, STEP_OFF, TEXT, Tip};
+use super::{BG, BUTTON_ON, CLIP, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, STEP_OFF, SeekLane, TEXT, Tip};
 use drummachine_desktop::session::{Field, RecState, View};
-use gpui::{Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Styled, div, prelude::*, px, relative, rgb};
+use gpui::{Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Styled, div, prelude::*, px, rgb};
+use std::time::Duration;
 
 /// The bank panel's width.
 pub(super) const BANK_W: f32 = 240.0;
@@ -14,8 +15,12 @@ impl DrumMachine {
         let s = &self.session;
         let recording = matches!(s.rec_state(), RecState::Recording | RecState::Finishing);
         let mut list = div().id("bank-list").flex().flex_col().gap(px(3.0)).overflow_y_scroll().flex_1().min_h_0();
+        let drag = self.bank_drag;
         for (n, saved) in s.bank().iter().enumerate() {
             let id = saved.id;
+            if drag.is_some_and(|(_, hover)| hover == Some(n)) {
+                list = list.child(div().id(("bank-drop", n)).w_full().h(px(2.0)).bg(rgb(PLAYHEAD)));
+            }
             let tip = if recording {
                 "Put into the recording from the next bar, mixed with what plays"
             } else {
@@ -23,16 +28,42 @@ impl DrumMachine {
             };
             list = list.child(
                 div()
+                    .id(("bank-row", n))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap_1()
+                    .opacity(if drag.is_some_and(|(i, _)| i == id) { 0.5 } else { 1.0 })
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                        if let Some((i, hover)) = this.bank_drag
+                            && hover != Some(n)
+                        {
+                            this.bank_drag = Some((i, Some(n)));
+                            cx.notify();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .id(("bank-grip", n))
+                            .flex_none()
+                            .px_1()
+                            .cursor(CursorStyle::OpenHand)
+                            .text_xs()
+                            .text_color(rgb(DIM))
+                            .child("≡")
+                            .tooltip(|_, cx| cx.new(|_| Tip("Drag to reorder".into())).into())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.menu = None;
+                                    this.bank_drag = Some((id, Some(n)));
+                                    cx.notify();
+                                }),
+                            ),
+                    )
                     .child(if s.typed(Field::SavedName { id }).is_some() {
-                        // renaming: the name is a typed field (Enter applies, Escape cancels)
-                        self.typed_box(("saved-name", n), Field::SavedName { id }, saved.name.clone(), "", false, cx)
-                            .flex_1()
-                            .overflow_hidden()
-                            .into_any_element()
+                        self.name_field(("saved-name", n), Field::SavedName { id }, saved.name.clone(), cx).into_any_element()
                     } else {
                         self.button(
                             ("saved", n),
@@ -74,6 +105,20 @@ impl DrumMachine {
                     ),
             );
         }
+        if drag.is_some() {
+            let end = s.bank().len();
+            if drag.is_some_and(|(_, hover)| hover == Some(end)) {
+                list = list.child(div().id(("bank-drop", end)).w_full().h(px(2.0)).bg(rgb(PLAYHEAD)));
+            }
+            list = list.child(div().id("bank-drop-end").w_full().h(px(12.0)).on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                if let Some((i, hover)) = this.bank_drag
+                    && hover != Some(end)
+                {
+                    this.bank_drag = Some((i, Some(end)));
+                    cx.notify();
+                }
+            })));
+        }
         let hint =
             if s.bank().is_empty() { "Save the loop strip here; then click a saved loop to load it, or to put it into a recording" } else { "" };
         div()
@@ -87,32 +132,48 @@ impl DrumMachine {
             .bg(rgb(PANEL))
             .child(
                 div().flex().flex_row().items_center().justify_between().child(div().text_sm().text_color(rgb(TEXT)).child("Loop bank")).child(
-                    self.button("bank-save", "Save loop", false, BUTTON_ON, cx, |t, _| {
-                        let r = t.session.save_loop("").map(|_| ());
-                        t.session.note(r);
-                    })
-                    .tooltip(|_, cx| cx.new(|_| Tip("Save the loop strip to the bank".into())).into()),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            self.button("bank-save", "Save loop", false, BUTTON_ON, cx, |t, _| {
+                                let r = t.session.save_loop("").map(|_| ());
+                                t.session.note(r);
+                            })
+                            .tooltip(|_, cx| cx.new(|_| Tip("Save the loop strip to the bank".into())).into()),
+                        )
+                        .child(
+                            self.button("bank-clear", "Clear", false, BUTTON_ON, cx, |t, _| t.confirm = Some(super::Confirm::ClearBank))
+                                .tooltip(|_, cx| cx.new(|_| Tip("Clear the bank and the arrangement (Undo brings them back)".into())).into()),
+                        ),
                 ),
             )
             .children((!hint.is_empty()).then(|| div().text_xs().text_color(rgb(DIM)).child(hint)))
             .child(list)
     }
 
+    /// Pixels per arrangement bar at the current zoom (the lane scrolls; it is not squeezed to the window).
+    pub(super) fn arrangement_bar_px(&self) -> f32 {
+        (48.0 * self.arrangement_zoom).clamp(4.0, 160.0)
+    }
+
     /// The arrangement: saved loops lined up on bars. Drag a clip to move it; click one for its nudge and remove buttons.
+    /// The lane has no fixed length: it grows and scrolls as clips are placed or dragged past the end.
     pub(super) fn arrangement(&self, cx: &mut Context<Self>) -> Div {
         let s = &self.session;
         let clips = s.clip_blocks();
         let used = s.arrangement_bars();
-        let total = (used + 4).max(8);
         let dragging = self.clip_drag;
-        let playhead = (s.view() == View::Arrangement && s.selected_pass().is_none())
-            .then(|| s.playhead_beats())
-            .flatten()
-            .map(|b| (b / (f64::from(total) * 4.0)) as f32);
-        let mut lane = div().id("arrangement-lane").relative().h(px(34.0)).w_full().rounded_sm().bg(rgb(STEP_OFF));
-        // bar lines
+        let hover = dragging.and_then(|(_, b)| b).map(|b| u32::from(b).saturating_add(8));
+        let total = used.saturating_add(8).max(hover.unwrap_or(0)).max(16);
+        let bar_px = self.arrangement_bar_px();
+        let width = total as f32 * bar_px;
+        let playhead =
+            (s.view() == View::Arrangement && s.selected_pass().is_none()).then(|| s.playhead_beats()).flatten().map(|b| (b as f32 / 4.0) * bar_px);
+        let mut lane = div().id("arrangement-lane").relative().h(px(self.session.arrangement_height())).w(px(width)).rounded_sm().bg(rgb(STEP_OFF));
         for b in 0..total {
-            lane = lane.child(div().absolute().top_0().bottom_0().left(relative(f32::from(b) / f32::from(total))).w(px(1.0)).bg(rgb(LINE)));
+            lane = lane.child(div().absolute().top_0().bottom_0().left(px(b as f32 * bar_px)).w(px(1.0)).bg(rgb(LINE)));
         }
         for c in &clips {
             let index = c.index;
@@ -127,8 +188,8 @@ impl DrumMachine {
                     .absolute()
                     .top(px(2.0))
                     .bottom(px(2.0))
-                    .left(relative(f32::from(at) / f32::from(total)))
-                    .w(relative(f32::from(c.bars) / f32::from(total)))
+                    .left(px(f32::from(at) * bar_px))
+                    .w(px((f32::from(c.bars) * bar_px - 2.0).max(8.0)))
                     .rounded_sm()
                     .border_2()
                     .border_color(rgb(if picked { PLAYHEAD } else { BG }))
@@ -139,6 +200,14 @@ impl DrumMachine {
                     .text_xs()
                     .text_color(rgb(TEXT))
                     .cursor(CursorStyle::OpenHand)
+                    .tooltip({
+                        let tip = {
+                            let len = if c.bars == 1 { "1 bar".to_string() } else { format!("{} bars", c.bars) };
+                            format!("{}, {}, starts at bar {}", c.name, len, c.bar + 1)
+                        };
+                        move |_, cx| cx.new(|_| Tip(tip.clone().into())).into()
+                    })
+                    .tooltip_show_delay(Duration::from_millis(1500))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -152,30 +221,25 @@ impl DrumMachine {
                     .child(c.name.clone()),
             );
         }
-        // While a clip is dragged, a slot per bar on top says where it would go.
+        // While a clip is dragged, a slot per bar on top says where it would go; dragging past the end grows the lane.
         if dragging.is_some() {
             for b in 0..total {
-                lane = lane.child(
-                    div()
-                        .id(("slot", usize::from(b)))
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(relative(f32::from(b) / f32::from(total)))
-                        .w(relative(1.0 / f32::from(total)))
-                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                let bar = b as u16;
+                lane =
+                    lane.child(div().id(("slot", b as usize)).absolute().top_0().bottom_0().left(px(b as f32 * bar_px)).w(px(bar_px)).on_mouse_move(
+                        cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                             if let Some((i, to)) = this.clip_drag
-                                && to != Some(b)
+                                && to != Some(bar)
                             {
-                                this.clip_drag = Some((i, Some(b)));
+                                this.clip_drag = Some((i, Some(bar)));
                                 cx.notify();
                             }
-                        })),
-                );
+                        }),
+                    ));
             }
         }
-        if let Some(f) = playhead {
-            lane = lane.child(div().absolute().top_0().bottom_0().left(relative(f.clamp(0.0, 1.0))).w(px(2.0)).bg(rgb(PLAYHEAD)));
+        if let Some(x) = playhead {
+            lane = lane.child(self.playhead_at_px(x, SeekLane::Arrangement, cx));
         }
         let header = match self.clip_sel.and_then(|i| clips.iter().find(|c| c.index == i)) {
             Some(c) => {
@@ -210,7 +274,8 @@ impl DrumMachine {
                             t.session.note(r);
                         })
                         .text_xs()
-                        .py(px(0.0)),
+                        .py(px(0.0))
+                        .tooltip(|_, cx| cx.new(|_| Tip("Remove (Delete or Backspace; Undo brings it back)".into())).into()),
                     )
                     .child(self.button("clip-deselect", "Done", false, BUTTON_ON, cx, |t, _| t.clip_sel = None).text_xs().py(px(0.0)))
             }
@@ -220,6 +285,38 @@ impl DrumMachine {
                 format!("{used} bar{} · drag a clip to move it, click it to nudge or remove", if used == 1 { "" } else { "s" })
             }),
         };
+        let zoom = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .child(
+                self.button("arrangement-zoom-out", "−", false, BUTTON_ON, cx, |t, _| {
+                    t.arrangement_zoom = (t.arrangement_zoom / 1.25).max(0.1);
+                })
+                .text_xs()
+                .py(px(0.0)),
+            )
+            .child(
+                self.button("arrangement-zoom-in", "+", false, BUTTON_ON, cx, |t, _| {
+                    t.arrangement_zoom = (t.arrangement_zoom * 1.25).min(4.0);
+                })
+                .text_xs()
+                .py(px(0.0)),
+            );
+        let scroll = div().id("arrangement-scroll").w_full().overflow_x_scroll().child(
+            div()
+                .flex()
+                .flex_col()
+                .w(px(width))
+                .child(self.seekable_ruler(SeekLane::Arrangement, self.arrangement_ruler(total, bar_px), cx))
+                .child(lane),
+        );
+        let clear = self
+            .button("arrangement-clear", "Clear", false, BUTTON_ON, cx, |t, _| t.confirm = Some(super::Confirm::ClearArrangement))
+            .text_xs()
+            .py(px(0.0))
+            .tooltip(|_, cx| cx.new(|_| Tip("Clear every clip from the arrangement (Undo brings them back)".into())).into());
         div()
             .flex_none()
             .flex()
@@ -228,9 +325,39 @@ impl DrumMachine {
             .p_2()
             .rounded_md()
             .bg(rgb(PANEL))
-            .child(div().flex().flex_row().items_center().gap_2().child(self.lane_tabs(cx)).child(header))
-            .child(self.ruler(u32::from(total) * 4))
-            .child(lane)
+            .child(div().flex().flex_row().items_center().gap_2().child(self.lane_tabs(cx)).child(header).child(zoom).child(clear))
+            .child(scroll)
+            .child(self.arrangement_handle(cx))
+    }
+
+    fn arrangement_ruler(&self, bars: u32, bar_px: f32) -> impl IntoElement {
+        let step: u32 = if bars > 1024 {
+            16
+        } else if bars > 256 {
+            8
+        } else if bars > 64 {
+            4
+        } else {
+            1
+        };
+        let mut row = div().id("arrangement-ruler").flex().flex_row().h(px(16.0)).w(px(bars as f32 * bar_px));
+        for b in 0..bars {
+            let label = if b % step == 0 { format!("{}", b + 1) } else { String::new() };
+            row = row.child(
+                div()
+                    .w(px(bar_px))
+                    .flex_none()
+                    .h_full()
+                    .border_l_1()
+                    .border_color(rgb(LINE))
+                    .pl(px(2.0))
+                    .text_xs()
+                    .text_color(rgb(DIM))
+                    .overflow_hidden()
+                    .child(label),
+            );
+        }
+        row
     }
 
     /// Timeline | Arrangement: which lane the panel under the loop strip shows.
@@ -262,5 +389,21 @@ impl DrumMachine {
             self.session.note(r);
         }
         self.clip_drag = None;
+    }
+
+    /// Ends a bank-row drag: the saved loop moves to the drop index (one change for undo).
+    pub(super) fn finish_bank_drag(&mut self) {
+        if let Some((id, Some(to))) = self.bank_drag.take() {
+            let from = self.session.bank().iter().position(|s| s.id == id);
+            if let Some(from) = from {
+                let dest = if to > from { to.saturating_sub(1) } else { to };
+                let dest = dest.min(self.session.bank().len().saturating_sub(1));
+                if dest != from {
+                    let r = self.session.move_saved(id, dest);
+                    self.session.note(r);
+                }
+            }
+        }
+        self.bank_drag = None;
     }
 }

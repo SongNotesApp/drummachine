@@ -259,11 +259,12 @@ tap_label '^Loop 1 · [0-9]+ bars?$'
 check "a tap loads it onto the loop strip" msg 'Loaded "Loop 1" onto the loop strip'
 tap_label '^Loop 1$'
 tap_label '^A bar later$'
-check "the clip's sheet moves it a bar later" msg "Clip 1 starts on bar 2"
+check "the selected clip moves a bar later" msg "Clip 1 starts on bar 2"
 dpb=$(( $(ad shell wm density | tr -dc '0-9\n' | tail -1) * 44 / 160 ))   # one bar is 44 dp
 drag_label '^Loop 1$' $(( dpb * 2 + dpb / 5 ))
 check "dragging the clip two bars right moves it" msg "Clip 1 starts on bar 4"
 ui_shot 08a-clip-dragged
+tap_label '^Done$'
 tap_label '^Plays$'
 ui_shot 08b-bank
 tap_label '^Remove from the bank'

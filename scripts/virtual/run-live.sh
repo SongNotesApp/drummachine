@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs two drum machines (a host and a member of its live session) in a virtual X server only, never on the live desktop: env -i, a private XDG_RUNTIME_DIR, no inherited DISPLAY or
-# WAYLAND_DISPLAY, a private PipeWire with a null sink (nothing audible), openbox as the window manager.
+# WAYLAND_DISPLAY, a private PipeWire with a null sink (nothing audible), openbox as the window manager (scripts/virtual/openbox-rc.xml, no window frames).
 # Usage: scripts/virtual/run-live.sh OUT_DIR    (CARGO_TARGET_DIR must hold the debug or release build; PROFILE=release picks release)
 # Variables: FAKE_DESKTOP sets XDG_CURRENT_DESKTOP (for the tiling controls), BUFFER sets the device buffer in frames, TAPS the latency taps.
 set -euo pipefail

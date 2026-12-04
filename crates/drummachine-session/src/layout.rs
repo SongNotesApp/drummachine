@@ -36,6 +36,24 @@ pub fn clamp_strip_height(h: f32) -> f32 {
     if h.is_nan() { STRIP_MIN } else { h.clamp(STRIP_MIN, STRIP_MAX) }
 }
 
+/// The default, smallest and largest height of the arrangement lane (the same kind of drag as the loop strip).
+pub const DEFAULT_ARRANGEMENT_HEIGHT: f32 = 34.0;
+pub const ARRANGEMENT_MIN: f32 = 28.0;
+pub const ARRANGEMENT_MAX: f32 = 640.0;
+
+pub fn clamp_arrangement_height(h: f32) -> f32 {
+    if h.is_nan() { ARRANGEMENT_MIN } else { h.clamp(ARRANGEMENT_MIN, ARRANGEMENT_MAX) }
+}
+
+/// The loop-strip pad label column: default, smallest and largest width.
+pub const DEFAULT_LABEL_WIDTH: f32 = 84.0;
+pub const LABEL_WIDTH_MIN: f32 = 48.0;
+pub const LABEL_WIDTH_MAX: f32 = 280.0;
+
+pub fn clamp_label_width(w: f32) -> f32 {
+    if w.is_nan() { LABEL_WIDTH_MIN } else { w.clamp(LABEL_WIDTH_MIN, LABEL_WIDTH_MAX) }
+}
+
 /// The beat ruler labels: a bar number on the first beat of each bar of four, nothing on the others.
 pub fn beat_labels(beats: u32) -> Vec<Option<String>> {
     (0..beats).map(|b| (b % BEATS_PER_BAR == 0).then(|| (b / BEATS_PER_BAR + 1).to_string())).collect()
