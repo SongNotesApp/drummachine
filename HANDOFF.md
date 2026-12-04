@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-03: drive-app.sh fixed
+
+- 38 of 53 checks were failing on old positions and controls. Positions now live in `scripts/virtual/app-coords.sh` (pad 1, Undo, Key chip, Follow tempo, the tempo field, Export, the format list, the strip grip). Undo expects "Undid the recorded pass" then "Nothing to undo"; the format is picked from the list (`FORMAT_STEP` 26 px per line); the strip is dragged up 70 and down 60 so the grip stays in the window for the double click.
+- Changed checks: presses measured at least 3 (the probe only counts a press when the poll comes within 1.5 blocks: 5 of 30 here, idle box); the stretch check no longer needs to see it pending (0 lines here: it finishes between logs) but needs nothing left pending and a stretched peak different from the plain one (10423 against 11098).
+- Run: `CARGO_TARGET_DIR=/mnt/ext1/cargo-target-wb scripts/virtual/run-app.sh ~/logs/app2`, 53 of 53. Run it with nothing heavy alongside (the emulator made the latency numbers worse).
+
 ## 2026-12-03: the window applies Tempo messages
 
 - Before: `Incoming::Transport` with a `Tempo` only logged "this window keeps its project's tempo". Now `Session::transport_tempo(bpm)` sets it (held to 20 to 400, a recording in progress discarded as for any tempo change, the scene resynced) without the read-only refusal and without an undo entry: a follower's project belongs to the host, and the host's next project carries its tempo anyway. The collab path (`suite::Step::Tempo`) uses it too instead of `set_bpm`, so a session tempo is no longer an undo step in the window.
