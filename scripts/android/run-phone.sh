@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The P7 check on a headless emulator (or a phone over USB): the phone panels driven through the real app and engine.
 # Portrait: bars, steps per bar, undo, the pad sheet (long press, a typed name and plugin value, a switch, Hold pad), Edit pads (add a
-# pad), a recorded pass muted from the timeline page, the loop bank and the arrangement (R2b, a saved loop renamed, a clip dragged), the collaborators slide-over and
+# pad), a recorded pass muted from the timeline (at the top), the loop bank and the arrangement (R2b, a saved loop renamed, a clip dragged), the collaborators slide-over and
 # the lock. Then landscape (the rail and a
 # slide-over with live pads), a tablet-sized screen (wm size), and the project after a force stop. Each step is checked against
 # the app's status messages in logcat ("DM message: ...") and leaves a screenshot.
@@ -114,6 +114,7 @@ set_field() {
   for _ in $(seq 12); do ad shell input keyevent KEYCODE_DEL; done
   ui_type "$1"
   tap_label '^Set$'
+  ui_hide_keyboard
 }
 # type_into REGEX TEXT: taps the value whose label matches to open its dialog (again if a tap lands while the screen is
 # still settling), then types TEXT and presses Set.
@@ -212,7 +213,7 @@ tap_label '^Show menu$'
 tap_label '^Edit pads$'
 stop_at edit
 
-say "-- record a pass, select it, then mute it from its menu on the timeline page"
+say "-- record a pass, select it, then mute it from its menu on the timeline at the top"
 kick=$(ui_wait '^Kick$' 10); kx=${kick%|*}; kx=${kx##*|}; ky=${kick##*|}
 play=$(ui_wait '^Play$' 10); px=${play%|*}; px=${px##*|}; py=${play##*|}
 tap_label '^Arm recording$'
@@ -225,8 +226,7 @@ check "a pass is recorded" msg "Recorded pass 1" 20
 tap_label '^Disarm$'
 # Stop ends the recording in progress (a paused one stays open, and a pass cannot be selected while one is)
 tap_label '^Stop$'
-tap_label '^Timeline$'
-check "the timeline page shows the pass" seen '^1 / [0-9]+ hits'
+check "the timeline at the top shows the pass" seen '^1 / [0-9]+ hits'
 ui_shot 07-timeline
 tap_label '^1 / [0-9]+ hits'
 check "a tap selects the pass" msg "Pass 1 selected: it plays alone"
@@ -234,7 +234,6 @@ check "the timeline marks it" seen '^1 \(selected\) / [0-9]+ hits'
 tap_label '^Loop$'
 check "the loop strip says it is editing the pass" seen '^Editing pass 1'
 ui_shot 07b-pass-selected
-tap_label '^Timeline$'
 tap_label '^1 \(selected\) / [0-9]+ hits'
 check "a tap on the selected pass clears it" msg "No pass selected"
 long_press '^1 / [0-9]+ hits'

@@ -4,38 +4,29 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:drummachine_app/backend.dart';
 import 'package:drummachine_app/ui/fields.dart';
 
-/// The loop bank and the arrangement (R2b), the third page under the pads. Save loop copies the loop strip into the bank. A tap on
-/// a saved loop loads it onto the strip, or, while recording, puts it into the recording from the next bar (mixed with what
-/// plays). + lines it up at the end of the arrangement; a sideways drag moves a clip, and a tap on one moves it a bar either way or removes it. Every change
-/// can be undone and is saved with the project.
+/// The loop bank, a page under the pads. Save loop copies the loop strip into the bank. A tap on a saved loop loads it onto the
+/// strip, or, while recording, puts it into the recording from the next bar (mixed with what plays). + lines it up at the end of
+/// the arrangement (the lane itself sits at the top of the main layout, above the pads). Every change can be undone and is saved
+/// with the project.
 class BankPage extends StatelessWidget {
   const BankPage({
     super.key,
     required this.bank,
-    required this.clips,
     required this.recording,
-    required this.arrangementPlays,
     required this.onSave,
     required this.onTap,
     required this.onArrange,
     required this.onDelete,
     required this.onRename,
-    required this.onNudge,
-    required this.onRemoveClip,
-    required this.onPlayArrangement,
   });
   final List<SavedInfo> bank;
-  final List<ClipInfo> clips;
-  final bool recording, arrangementPlays;
-  final VoidCallback onSave, onPlayArrangement;
+  final bool recording;
+  final VoidCallback onSave;
   final void Function(int id) onTap, onArrange, onDelete;
   final void Function(int id, String name) onRename;
-  final void Function(int index, int by) onNudge;
-  final void Function(int index) onRemoveClip;
 
   @override
   Widget build(BuildContext context) {
-    final used = clips.fold<int>(0, (m, c) => c.bar + c.bars > m ? c.bar + c.bars : m);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -80,17 +71,48 @@ class BankPage extends StatelessWidget {
                     ),
                 ]),
         ),
-        Row(children: [
+      ]),
+    );
+  }
+}
+
+/// The arrangement lane, at the top of the main layout (above the pads, the loop strip and the loop bank). A sideways drag moves a clip; a tap on one moves it a bar either way or removes it.
+class ArrangementLane extends StatelessWidget {
+  const ArrangementLane({
+    super.key,
+    required this.clips,
+    required this.arrangementPlays,
+    required this.onNudge,
+    required this.onRemoveClip,
+    required this.onPlayArrangement,
+  });
+  final List<ClipInfo> clips;
+  final bool arrangementPlays;
+  final VoidCallback onPlayArrangement;
+  final void Function(int index, int by) onNudge;
+  final void Function(int index) onRemoveClip;
+
+  @override
+  Widget build(BuildContext context) {
+    final used = clips.fold<int>(0, (m, c) => c.bar + c.bars > m ? c.bar + c.bars : m);
+    return Padding(
+      key: const Key('arrangement-lane'),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 20,
+          child: Row(children: [
           Expanded(child: Text(clips.isEmpty ? 'Arrangement: empty' : 'Arrangement · $used bar${used == 1 ? '' : 's'}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kTextDim))),
           TextButton.icon(
             key: const Key('play-arrangement'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
             onPressed: clips.isEmpty ? null : onPlayArrangement,
             icon: Icon(arrangementPlays ? Icons.check : Icons.queue_music, size: 16),
             label: const Text('Plays'),
           ),
         ]),
-        SizedBox(
-          height: 40,
+        ),
+        Expanded(
           child: LayoutBuilder(builder: (context, box) {
             const perBar = 44.0;
             final width = (used + 2) * perBar;

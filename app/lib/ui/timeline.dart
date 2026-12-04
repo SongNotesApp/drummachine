@@ -14,8 +14,8 @@ class TimelinePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const Key('timeline'),
-      margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-      padding: const EdgeInsets.all(8),
+      margin: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(10)),
       child: blocks.isEmpty
           ? const Center(child: Text('No passes yet: arm record and play to record one.', style: TextStyle(color: kTextDim)))
@@ -76,11 +76,10 @@ class TimelinePage extends StatelessWidget {
   }
 }
 
-/// The panel under the pads: the loop strip, the timeline and the loop bank (with the arrangement) as three pages with dots. Swiping works only inside the panel, so it
-/// never competes with the pads. On a tablet both show at once instead ([both]).
+/// The panel under the pads: the loop strip and the loop bank as pages with dots (the pass timeline and the arrangement lane sit at the top of the main layout, above the pads). Swiping works only inside the panel, so it never competes with the pads. On a tablet both pages show at once instead ([both]).
 class LoopPanel extends StatefulWidget {
-  const LoopPanel({super.key, required this.strip, required this.timeline, required this.bank, this.both = false, this.horizontal = false});
-  final Widget strip, timeline, bank;
+  const LoopPanel({super.key, required this.strip, required this.bank, this.both = false, this.horizontal = false});
+  final Widget strip, bank;
   final bool both, horizontal;
 
   @override
@@ -100,7 +99,7 @@ class _LoopPanelState extends State<LoopPanel> {
   @override
   Widget build(BuildContext context) {
     if (widget.both) {
-      final kids = [Expanded(flex: 3, child: widget.strip), Expanded(flex: 2, child: widget.timeline), Expanded(flex: 2, child: widget.bank)];
+      final kids = [Expanded(flex: 3, child: widget.strip), Expanded(flex: 2, child: widget.bank)];
       return widget.horizontal ? Row(children: kids) : Column(children: kids);
     }
     return Column(children: [
@@ -109,11 +108,11 @@ class _LoopPanelState extends State<LoopPanel> {
           key: const Key('loop-pages'),
           controller: controller,
           onPageChanged: (p) => setState(() => page = p),
-          children: [widget.strip, widget.timeline, widget.bank],
+          children: [widget.strip, widget.bank],
         ),
       ),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (final (i, label) in [(0, 'Loop'), (1, 'Timeline'), (2, 'Bank')])
+        for (final (i, label) in [(0, 'Loop'), (1, 'Bank')])
           GestureDetector(
             key: Key('page-$i'),
             onTap: () => controller.animateToPage(i, duration: const Duration(milliseconds: 200), curve: Curves.easeOut),

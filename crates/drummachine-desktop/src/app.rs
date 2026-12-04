@@ -1,4 +1,4 @@
-//! The GPUI view: a chromeless window with a header, the pad columns, the loop strip, the timeline and a status line. It forwards events
+//! The GPUI view: a chromeless window with a header, the timeline (or arrangement) at the top, the pad columns, the loop strip and a status line. It forwards events
 //! to the [`Session`] and draws what the session says; the rules it follows are in the library and tested there.
 
 use crate::live::Collab;
@@ -1443,11 +1443,11 @@ impl Render for DrumMachine {
             .bg(rgb(BG))
             .child(self.title_bar(cx))
             .child(self.header(cx))
+            .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() })
             .child(div().flex_none().px_3().flex().flex_row().gap_2().child(div().flex_1().min_w_0().child(columns)).child(self.bank_panel(cx)))
             .children(self.conflict_bar(cx))
             .children(self.panel_view(cx))
             .child(self.loop_strip(cx))
-            .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() })
             .child(div().flex_none().px_3().pb_2().text_sm().text_color(rgb(DIM)).child(if message.is_empty() {
                 self.status.to_string()
             } else {

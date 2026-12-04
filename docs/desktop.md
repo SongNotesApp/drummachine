@@ -35,7 +35,7 @@ Click the BPM number in the header and type a tempo (digits and one point); Ente
 
 ## The loop strip height
 
-Drag the grip under the loop strip rows to change their height (the rows scroll when they do not all fit); double click the grip to go back to showing every pad row. The height is saved in the settings file (`loop_strip_height`) when you let go, and it is kept between runs. The default window is 1100 by 830 so the strip, the timeline and the status line all fit with the starter kit's eight pads.
+Drag the grip under the loop strip rows to change their height (the rows scroll when they do not all fit); double click the grip to go back to showing every pad row. The height is saved in the settings file (`loop_strip_height`) when you let go, and it is kept between runs. The default window is 1100 by 830 so the timeline (at the top), the pads, the strip and the status line all fit with the starter kit's eight pads.
 
 ## The output warning
 
@@ -47,7 +47,7 @@ Export (header, or Ctrl+E) writes the format the file name's extension asks for:
 
 ## What is on screen
 
-Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, the format list); what plays (Loop, Newest pass, Song); Snap (on, the grid list, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, which can be typed, with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the loop strip (Bars, Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the timeline strip; the status line.
+Header (Play/Pause, Stop, Rec, Undo, tempo, Open, Save, Export, the format list); what plays (Loop, Newest pass, Song); Snap (on, the grid list, Snap again, Commit), Overdub or Replace and the recording delay; a column per pad (name, which can be typed, with a ✕ to remove the pad, waveform, pad button, key chip, step stepper, Load and Export sound, gate toggle, plugin chips and panel); a conflict bar when a chosen key is taken; the timeline of recorded passes (or the arrangement lane), at the top, above the pads, with Timeline and Arrangement tabs; the loop strip (Bars, Steps per bar, the pad count with + Pad and + Pad from WAV, then a row per pad with a cell per step, click to toggle a step) with a ruler; the status line.
 Shortcuts: Ctrl+R arms recording, Ctrl+Z undoes the newest change, Ctrl+S, Ctrl+O, Ctrl+E (save, open, export), Space, Up and Down (tempo), Escape.
 Click a pad's key chip and press a key to rebind it; a key another pad has asks to swap or take it; Escape cancels. Bindings are saved in the local settings.
 

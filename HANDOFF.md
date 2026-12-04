@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-04: timeline and arrangement at the top
+
+- Desktop: in `render`, the timeline / arrangement slot moves to just under the header, above the pad columns and the loop bank. Tabs, pass editing, clip dragging and Undo are unchanged.
+- Phone: `TimelinePage` and `ArrangementLane` sit in a top band above the pads; `LoopPanel` is Loop and Bank only (two pages, both at once on a tablet). Bank page keeps Save / load / + / rename / delete. A height budget keeps pads at least 72 dp (grid padding included) and leaves the panel enough room for the strip; the lanes shrink first on a short screen.
+- Drivers: `app-coords.sh` and the other virtual coord files, plus `run-phone.sh` (no Timeline page tap; the pass is already visible at the top). Widget tests cover "timeline and arrangement above the pads".
+
 ## 2026-12-04: per-app launcher icon (drum machine)
 
 - `branding/icon.svg` is this app's icon (ink rounded square, logo F's smooth jade `#00C8A0` to cobalt `#0A5FD0` ring with a magenta `#FF1070` inner stripe, a 2x2 pad grid in magenta and yellow `#FFE600`). `logo-white.svg` / `logo-black.svg` keep the shared note-in-the-ring mark, now drawn with the same F ring.

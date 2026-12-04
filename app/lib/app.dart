@@ -14,7 +14,7 @@ import 'package:drummachine_app/ui/transport.dart';
 import 'package:drummachine_app/theme/theme.dart';
 
 /// The phone UI: a big multitouch pad grid first, a compact transport (a bar on top, a rail on the left in landscape), and the loop
-/// strip, timeline and loop bank as a panel under the pads (three pages; all at once on a tablet). The pad sheet and the collaborators
+/// pass timeline and arrangement lane at the top, above the pads, then the loop strip and loop bank as a panel under the pads (two pages; all at once on a tablet). The pad sheet and the collaborators
 /// slide-over open on demand.
 class DrumApp extends StatelessWidget {
   const DrumApp({super.key, required this.backend, this.exportDir = ''});
@@ -33,7 +33,12 @@ class DrumApp extends StatelessWidget {
 }
 
 class DrumScreen extends StatefulWidget {
-  const DrumScreen({super.key, required this.backend, this.exportDir = '', this.pollInterval = const Duration(milliseconds: 33)});
+  const DrumScreen({
+    super.key,
+    required this.backend,
+    this.exportDir = '',
+    this.pollInterval = const Duration(milliseconds: 33),
+  });
   final DrumBackend backend;
   final String exportDir;
   final Duration pollInterval;
@@ -78,7 +83,8 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   /// Leaving the app lets go of every pad and saves the project (the system may end the process in the background).
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       be.releaseAll();
       if (state == AppLifecycleState.paused) be.saveProject();
     }
@@ -98,7 +104,13 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     final sv = be.bank();
     final cl = be.arrangement();
     // Redraw only when something changed: an idle screen stays idle (less battery, and uiautomator can read it).
-    if (mounted && !(sameSnapshot(s, snap) && listEquals(b, blocks) && listEquals(sv, saved) && listEquals(cl, clips) && pad == sheetPad && sameDetail(d, detail))) {
+    if (mounted &&
+        !(sameSnapshot(s, snap) &&
+            listEquals(b, blocks) &&
+            listEquals(sv, saved) &&
+            listEquals(cl, clips) &&
+            pad == sheetPad &&
+            sameDetail(d, detail))) {
       setState(() {
         snap = s;
         blocks = b;
@@ -127,9 +139,9 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   }
 
   void closeSheet() => setState(() {
-        sheetPad = null;
-        detail = null;
-      });
+    sheetPad = null;
+    detail = null;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +152,9 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     final n = snap.pads.length + (editPads ? 1 : 0);
     final perBank = tablet ? 32 : 16;
     final shown = n < perBank ? n : perBank;
-    final columns = tablet ? (shown <= 16 ? 4 : 8) : (landscape ? (shown <= 8 ? 4 : 8) : (shown <= 8 ? 2 : 4));
+    final columns = tablet
+        ? (shown <= 16 ? 4 : 8)
+        : (landscape ? (shown <= 8 ? 4 : 8) : (shown <= 8 ? 2 : 4));
     final pads = PadGrid(
       backend: be,
       snap: snap,
@@ -152,23 +166,41 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onAdd: () => act(() => be.addPad()),
       act: act,
     );
-    final strip = LoopStrip(snap: snap, rowHeight: landscape && !tablet ? 26 : 34, onToggle: (p, s) => act(() => be.toggleStep(p, s)), onClone: (b) => act(() => be.cloneBar(b)));
-    final timeline = TimelinePage(blocks: blocks, onSelect: (id) => act(() => be.selectPass(id)), onMute: (id) => act(() => be.togglePassMuted(id)), onRemove: (id) => act(() => be.deletePass(id)));
+    final strip = LoopStrip(
+      snap: snap,
+      rowHeight: landscape && !tablet ? 26 : 34,
+      onToggle: (p, s) => act(() => be.toggleStep(p, s)),
+      onClone: (b) => act(() => be.cloneBar(b)),
+    );
+    final timeline = TimelinePage(
+      blocks: blocks,
+      onSelect: (id) => act(() => be.selectPass(id)),
+      onMute: (id) => act(() => be.togglePassMuted(id)),
+      onRemove: (id) => act(() => be.deletePass(id)),
+    );
     final bank = BankPage(
       bank: saved,
-      clips: clips,
       recording: snap.recording,
-      arrangementPlays: snap.view == 'arrangement',
       onSave: () => act(() => be.saveLoop('')),
       onTap: (id) => act(() => be.clickSaved(id)),
       onArrange: (id) => act(() => be.arrangeSaved(id)),
       onDelete: (id) => act(() => be.deleteSaved(id)),
       onRename: (id, name) => act(() => be.typeValue('saved', name, pad: id)),
+    );
+    final arrangement = ArrangementLane(
+      clips: clips,
+      arrangementPlays: snap.view == 'arrangement',
       onNudge: (i, by) => act(() => be.nudgeClip(i, by)),
       onRemoveClip: (i) => act(() => be.removeClip(i)),
       onPlayArrangement: () => act(() => be.setView('arrangement')),
     );
-    final panel = LoopPanel(strip: strip, timeline: timeline, bank: bank, both: tablet, horizontal: tablet && landscape);
+    final panel = LoopPanel(
+      key: const Key('loop-panel'),
+      strip: strip,
+      bank: bank,
+      both: tablet,
+      horizontal: tablet && landscape,
+    );
     final transport = TransportBar(
       be: be,
       snap: snap,
@@ -182,20 +214,82 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       vertical: landscape && !tablet,
     );
     final permanentPeople = tablet && landscape;
-    final collaborators = CollaboratorsPanel(status: be.collabStatus(), onClose: permanentPeople ? null : () => setState(() => people = false));
+    final collaborators = CollaboratorsPanel(
+      status: be.collabStatus(),
+      onClose: permanentPeople ? null : () => setState(() => people = false),
+    );
+
+    final padRows = (shown / columns).ceil().clamp(1, 8);
+    // Lanes sit at the top; pads stay at least 72 dp on the short side; the panel keeps enough height for the loop strip.
+    Widget stacked(double height) {
+      const minRow = 72.0;
+      final minPads = 12 + padRows * (minRow + 8);
+      final minPanel = (landscape && !tablet) ? 120.0 : 176.0;
+      const wantLanes = 104.0;
+      // Keep the same three children on every pass so the loop panel's page (and other state) is not thrown away when
+      // the keyboard or a first layout pass shrinks the height. Never give SizedBox a negative height.
+      var h = height;
+      if (!h.isFinite || h < 0) h = 0;
+      var lanesH = wantLanes;
+      var panelH = minPanel;
+      var padsH = h - lanesH - panelH;
+      if (padsH < minPads) {
+        padsH = minPads;
+        lanesH = (h - padsH - minPanel).clamp(0.0, wantLanes);
+        panelH = h - lanesH - padsH;
+        if (panelH < 80) {
+          panelH = 80.0.clamp(0.0, h);
+          lanesH = (h - minPads - panelH).clamp(0.0, wantLanes);
+          padsH = h - lanesH - panelH;
+        }
+      }
+      lanesH = lanesH.clamp(0.0, h);
+      padsH = padsH.clamp(0.0, h);
+      panelH = (h - lanesH - padsH).clamp(0.0, h);
+      return Column(
+        children: [
+          SizedBox(
+            height: lanesH,
+            child: Column(
+              children: [
+                Expanded(flex: 5, child: timeline),
+                Expanded(flex: 4, child: arrangement),
+              ],
+            ),
+          ),
+          SizedBox(height: padsH, child: pads),
+          SizedBox(height: panelH, child: panel),
+        ],
+      );
+    }
 
     Widget body;
     if (landscape && !tablet) {
-      body = Row(children: [
-        transport,
-        Expanded(child: Column(children: [Expanded(flex: 5, child: pads), Expanded(flex: 3, child: panel)])),
-      ]);
+      body = Row(
+        children: [
+          transport,
+          Expanded(
+            child: LayoutBuilder(builder: (_, box) => stacked(box.maxHeight)),
+          ),
+        ],
+      );
     } else {
-      final main = Column(children: [Expanded(flex: 5, child: pads), Expanded(flex: 3, child: panel)]);
-      body = Column(children: [
-        transport,
-        Expanded(child: permanentPeople ? Row(children: [Expanded(child: main), SizedBox(width: 300, child: collaborators)]) : main),
-      ]);
+      final main = LayoutBuilder(builder: (_, box) => stacked(box.maxHeight));
+      body = Column(
+        children: [
+          transport,
+          Expanded(
+            child: permanentPeople
+                ? Row(
+                    children: [
+                      Expanded(child: main),
+                      SizedBox(width: 300, child: collaborators),
+                    ],
+                  )
+                : main,
+          ),
+        ],
+      );
     }
 
     final sheet = sheetPad == null
@@ -215,25 +309,59 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     final blocking = !landscape && !tablet;
     return Scaffold(
       body: SafeArea(
-        child: Column(children: [
-          Expanded(
-            child: LayoutBuilder(builder: (context, box) {
-              return Stack(children: [
-                Positioned.fill(child: body),
-                if (sheet != null)
-                  if (!landscape && !tablet)
-                    Positioned(left: 0, right: 0, bottom: 0, height: box.maxHeight * (sheetExpanded ? 0.92 : 0.5), child: sheet)
-                  else
-                    Positioned(right: 0, top: 0, bottom: 0, width: tablet ? 380 : box.maxWidth * 0.45, child: sheet),
-                if (people && !permanentPeople) ...[
-                  if (blocking) Positioned.fill(child: ModalBarrier(key: const Key('people-barrier'), color: Colors.black54, onDismiss: () => setState(() => people = false))),
-                  Positioned(right: 0, top: 0, bottom: 0, width: box.maxWidth * (blocking ? 0.85 : (tablet ? 0.4 : 0.4)), child: collaborators),
-                ],
-              ]);
-            }),
-          ),
-          StatusLine(snap: snap),
-        ]),
+        child: Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  return Stack(
+                    children: [
+                      Positioned.fill(child: body),
+                      if (sheet != null)
+                        if (!landscape && !tablet)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height:
+                                box.maxHeight * (sheetExpanded ? 0.92 : 0.5),
+                            child: sheet,
+                          )
+                        else
+                          Positioned(
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: tablet ? 380 : box.maxWidth * 0.45,
+                            child: sheet,
+                          ),
+                      if (people && !permanentPeople) ...[
+                        if (blocking)
+                          Positioned.fill(
+                            child: ModalBarrier(
+                              key: const Key('people-barrier'),
+                              color: Colors.black54,
+                              onDismiss: () => setState(() => people = false),
+                            ),
+                          ),
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          bottom: 0,
+                          width:
+                              box.maxWidth *
+                              (blocking ? 0.85 : (tablet ? 0.4 : 0.4)),
+                          child: collaborators,
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+            StatusLine(snap: snap),
+          ],
+        ),
       ),
     );
   }
@@ -246,10 +374,18 @@ class StatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ro = snap.readOnly.isEmpty ? '' : 'Read only: ${snap.readOnly}  ·  ';
-    final text = snap.message.isEmpty ? '$ro${snap.audio}' : '$ro${snap.message}  ·  ${snap.audio}';
+    final text = snap.message.isEmpty
+        ? '$ro${snap.audio}'
+        : '$ro${snap.message}  ·  ${snap.audio}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Text(text, key: const Key('status'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kTextDim)),
+      child: Text(
+        text,
+        key: const Key('status'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, color: kTextDim),
+      ),
     );
   }
 }
@@ -283,14 +419,28 @@ bool sameSnapshot(Snapshot a, Snapshot b) =>
 /// Whether two pad details draw the same.
 bool sameDetail(PadDetail? a, PadDetail? b) {
   if (a == null || b == null) return a == b;
-  if (a.label != b.label || a.gate != b.gate || a.follows != b.follows || a.hasSound != b.hasSound || a.auditioning != b.auditioning) return false;
-  if (!listEquals(a.peaks, b.peaks) || a.plugins.length != b.plugins.length) return false;
+  if (a.label != b.label ||
+      a.gate != b.gate ||
+      a.follows != b.follows ||
+      a.hasSound != b.hasSound ||
+      a.auditioning != b.auditioning)
+    return false;
+  if (!listEquals(a.peaks, b.peaks) || a.plugins.length != b.plugins.length)
+    return false;
   for (var i = 0; i < a.plugins.length; i++) {
     final (p, q) = (a.plugins[i], b.plugins[i]);
-    if (p.id != q.id || p.bypass != q.bypass || p.params.length != q.params.length) return false;
+    if (p.id != q.id ||
+        p.bypass != q.bypass ||
+        p.params.length != q.params.length)
+      return false;
     for (var j = 0; j < p.params.length; j++) {
       final (x, y) = (p.params[j], q.params[j]);
-      if (x.name != y.name || x.number != y.number || x.text != y.text || x.on_ != y.on_ || x.choice != y.choice) return false;
+      if (x.name != y.name ||
+          x.number != y.number ||
+          x.text != y.text ||
+          x.on_ != y.on_ ||
+          x.choice != y.choice)
+        return false;
     }
   }
   return true;

@@ -431,7 +431,7 @@ void main() {
 
   testWidgets('the bank page saves loops, taps them, lines them up on the arrangement and moves a clip', (tester) async {
     final be = await pump(tester);
-    await tester.tap(find.byKey(const Key('page-2')));
+    await tester.tap(find.byKey(const Key('page-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bank-save')));
     await tester.pump(const Duration(milliseconds: 50));
@@ -623,13 +623,13 @@ void main() {
     expect(find.byKey(const Key('pad-sheet')), findsNothing);
   });
 
-  testWidgets('the timeline page: swipe to it, tap a pass to select it, long-press to mute or remove it', (tester) async {
+  testWidgets('the timeline sits at the top, above the pads: tap a pass to select it, long-press to mute or remove it', (tester) async {
     final be = await pump(tester);
-    expect(find.byKey(const Key('timeline')), findsNothing, reason: 'the loop page shows first');
-    be.passes.addAll([PassBlock(id: 1, start: 0, beats: 4, muted: false, hits: 5, selected: false), PassBlock(id: 2, start: 4, beats: 4, muted: true, hits: 3, selected: false)]);
-    await tester.fling(find.byKey(const Key('loop-pages')), const Offset(-300, 0), 1000);
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('timeline')), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const Key('timeline'))).dy, lessThan(tester.getTopLeft(find.byKey(const Key('pad-0'))).dy), reason: 'the timeline is above the pads');
+    expect(tester.getTopLeft(find.byKey(const Key('arrangement-lane'))).dy, lessThan(tester.getTopLeft(find.byKey(const Key('pad-0'))).dy), reason: 'the arrangement is above the pads');
+    be.passes.addAll([PassBlock(id: 1, start: 0, beats: 4, muted: false, hits: 5, selected: false), PassBlock(id: 2, start: 4, beats: 4, muted: true, hits: 3, selected: false)]);
+    await tester.pump(const Duration(milliseconds: 50));
     expect(find.textContaining('(muted)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('pass-1')));
     await tester.pumpAndSettle();
@@ -639,8 +639,6 @@ void main() {
     expect(find.textContaining('Editing pass 1'), findsOneWidget, reason: 'the strip says it is editing the pass');
     await tester.tap(find.byKey(const Key('step-0-3')));
     expect(be.calls.last, 'step 0 3', reason: 'a tap on a cell goes to the engine, which edits the selected pass');
-    await tester.tap(find.byKey(const Key('page-1')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pass-1')));
     await tester.pumpAndSettle();
     expect(be.calls.last, 'select 1');
