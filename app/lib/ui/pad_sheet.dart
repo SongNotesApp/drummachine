@@ -37,6 +37,19 @@ class _PadSheetState extends State<PadSheet> {
   DrumBackend get be => widget.be;
   int get pad => widget.pad;
 
+  /// A pad held for hearing is let go when the sheet closes or shows another pad.
+  @override
+  void didUpdateWidget(PadSheet old) {
+    super.didUpdateWidget(old);
+    if (old.pad != widget.pad && old.detail?.auditioning == true) be.setAudition(old.pad, false);
+  }
+
+  @override
+  void dispose() {
+    if (widget.detail?.auditioning == true) be.setAudition(pad, false);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = widget.detail;
@@ -91,6 +104,16 @@ class _PadSheetState extends State<PadSheet> {
                   Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     FilterChip(key: const Key('sheet-gate'), label: const Text('Gate'), selected: d.gate, onSelected: (_) => widget.act(() => be.toggleGate(pad))),
                     FilterChip(key: const Key('sheet-follow'), label: const Text('Follow tempo'), selected: d.follows, onSelected: (_) => widget.act(() => be.toggleFollow(pad))),
+                    Tooltip(
+                      message: 'Keeps the pad sounding while you change its plugins; each change plays it again',
+                      child: FilterChip(
+                        key: const Key('sheet-hold'),
+                        avatar: const Icon(Icons.hearing, size: 18),
+                        label: const Text('Hold pad'),
+                        selected: d.auditioning,
+                        onSelected: (on) => widget.act(() => be.setAudition(pad, on)),
+                      ),
+                    ),
                     TextButton.icon(
                       key: const Key('sheet-export'),
                       onPressed: d.hasSound ? () => widget.act(() => be.exportPad(pad, '${widget.exportDir}/pad-${pad + 1}.wav')) : null,

@@ -2,6 +2,15 @@
 
 Running notes, newest first.
 
+## 2026-12-03: hearing a pad while editing its plugins
+
+- Chosen: **retrigger**, not live apply. `weirdnet-audio-engine` plays a scene of sounds that were rendered through each pad's plugin chain ahead of time (`Live::set_source` builds a scene and swaps it in; the old scene only tails off), so a setting cannot reach a voice that is already sounding.
+- `session/audition.rs`: `set_audition(pad, on)` holds a pad on without a hand; `is_held` is key, mouse, finger or audition. The plugin edits in `ops.rs` (`add_plugin`, `remove_plugin`, `move_plugin`, `toggle_bypass`, `nudge_param`, `set_param`) call `plugin_changed`; if the pad is held, `poll` releases and presses it again once the last retrigger is 100 ms old. `begin_typing` no longer calls `focus_lost`, so a held pad survives typing; `key_up` is no longer dropped while typing, and the repeat of a held pad key is not typed. Audition ends on `focus_lost`, the bridge `release_all` (background), pad changes (`rebuild_keys`) and panel Close or Remove (desktop) or the sheet closing (phone).
+- UI: desktop plugin panel `Hold pad` (also under Add); phone pad sheet `Hold pad` chip (`sheet-hold`); bridge `set_audition(pad, held)`, `PadDetail.auditioning`.
+- Checked: 3 new session tests (held gate pad retriggered, peak falls with a -60 dB gain; audition and typing a value while it sounds; an unheld pad is not retriggered) and the pad-keys-while-typing test rewritten (a held pad stays held); widget test for the chip. `DRIVER=drive-audition.sh` on the private PipeWire records the null sink (pw-record, ffmpeg volumedetect): nothing held, 3 gain clicks, -91 dB (silent); Hold pad on, -33.6 dB; key V held and -12 typed, -28.8 dB (7 of 7 in `~/logs/aud1`); emulator: all 44 checks, including Hold pad (`~/logs/aud`).
+- Not covered: undo of a plugin change does not retrigger; a live change of a plugin on a pad playing in the song does not alter that playback until the next scene.
+- Emulator check `run-phone.sh` now taps Hold pad, changes a setting while it is held, and lets go.
+
 ## 2026-12-03: (Q33) editing a selected pass
 
 - Michael answered Q33: edit the pass. `Project::toggle_pass_step(pass, key, step)` toggles a cell of the pass (a cell is one step of the loop's grid over the pass's own length; off removes every hit of the key inside it, on adds one at the cell start). `Session::click_strip` calls it through `edit("the pass edit")`, so it is undoable, resyncs the engine, and is in the project that followers get. The step loop is untouched. The "view only" message, strip label and phone banner are replaced by "Editing pass N". Earlier HANDOFF entries below still say view only: they are history.

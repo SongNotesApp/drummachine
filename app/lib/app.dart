@@ -288,7 +288,7 @@ bool sameSnapshot(Snapshot a, Snapshot b) =>
 /// Whether two pad details draw the same.
 bool sameDetail(PadDetail? a, PadDetail? b) {
   if (a == null || b == null) return a == b;
-  if (a.label != b.label || a.gate != b.gate || a.follows != b.follows || a.hasSound != b.hasSound) return false;
+  if (a.label != b.label || a.gate != b.gate || a.follows != b.follows || a.hasSound != b.hasSound || a.auditioning != b.auditioning) return false;
   if (!listEquals(a.peaks, b.peaks) || a.plugins.length != b.plugins.length) return false;
   for (var i = 0; i < a.plugins.length; i++) {
     final (p, q) = (a.plugins[i], b.plugins[i]);

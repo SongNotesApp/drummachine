@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The P7 check on a headless emulator (or a phone over USB): the phone panels driven through the real app and engine.
-# Portrait: bars, steps per bar, undo, the pad sheet (long press, a typed name and plugin value, a switch), Edit pads (add a
+# Portrait: bars, steps per bar, undo, the pad sheet (long press, a typed name and plugin value, a switch, Hold pad), Edit pads (add a
 # pad), a recorded pass muted from the timeline page, the loop bank and the arrangement (R2b), the collaborators slide-over and
 # the lock. Then landscape (the rail and a
 # slide-over with live pads), a tablet-sized screen (wm size), and the project after a force stop. Each step is checked against
@@ -186,6 +186,12 @@ tap_label '^good$'
 tap_label '^fast$'
 check "a fixed choice is a list" seen 'Undo the quality setting change'
 ui_shot 05-plugin-settings
+tap_label '^Hold pad$'
+check "Hold pad holds the pad on the phone" msg "Holding Clap 2"
+tap_label '^Turn preserve_length'
+check "a change while it is held is accepted" seen 'Undo the preserve_length setting change'
+tap_label '^Hold pad$'
+check "Hold pad again lets go" msg "Let go of Clap 2"
 tap_label '^Close$'
 stop_at plugin
 

@@ -131,8 +131,7 @@ impl Session {
             return;
         }
         let Some(text) = self.field_text(field) else { return };
-        self.tracker.focus_lost(&mut self.scratch);
-        self.dispatch();
+        // a pad held now stays held: its sound can be heard while the value is typed (its key-up still reaches the tracker)
         self.typing = Some((field, text));
         self.message = Some(format!("Type a {}, Enter to apply, Escape to cancel", field.noun()));
     }

@@ -19,6 +19,7 @@ class FakeBackend implements DrumBackend {
   final Set<int> lit = {};
   final Set<int> steps = {};
   final Set<int> gates = {3};
+  final Set<int> auditioned = {};
   final Map<int, String> names = {};
   final List<PassBlock> passes = [];
   int stripPass = 0;
@@ -131,6 +132,11 @@ class FakeBackend implements DrumBackend {
   @override
   void toggleFollow(int pad) => calls.add('follow $pad');
   @override
+  void setAudition(int pad, bool on) {
+    calls.add('audition $pad $on');
+    on ? auditioned.add(pad) : auditioned.remove(pad);
+  }
+  @override
   void saveProject() => calls.add('save');
   @override
   void exportMix(String path) => calls.add('export $path');
@@ -190,7 +196,7 @@ class FakeBackend implements DrumBackend {
   @override
   PadDetail? padDetail(int pad) => pad >= pads
       ? null
-      : PadDetail(label: names[pad] ?? 'Pad ${pad + 1}', gate: gates.contains(pad), follows: false, hasSound: true, peaks: Float32List.fromList([0.2, 0.9, 0.5, 0.1]), plugins: List.of(chain));
+      : PadDetail(label: names[pad] ?? 'Pad ${pad + 1}', gate: gates.contains(pad), follows: false, hasSound: true, auditioning: auditioned.contains(pad), peaks: Float32List.fromList([0.2, 0.9, 0.5, 0.1]), plugins: List.of(chain));
   @override
   List<String> pluginIds() => const ['weirdnet.duration', 'weirdnet.gain', 'weirdnet.pitch'];
   @override
@@ -573,6 +579,13 @@ void main() {
     expect(be.calls.last, 'addPlugin 1 weirdnet.duration');
     await tester.tap(find.byKey(const Key('sheet-gate')));
     expect(be.calls.last, 'gate 1');
+    await tester.tap(find.byKey(const Key('sheet-hold')));
+    await tester.pump();
+    expect(be.calls.last, 'audition 1 true');
+    expect(tester.widget<FilterChip>(find.byKey(const Key('sheet-hold'))).selected, isTrue, reason: 'the chip shows the pad is held');
+    await tester.tap(find.byKey(const Key('sheet-hold')));
+    await tester.pump();
+    expect(be.calls.last, 'audition 1 false');
     await tester.tap(find.byKey(const Key('sheet-export')));
     expect(be.calls.last, 'exportPad 1 /files/pad-2.wav');
     await tester.tap(find.byKey(const Key('sheet-remove-pad')));

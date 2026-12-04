@@ -27,8 +27,12 @@ void padDown({required int pad}) =>
 /// The finger on a pad lifted, or the system cancelled the touch.
 void padUp({required int pad}) => RustLib.instance.api.crateApiPadUp(pad: pad);
 
-/// Lets go of every held pad (the app went to the background).
+/// Lets go of every held pad, audition holds too (the app went to the background).
 void releaseAll() => RustLib.instance.api.crateApiReleaseAll();
+
+/// Holds pad `pad` on (or lets it go) so it sounds while its plugins are edited; a change to a plugin on a held pad retriggers it.
+void setAudition({required int pad, required bool held}) =>
+    RustLib.instance.api.crateApiSetAudition(pad: pad, held: held);
 
 void togglePlay() => RustLib.instance.api.crateApiTogglePlay();
 
@@ -264,6 +268,9 @@ class PadDetail {
   final bool follows;
   final bool hasSound;
 
+  /// Whether the pad is being held on to hear it while its plugins are edited.
+  final bool auditioning;
+
   /// The sound's waveform, 0 to 1 per bucket; empty without a sound.
   final Float32List peaks;
   final List<PluginInfo> plugins;
@@ -273,6 +280,7 @@ class PadDetail {
     required this.gate,
     required this.follows,
     required this.hasSound,
+    required this.auditioning,
     required this.peaks,
     required this.plugins,
   });
@@ -283,6 +291,7 @@ class PadDetail {
       gate.hashCode ^
       follows.hashCode ^
       hasSound.hashCode ^
+      auditioning.hashCode ^
       peaks.hashCode ^
       plugins.hashCode;
 
@@ -295,6 +304,7 @@ class PadDetail {
           gate == other.gate &&
           follows == other.follows &&
           hasSound == other.hasSound &&
+          auditioning == other.auditioning &&
           peaks == other.peaks &&
           plugins == other.plugins;
 }

@@ -65,6 +65,8 @@ pub struct PadDetail {
     pub gate: bool,
     pub follows: bool,
     pub has_sound: bool,
+    /// Whether the pad is being held on to hear it while its plugins are edited.
+    pub auditioning: bool,
     /// The sound's waveform, 0 to 1 per bucket; empty without a sound.
     pub peaks: Vec<f32>,
     pub plugins: Vec<PluginInfo>,
@@ -196,6 +198,7 @@ fn detail_of(s: &Session, pad: usize) -> Option<PadDetail> {
         gate: s.pad_is_gate(pad),
         follows: s.pad_follows(pad),
         has_sound: s.pad_has_sound(pad),
+        auditioning: s.is_auditioning(pad),
         peaks: s.peaks(pad, 96),
         plugins,
     })
@@ -260,10 +263,21 @@ pub fn pad_up(pad: u32) -> Result<(), String> {
     host::call(move |h| h.session.touch_up(pad as usize))
 }
 
-/// Lets go of every held pad (the app went to the background).
+/// Lets go of every held pad, audition holds too (the app went to the background).
 #[frb(sync)]
 pub fn release_all() -> Result<(), String> {
-    host::call(|h| h.session.release_touches())
+    host::call(|h| {
+        h.session.release_touches();
+        h.session.release_audition();
+    })
+}
+
+/// Holds pad `pad` on (or lets it go) so it sounds while its plugins are edited; a change to a plugin on a held pad retriggers it.
+#[frb(sync)]
+pub fn set_audition(pad: u32, held: bool) -> Result<(), String> {
+    host::call(move |h| {
+        h.session.set_audition(pad as usize, held);
+    })
 }
 
 #[frb(sync)]

@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Hearing a pad while its plugins are edited. A pad held by its key, the mouse or a finger keeps sounding while sliders are dragged and values are typed (typing no longer lets go of a held pad), and each change to a plugin on that pad (a setting, bypass, add, remove, move) plays it again with the new sound, at most every 100 ms. The desktop plugin panel has Hold pad and the phone pad sheet has a Hold pad chip to hold a pad without a hand on it. It is a retrigger, not a live change, because sounds are rendered through their chains ahead of time. Closing the panel or sheet, the window losing focus, or the app going to the background lets go. `Session::set_audition`, `is_held`, `release_audition`; bridge `set_audition` and `PadDetail.auditioning`.
+
 - Editing a selected pass (Q33, answered: yes). With a pass selected, a click on a loop strip cell (a tap on the phone) adds or removes that hit in the pass itself, one Undo each ("the pass edit"). The step loop is not touched, the pass keeps its selection, and the edit is part of the project, so it plays, exports, saves and reaches followers and collab members. A cell is one step on the loop's grid; removing takes every hit of that pad in the cell, recorded off-grid ones too. The view-only message is gone: the strip label reads "Editing pass N". Core: `Project::toggle_pass_step`; session `click_strip`.
 
 - Desktop: a plain warning in the title bar when the default output is muted, at zero volume, or has changed since the window opened (read with `wpctl` every 2 s; Dismiss hides it; `DRUMMACHINE_OUTPUT_WATCH=0` turns it off). `drummachine_desktop::output_watch`.

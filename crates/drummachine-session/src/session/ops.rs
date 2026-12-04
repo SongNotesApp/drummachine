@@ -243,47 +243,65 @@ impl Session {
 
     /// Adds the plugin `plugin` to the end of pad `pad`'s chain.
     pub fn add_plugin(&mut self, pad: usize, plugin: &str) -> Result<usize, CoreError> {
-        self.edit("adding the plugin", |s| {
+        let r = self.edit("adding the plugin", |s| {
             let key = key_id(s, pad)?;
             edit::add_plugin(&mut s.project, &s.registry, key, plugin)
-        })
+        });
+        self.changed_plugin(pad, r.is_ok());
+        r
     }
 
     pub fn remove_plugin(&mut self, pad: usize, index: usize) -> Result<(), CoreError> {
-        self.edit("removing the plugin", |s| {
+        let r = self.edit("removing the plugin", |s| {
             let key = key_id(s, pad)?;
             edit::remove_plugin(&mut s.project, key, index)
-        })
+        });
+        self.changed_plugin(pad, r.is_ok());
+        r
     }
 
     pub fn move_plugin(&mut self, pad: usize, from: usize, to: usize) -> Result<(), CoreError> {
-        self.edit("moving the plugin", |s| {
+        let r = self.edit("moving the plugin", |s| {
             let key = key_id(s, pad)?;
             edit::move_plugin(&mut s.project, key, from, to)
-        })
+        });
+        self.changed_plugin(pad, r.is_ok());
+        r
     }
 
     pub fn toggle_bypass(&mut self, pad: usize, index: usize) -> Result<bool, CoreError> {
-        self.edit("the bypass", |s| {
+        let r = self.edit("the bypass", |s| {
             let key = key_id(s, pad)?;
             edit::toggle_bypass(&mut s.project, key, index)
-        })
+        });
+        self.changed_plugin(pad, r.is_ok());
+        r
     }
 
     pub fn nudge_param(&mut self, pad: usize, index: usize, name: &str, direction: i32) -> Result<Param, CoreError> {
-        self.edit(&history::setting(pad, index, name), |s| {
+        let r = self.edit(&history::setting(pad, index, name), |s| {
             let key = key_id(s, pad)?;
             edit::nudge_param(&mut s.project, &s.registry, key, index, name, direction)
-        })
+        });
+        self.changed_plugin(pad, r.is_ok());
+        r
+    }
+
+    fn changed_plugin(&mut self, pad: usize, ok: bool) {
+        if ok {
+            self.plugin_changed(pad);
+        }
     }
 
     /// Sets a setting of the plugin at `index` on pad `pad`: a typed or slid number, a switch, or a choice from its list. Values out
     /// of range, of the wrong kind or not in the list are refused. Quick changes to settings are one change for undo.
     pub fn set_param(&mut self, pad: usize, index: usize, name: &str, value: Param) -> Result<(), CoreError> {
-        self.edit(&history::setting(pad, index, name), |s| {
+        let r = self.edit(&history::setting(pad, index, name), |s| {
             let key = key_id(s, pad)?;
             edit::set_param(&mut s.project, &s.registry, key, index, name, value)
-        })
+        });
+        self.changed_plugin(pad, r.is_ok());
+        r
     }
 
     /// The parameters of the plugin at `index` on pad `pad`, with values, for the panel.

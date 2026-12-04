@@ -20,6 +20,9 @@ abstract class DrumBackend {
   void cloneBar(int bar);
   void toggleGate(int pad);
   void toggleFollow(int pad);
+
+  /// Holds pad [pad] on (or lets it go) to hear it while its plugins are edited; a plugin change on a held pad retriggers it.
+  void setAudition(int pad, bool on);
   void saveProject();
   void exportMix(String path);
 
@@ -99,6 +102,8 @@ class RustBackend implements DrumBackend {
   void toggleGate(int pad) => api.toggleGate(pad: pad);
   @override
   void toggleFollow(int pad) => api.toggleFollow(pad: pad);
+  @override
+  void setAudition(int pad, bool on) => api.setAudition(pad: pad, held: on);
   @override
   void saveProject() => api.saveProject();
   @override

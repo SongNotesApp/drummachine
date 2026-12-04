@@ -4,6 +4,7 @@
 //! The GPUI view only forwards events here and draws what it reads, so everything that matters is testable with a manual sink.
 //! Pieces: this file (input, transport, the clock), `recording` (arm, record a pass, wrap detection) and `ops` (editing, files, keys).
 
+mod audition;
 mod bank;
 mod follow;
 mod history;
@@ -84,6 +85,10 @@ pub struct Session {
     selected: Option<drummachine_core::model::PassId>,
     /// A saved loop clicked in too late for the recording in progress: it starts the next one (R2b).
     pending_saved: Option<drummachine_core::bank::SavedId>,
+    /// Pads held on by audition (a plugin is being edited), a pad waiting for a retrigger and when the last one went out.
+    auditioning: BTreeSet<PadId>,
+    retrigger_pad: Option<PadId>,
+    last_retrigger: Option<u64>,
     armed: bool,
     rec: Option<recording::Active>,
     last_frame: Option<u64>,
@@ -134,6 +139,9 @@ impl Session {
             view: View::Loop,
             selected: None,
             pending_saved: None,
+            auditioning: BTreeSet::new(),
+            retrigger_pad: None,
+            last_retrigger: None,
             armed: false,
             rec: None,
             last_frame: None,
@@ -237,6 +245,7 @@ impl Session {
         self.tracker.is_held(pad)
             || self.mouse_pad == Some(pad)
             || self.touched.contains(&pad)
+            || self.auditioning.contains(&pad)
             || self.live.key_of(pad).is_some_and(|k| self.sounding.contains(&k))
     }
 
@@ -322,6 +331,8 @@ impl Session {
     }
 
     fn rebuild_keys(&mut self) {
+        // pads may be gone or renumbered: audition holds end
+        self.release_audition();
         let map: HotkeyMap = self.settings.map_for(&self.project_id, &self.project);
         self.tracker.set_map(map, &mut self.scratch);
         self.dispatch();
@@ -344,6 +355,10 @@ impl Session {
     /// command that needs a dialog, for the window to carry out.
     pub fn key_down(&mut self, key: &str, mods: Modifiers, is_held: bool) -> Option<Command> {
         if self.typing.is_some() {
+            // the repeat of a pad key held since before typing began is not typed
+            if self.tracker.map().pad_for(key).is_some_and(|p| self.tracker.is_held(p)) {
+                return None;
+            }
             self.typing_key(key, mods);
             return None;
         }
@@ -398,9 +413,6 @@ impl Session {
     }
 
     pub fn key_up(&mut self, key: &str, mods: Modifiers) {
-        if self.typing.is_some() {
-            return;
-        }
         self.tracker.key_up(key, mods, &mut self.scratch);
         self.dispatch();
     }
@@ -416,6 +428,7 @@ impl Session {
         self.tracker.focus_lost(&mut self.scratch);
         self.release_mouse();
         self.release_touches();
+        self.release_audition();
         self.dispatch();
     }
 
@@ -565,6 +578,7 @@ impl Session {
                 Err(e) => self.message = Some(e.to_string()),
             }
         }
+        self.flush_retrigger();
         let before = (self.rec.is_some(), self.project.passes.len(), self.view);
         self.tick_transport();
         changed |= before != (self.rec.is_some(), self.project.passes.len(), self.view);

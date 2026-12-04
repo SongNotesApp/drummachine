@@ -839,12 +839,25 @@ impl DrumMachine {
                     }))
                     .child(self.button("remove", "Remove", false, BUTTON_ON, cx, move |t, _| {
                         if t.session.remove_plugin(pad, index).is_ok() {
+                            t.session.set_audition(pad, false);
                             t.panel = None;
                         }
                     }));
             }
         }
-        Some(p.child(self.button("panel-close", "Close", false, BUTTON_ON, cx, |t, _| t.panel = None)).into_any_element())
+        let holding = s.is_auditioning(pad);
+        // Hold pad keeps the pad sounding while its plugins are edited; each change plays it again (a held key or finger does the same)
+        let p = p.child(self.button("hold", "Hold pad", holding, BUTTON_ON, cx, move |t, _| {
+            let on = !t.session.is_auditioning(pad);
+            t.session.set_audition(pad, on);
+        }));
+        Some(
+            p.child(self.button("panel-close", "Close", false, BUTTON_ON, cx, move |t, _| {
+                t.session.set_audition(pad, false);
+                t.panel = None;
+            }))
+            .into_any_element(),
+        )
     }
 
     /// The beat ruler: one cell per beat, the first beat of each bar numbered.

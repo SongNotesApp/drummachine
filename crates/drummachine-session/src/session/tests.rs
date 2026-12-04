@@ -860,16 +860,18 @@ fn a_typed_tempo_outside_the_range_is_limited_and_bad_text_is_refused() {
 #[test]
 fn pad_keys_space_and_arrows_do_nothing_while_the_tempo_is_being_typed() {
     let mut r = rig(false);
-    // A held pad is released when typing starts.
+    // A held pad stays held when typing starts (so it can be heard while a value is typed) and goes with its key.
     r.session.key_down("z", NONE, false);
     assert!(r.session.is_lit(0));
     r.session.begin_bpm_edit();
-    assert!(!r.session.is_lit(0), "held pads let go");
+    assert!(r.session.is_lit(0), "a held pad stays held");
     let bpm = r.session.bpm();
     for k in ["z", "x", "c", "m", "space", "up", "down"] {
         r.session.key_down(k, NONE, false);
     }
-    assert!(!(0..4).any(|i| r.session.is_lit(i)), "no pad plays");
+    assert!(!(1..4).any(|i| r.session.is_lit(i)), "no other pad plays");
+    r.session.key_up("z", NONE);
+    assert!(!r.session.is_lit(0), "its key going up lets it go");
     assert!(!r.session.is_playing(), "space does not start playback");
     assert_eq!(r.session.bpm(), bpm, "the arrows do not nudge the tempo while typing");
     assert_eq!(r.session.bpm_editing().map(str::len), Some(bpm.to_string().len()), "and nothing typed into the field");
@@ -1666,4 +1668,66 @@ fn a_strip_click_past_the_end_of_a_pass_is_an_error_and_changes_nothing() {
     assert!(!r.session.click_strip(5, 16), "step 16 is past a one-bar pass");
     assert!(r.session.project().pass(id).is_some());
     assert!(r.session.project().loop_.hits.iter().all(|h| h.key != KeyId(5)));
+}
+
+// ---- hearing a pad while its plugins are edited --------------------------------------------------------------------------------
+
+/// The loudest sample over `frames` frames rendered in blocks of 500.
+fn loudest(r: &mut Rig, frames: usize) -> f32 {
+    (0..frames / 500).map(|_| r.block(500)).fold(0.0f32, f32::max)
+}
+
+#[test]
+fn a_held_pad_is_retriggered_with_the_new_sound_when_a_plugin_setting_changes() {
+    let mut r = rig_with(false, true);
+    let gate = 3; // the starter's open hat is a gate pad: held, it sounds until released
+    r.session.key_down("v", NONE, false);
+    r.run(2_000);
+    let before = loudest(&mut r, 2_000);
+    assert!(before > 0.01, "the held pad sounds: {before}");
+    r.session.add_plugin(gate, "weirdnet.gain").unwrap();
+    // bring the gain right down: only a retrigger can make the held pad quieter
+    r.session.set_param(gate, 0, "gain_db", Param::Float(-60.0)).unwrap();
+    r.run(12_000); // the retrigger goes out once the last one is 100 ms old, and the old voice releases
+    assert!(r.session.is_lit(gate), "the key is still held");
+    let after = loudest(&mut r, 4_000);
+    assert!(after < before / 10.0, "the held pad now sounds with the plugin: {after} against {before}");
+    r.session.key_up("v", NONE);
+}
+
+#[test]
+fn audition_holds_a_pad_without_a_hand_and_a_value_can_be_typed_while_it_sounds() {
+    let mut r = rig_with(false, true);
+    let gate = 3;
+    assert!(r.session.set_audition(gate, true));
+    assert!(r.session.is_auditioning(gate) && r.session.is_held(gate) && r.session.is_lit(gate));
+    r.run(2_000);
+    assert!(loudest(&mut r, 2_000) > 0.01, "the pad sounds with nobody touching it");
+    r.session.add_plugin(gate, "weirdnet.gain").unwrap();
+    // type the value into the plugin's field while the pad is held
+    r.session.begin_typing(Field::Param { pad: gate, index: 0, name: "gain_db" });
+    assert!(r.session.typing().is_some());
+    assert!(r.session.is_held(gate), "typing does not let go of it");
+    for k in ["backspace", "backspace", "backspace", "backspace", "backspace", "-", "6", "0", "enter"] {
+        r.session.key_down(k, NONE, false);
+    }
+    assert_eq!(r.session.typing(), None);
+    r.run(12_000);
+    assert!(loudest(&mut r, 4_000) < 0.05, "the typed value was heard through a retrigger");
+    // letting go, and the end of the hold when the window loses focus
+    assert!(!r.session.set_audition(gate, false));
+    assert!(!r.session.is_held(gate));
+    assert!(r.session.set_audition(gate, true));
+    r.session.focus_lost();
+    assert!(!r.session.is_auditioning(gate));
+    assert!(!r.session.set_audition(99, true), "no such pad");
+}
+
+#[test]
+fn a_change_to_a_pad_that_is_not_held_retriggers_nothing() {
+    let mut r = rig_with(false, true);
+    r.session.add_plugin(3, "weirdnet.gain").unwrap();
+    r.run(12_000);
+    assert!(loudest(&mut r, 2_000) < 1e-6, "silent: nothing was pressed");
+    assert!(!r.session.is_lit(3));
 }

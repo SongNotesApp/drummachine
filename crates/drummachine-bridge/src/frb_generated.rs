@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1393619359;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2093110169;
 
 // Section: executor
 
@@ -709,6 +709,30 @@ fn wire__crate__api__select_pass_impl(
         },
     )
 }
+fn wire__crate__api__set_audition_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_audition",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_pad = <u32>::sse_decode(&mut deserializer);
+            let api_held = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let output_ok = crate::api::set_audition(api_pad, api_held)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__set_bpm_text_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1370,6 +1394,7 @@ impl SseDecode for crate::api::PadDetail {
         let mut var_gate = <bool>::sse_decode(deserializer);
         let mut var_follows = <bool>::sse_decode(deserializer);
         let mut var_hasSound = <bool>::sse_decode(deserializer);
+        let mut var_auditioning = <bool>::sse_decode(deserializer);
         let mut var_peaks = <Vec<f32>>::sse_decode(deserializer);
         let mut var_plugins = <Vec<crate::api::PluginInfo>>::sse_decode(deserializer);
         return crate::api::PadDetail {
@@ -1377,6 +1402,7 @@ impl SseDecode for crate::api::PadDetail {
             gate: var_gate,
             follows: var_follows,
             has_sound: var_hasSound,
+            auditioning: var_auditioning,
             peaks: var_peaks,
             plugins: var_plugins,
         };
@@ -1580,26 +1606,27 @@ fn pde_ffi_dispatcher_sync_impl(
         27 => wire__crate__api__save_loop_impl(ptr, rust_vec_len, data_len),
         28 => wire__crate__api__save_project_impl(ptr, rust_vec_len, data_len),
         29 => wire__crate__api__select_pass_impl(ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__set_bpm_text_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__set_param_choice_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__set_param_number_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__set_param_on_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__set_resolution_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__set_view_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__snapshot_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__start_engine_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__stop_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__timeline_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__toggle_arm_impl(ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__toggle_bypass_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__toggle_follow_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__toggle_gate_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__toggle_pass_muted_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__toggle_play_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__toggle_step_impl(ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__type_value_impl(ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__undo_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__undo_pass_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__set_audition_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__set_bpm_text_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__set_param_choice_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__set_param_number_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__set_param_on_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__set_resolution_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__set_view_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__snapshot_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__start_engine_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__stop_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__timeline_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__toggle_arm_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__toggle_bypass_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__toggle_follow_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__toggle_gate_impl(ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__toggle_pass_muted_impl(ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__toggle_play_impl(ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__toggle_step_impl(ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__type_value_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__undo_impl(ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__undo_pass_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1633,6 +1660,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::PadDetail {
             self.gate.into_into_dart().into_dart(),
             self.follows.into_into_dart().into_dart(),
             self.has_sound.into_into_dart().into_dart(),
+            self.auditioning.into_into_dart().into_dart(),
             self.peaks.into_into_dart().into_dart(),
             self.plugins.into_into_dart().into_dart(),
         ]
@@ -1949,6 +1977,7 @@ impl SseEncode for crate::api::PadDetail {
         <bool>::sse_encode(self.gate, serializer);
         <bool>::sse_encode(self.follows, serializer);
         <bool>::sse_encode(self.has_sound, serializer);
+        <bool>::sse_encode(self.auditioning, serializer);
         <Vec<f32>>::sse_encode(self.peaks, serializer);
         <Vec<crate::api::PluginInfo>>::sse_encode(self.plugins, serializer);
     }
