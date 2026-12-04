@@ -1,6 +1,7 @@
 //! SongNotes drum machine core: everything the app does, with no UI and no platform code.
 //!
 //! * [`model`]: [`Project`], [`Instrument`], [`PatternKey`], the [`Loop`], [`Pass`]es and the [`Timeline`], with their rules.
+//! * [`tempo`]: the BPM of a sound with a beat, for imports.
 //! * [`time`]: ticks (960 a beat) and the [`Tempo`] that turns them into frames.
 //! * [`quantize`]: snap to the grid.
 //! * [`content`]: audio kept by hash, in memory or in a folder.
@@ -25,6 +26,7 @@ pub mod render;
 pub mod settings;
 pub mod sounds;
 pub mod starter;
+pub mod tempo;
 pub mod time;
 
 pub use bank::{Arrangement, Clip, SavedId, SavedLoop};
