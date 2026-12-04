@@ -3,8 +3,8 @@
 # (drummachine-<ver>-<arch>-unknown-linux-gnu.tar.gz from scripts/dist-linux.sh). No Rust needed.
 # scripts/post-release.sh fills pkgver, _ver and the checksum after the release is published.
 pkgname=drummachine-bin
-pkgver=1.0.0
-_ver=1.0.0
+pkgver=1.0.1
+_ver=1.0.1
 pkgrel=1
 pkgdesc="Play, record and layer drum patterns with the keyboard, desktop app, prebuilt"
 arch=('x86_64')
@@ -19,7 +19,7 @@ conflicts=('drummachine' 'drummachine-standalone')
 options=('!strip' '!debug')
 source_x86_64=("$_repo/releases/download/v$_ver/drummachine-$_ver-x86_64-unknown-linux-gnu.tar.gz")
 # From the release's SHA256SUMS.
-sha256sums_x86_64=('0000000000000000000000000000000000000000000000000000000000000000')
+sha256sums_x86_64=('352adccc255ed0dc0ecbdf34363bdd616778df2249ac22cb62d6cd200d1ff996')
 
 package() {
   local bundle="$srcdir/drummachine-$_ver-$CARCH-unknown-linux-gnu"
