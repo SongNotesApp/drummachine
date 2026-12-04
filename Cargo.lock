@@ -2050,7 +2050,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "drummachine-core"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "serde",
@@ -2062,7 +2062,7 @@ dependencies = [
 
 [[package]]
 name = "drummachine-desktop"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "drummachine-core",
  "drummachine-live",
@@ -2080,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "drummachine-live"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "drummachine-core",
  "serde",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "drummachine-session"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "drummachine-core",
  "weirdnet-audio-engine",
@@ -2108,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "drummachine_bridge"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "drummachine-core",
  "drummachine-session",
