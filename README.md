@@ -2,6 +2,10 @@
 
 A drum machine for [SongNotes](https://songnotes.weirdbrains.com), by [Weird Brains](https://weirdbrains.com): play pads with the keyboard, record loops and layer passes, edit steps, and export the song. A GPUI desktop app for Linux and a Flutter phone app for Android, over one Rust core.
 
+![SongNotes drummachine](docs/screenshots/02-playing.png)
+
+More screenshots (taken in a virtual display with demo data) are in [docs/screenshots](docs/screenshots).
+
 Homepage: <https://songnotes.weirdbrains.com>
 
 ## Install
