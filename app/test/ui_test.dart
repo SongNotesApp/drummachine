@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -329,7 +330,7 @@ void main() {
     be.lit.add(4);
     await tester.pump(const Duration(milliseconds: 50));
     final box = tester.widget<Container>(find.descendant(of: find.byKey(const Key('pad-4')), matching: find.byType(Container)).first);
-    expect((box.decoration as BoxDecoration).color, const Color(0xFFE6A23C));
+    expect((box.decoration as BoxDecoration).color, kLit);
   });
 
   testWidgets('a step cell toggles and shows its state', (tester) async {

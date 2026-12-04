@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 import 'package:drummachine_app/ui/fields.dart';
@@ -36,7 +37,7 @@ class TransportBar extends StatelessWidget {
       IconButton.filledTonal(
         key: const Key('rec'),
         onPressed: () => act(be.toggleArm),
-        icon: Icon(Icons.fiber_manual_record, color: snap.recording ? Colors.red : (snap.armed ? Colors.redAccent : null)),
+        icon: Icon(Icons.fiber_manual_record, color: snap.recording ? kRec : (snap.armed ? kMagenta : null)),
         tooltip: snap.armed ? 'Disarm' : 'Arm recording',
       ),
       IconButton.filledTonal(

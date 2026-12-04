@@ -11,9 +11,7 @@ import 'package:drummachine_app/ui/pad_grid.dart';
 import 'package:drummachine_app/ui/timeline.dart';
 import 'package:drummachine_app/ui/transport.dart';
 
-const Color bg = Color(0xFF14161A);
-const Color panel = Color(0xFF1D2026);
-const Color accent = Color(0xFFE6A23C);
+import 'package:drummachine_app/theme/theme.dart';
 
 /// The phone UI: a big multitouch pad grid first, a compact transport (a bar on top, a rail on the left in landscape), and the loop
 /// strip, timeline and loop bank as a panel under the pads (three pages; all at once on a tablet). The pad sheet and the collaborators
@@ -28,11 +26,7 @@ class DrumApp extends StatelessWidget {
     return MaterialApp(
       title: 'Drum machine',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: bg,
-        colorScheme: const ColorScheme.dark(primary: accent, surface: panel),
-      ),
+      theme: songNotesTheme(),
       home: DrumScreen(backend: backend, exportDir: exportDir),
     );
   }
@@ -255,7 +249,7 @@ class StatusLine extends StatelessWidget {
     final text = snap.message.isEmpty ? '$ro${snap.audio}' : '$ro${snap.message}  ·  ${snap.audio}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Text(text, key: const Key('status'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+      child: Text(text, key: const Key('status'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kTextDim)),
     );
   }
 }

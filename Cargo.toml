@@ -6,6 +6,7 @@ members = [
     "crates/drummachine-bridge",
     "crates/drummachine-live",
     "crates/drummachine-desktop",
+    "crates/songnotes-theme",
 ]
 # Spike code lives in spikes/, each spike is its own workspace and never ships.
 exclude = ["spikes"]
@@ -23,6 +24,7 @@ publish = false
 drummachine-core = { path = "crates/drummachine-core" }
 drummachine-session = { path = "crates/drummachine-session" }
 drummachine-live = { path = "crates/drummachine-live" }
+songnotes-theme = { path = "crates/songnotes-theme" }
 weirdnet-songnotes = "0.11"
 weirdnet-net = "0.8.2"
 weirdnet-service = "0.1"

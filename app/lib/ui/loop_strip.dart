@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 
@@ -23,7 +24,7 @@ class LoopStrip extends StatelessWidget {
     final strip = Container(
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(color: const Color(0xFF1D2026), borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(10)),
       child: LayoutBuilder(builder: (context, box) {
         const labelW = 64.0;
         final fit = (box.maxWidth - labelW - 4) / (steps == 0 ? 1 : steps);
@@ -35,7 +36,7 @@ class LoopStrip extends StatelessWidget {
           itemExtent: rowHeight,
           itemBuilder: (context, p) => Row(
             children: [
-              SizedBox(width: labelW, child: Text(snap.pads[p].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white60))),
+              SizedBox(width: labelW, child: Text(snap.pads[p].label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kTextDim))),
               for (var s = 0; s < steps; s++)
                 SizedBox(
                   width: cell,
@@ -46,7 +47,7 @@ class LoopStrip extends StatelessWidget {
                     child: Container(
                       margin: EdgeInsets.fromLTRB(perBar > 0 && s % perBar == 0 ? 4 : (s % snap.subdivision == 0 ? 3 : 1), 3, 1, 3),
                       decoration: BoxDecoration(
-                        color: snap.grid[p * steps + s] ? const Color(0xFFE6A23C) : const Color(0xFF2B303B),
+                        color: snap.grid[p * steps + s] ? kLit : kSurface,
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
@@ -79,7 +80,7 @@ class LoopStrip extends StatelessWidget {
                         onTap: full ? null : () => onClone!(b),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Icon(Icons.copy_all, size: 16, color: full ? Colors.white24 : Colors.white70),
+                          child: Icon(Icons.copy_all, size: 16, color: full ? kLine : kTextDim),
                         ),
                       ),
                     ),
@@ -89,7 +90,7 @@ class LoopStrip extends StatelessWidget {
                   left: labelW + cellsW * snap.playhead,
                   top: 0,
                   bottom: 0,
-                  child: IgnorePointer(child: Container(key: const Key('playhead'), width: 2, color: const Color(0xFF5BC0EB))),
+                  child: IgnorePointer(child: Container(key: const Key('playhead'), width: 2, color: kJade)),
                 ),
             ],
           ),
@@ -104,7 +105,7 @@ class LoopStrip extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
         child: Text('Editing pass ${snap.stripPass}: taps change its hits; tap the pass on the timeline again to edit the loop',
-            key: const Key('strip-pass'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF5BC0EB))),
+            key: const Key('strip-pass'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: kJade)),
       ),
       Expanded(child: strip),
     ]);

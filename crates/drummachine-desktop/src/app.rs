@@ -12,38 +12,55 @@ use drummachine_desktop::layout::{bar_of_beat, beat_labels};
 use drummachine_desktop::session::{Command, Field, RecState, Session, View, number_text};
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
-    App, Context, CursorStyle, Decorations, Div, FocusHandle, Focusable, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, SharedString, Stateful, Styled, Window,
-    anchored, deferred, div, point, prelude::*, px, relative, rgb,
+    App, Context, CursorStyle, Decorations, Div, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge,
+    SharedString, Stateful, Styled, Window, anchored, deferred, div, img, point, prelude::*, px, relative, rgb,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 mod bank;
+
+/// The logo slot (`branding/icon.svg` at the repo root), drawn at the start of the title bar. See `branding/README.md`.
+fn logo() -> Arc<Image> {
+    static LOGO: LazyLock<Arc<Image>> =
+        LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("../../../branding/icon.svg").to_vec())));
+    LOGO.clone()
+}
 
 const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
 const CORNER: f32 = 12.0;
 const COLUMN: f32 = 132.0;
 
-const BG: u32 = 0x16181d;
-const BAR_BG: u32 = 0x20232a;
-const PANEL: u32 = 0x1c1f26;
-const PAD: u32 = 0x2b303b;
-const PAD_LIT: u32 = 0xe0a030;
-const PAD_GATE: u32 = 0x2f3a4a;
-const BUTTON: u32 = 0x2b303b;
-const BUTTON_ON: u32 = 0x3d6fb6;
-const REC: u32 = 0xd04040;
-const TEXT: u32 = 0xffffff;
-const DIM: u32 = 0x9aa3b2;
-const LINE: u32 = 0x333843;
-const STEP_ON: u32 = 0xe0a030;
-const STEP_OFF: u32 = 0x262a33;
+// The colours are the shared SongNotes theme tokens (crates/songnotes-theme), named here for what they do in this window.
+use songnotes_theme as theme;
+const BG: u32 = theme::INK;
+const BAR_BG: u32 = theme::BAR;
+const PANEL: u32 = theme::PANEL;
+const PAD: u32 = theme::SURFACE;
+const PAD_LIT: u32 = theme::LIT;
+const PAD_GATE: u32 = theme::GATE;
+const BUTTON: u32 = theme::SURFACE;
+const BUTTON_ON: u32 = theme::ACCENT_ON;
+const HOVER: u32 = theme::SURFACE_HI;
+const REC: u32 = theme::REC;
+const TEXT: u32 = theme::TEXT;
+const DIM: u32 = theme::TEXT_DIM;
+const LINE: u32 = theme::LINE;
+const RULE: u32 = theme::RULE;
+const STEP_ON: u32 = theme::LIT;
+const STEP_OFF: u32 = theme::STEP_OFF;
 /// Off steps of every other beat, so beats read apart at 32 steps a bar.
-const STEP_OFF_ALT: u32 = 0x2e333e;
-const PLAYHEAD: u32 = 0x58c4dd;
+const STEP_OFF_ALT: u32 = theme::STEP_OFF_ALT;
+const PLAYHEAD: u32 = theme::PLAYHEAD;
+const WARN: u32 = theme::WARN;
+const WARN_BG: u32 = theme::WARN_SURFACE;
+const FIELD: u32 = theme::FIELD;
+const MUTED: u32 = theme::SURFACE_HI;
+const CLIP: u32 = theme::CLIP;
 
 /// The open dropdown list: one at a time, closed by a pick or a click elsewhere.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -332,7 +349,7 @@ impl DrumMachine {
             .items_center()
             .justify_center()
             .text_color(rgb(TEXT))
-            .hover(|s| s.bg(rgb(0x3a3f4b)))
+            .hover(|s| s.bg(rgb(HOVER)))
             .cursor(CursorStyle::PointingHand)
             .on_mouse_down(
                 MouseButton::Left,
@@ -361,7 +378,7 @@ impl DrumMachine {
             .rounded_md()
             .text_sm()
             .bg(rgb(if on { color } else { BUTTON }))
-            .text_color(rgb(TEXT))
+            .text_color(rgb(if on { theme::text_on(color) } else { TEXT }))
             .hover(|s| s.opacity(0.85))
             .cursor(CursorStyle::PointingHand)
             .on_mouse_down(
@@ -424,7 +441,8 @@ impl DrumMachine {
                 }),
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.bar_pressed = false))
-            .child(div().flex_none().pl(px(12.0)).pr(px(12.0)).text_color(rgb(DIM)).child(title))
+            .child(img(logo()).flex_none().ml(px(8.0)).size(px(18.0)))
+            .child(div().flex_none().pl(px(8.0)).pr(px(12.0)).text_color(rgb(DIM)).child(title))
             .child(div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap_1().children(self.warning_chip(cx)));
         if controls.minimize {
             bar = bar.child(self.control("–", cx, |w, _| w.minimize_window()));
@@ -468,7 +486,7 @@ impl DrumMachine {
                 .min_w_0()
                 .px_2()
                 .rounded_md()
-                .bg(rgb(0x4a3a1a))
+                .bg(rgb(WARN_BG))
                 .child(
                     div()
                         .id("output-warning")
@@ -477,7 +495,7 @@ impl DrumMachine {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_xs()
-                        .text_color(rgb(0xf0c060))
+                        .text_color(rgb(WARN))
                         .child(format!("⚠ {w}"))
                         .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
                 )
@@ -629,7 +647,7 @@ impl DrumMachine {
         }
         let mut wave = div().h(px(26.0)).w_full().flex().flex_row().items_center().gap(px(1.0));
         for p in &peaks {
-            wave = wave.child(div().flex_1().h(px((p * 24.0).max(1.0))).bg(rgb(0x5a6372)));
+            wave = wave.child(div().flex_1().h(px((p * 24.0).max(1.0))).bg(rgb(theme::TEAL_BLUE)));
         }
         if peaks.is_empty() {
             wave = wave.child(div().text_xs().text_color(rgb(DIM)).child("no sound"));
@@ -701,7 +719,7 @@ impl DrumMachine {
                     } else {
                         PAD
                     }))
-                    .text_color(rgb(if lit { 0x16181d } else { TEXT }))
+                    .text_color(rgb(if lit { theme::text_on(PAD_LIT) } else { TEXT }))
                     .cursor(CursorStyle::PointingHand)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -865,13 +883,7 @@ impl DrumMachine {
         let mut r = div().flex().flex_row().w_full().h(px(16.0)).text_xs().text_color(rgb(DIM));
         for (b, label) in beat_labels(beats).into_iter().enumerate() {
             r = r.child(
-                div()
-                    .id(("beat", b))
-                    .flex_1()
-                    .border_l_1()
-                    .border_color(rgb(if label.is_some() { 0x555c6b } else { LINE }))
-                    .pl(px(2.0))
-                    .children(label),
+                div().id(("beat", b)).flex_1().border_l_1().border_color(rgb(if label.is_some() { RULE } else { LINE })).pl(px(2.0)).children(label),
             );
         }
         r
@@ -963,7 +975,7 @@ impl DrumMachine {
                             STEP_OFF
                         }))
                         .border_l_1()
-                        .border_color(rgb(if step % per_beat == 0 { 0x555c6b } else { STEP_OFF }))
+                        .border_color(rgb(if step % per_beat == 0 { RULE } else { STEP_OFF }))
                         .cursor(CursorStyle::PointingHand)
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1185,7 +1197,7 @@ impl DrumMachine {
                 }),
             );
         if editing.is_some() {
-            field = field.bg(rgb(0x1d2430)).border_1().border_color(rgb(0x3d6fb6));
+            field = field.bg(rgb(FIELD)).border_1().border_color(rgb(PLAYHEAD));
         }
         field
     }
@@ -1214,7 +1226,7 @@ impl DrumMachine {
                     cx.notify();
                 }),
             )
-            .child(div().w(px(48.0)).h(px(3.0)).rounded_full().bg(rgb(0x555c6b)))
+            .child(div().w(px(48.0)).h(px(3.0)).rounded_full().bg(rgb(RULE)))
     }
 
     fn timeline(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1238,8 +1250,8 @@ impl DrumMachine {
                     .w(relative((b.beats / total) as f32))
                     .rounded_sm()
                     .border_2()
-                    .border_color(rgb(if picked { PLAYHEAD } else { 0x14161a }))
-                    .bg(rgb(if b.muted { 0x3a3f4b } else { 0x3d6fb6 }))
+                    .border_color(rgb(if picked { PLAYHEAD } else { BG }))
+                    .bg(rgb(if b.muted { MUTED } else { CLIP }))
                     .opacity(if b.muted { 0.6 } else { 1.0 })
                     .overflow_hidden()
                     .px_1()
@@ -1341,7 +1353,7 @@ impl DrumMachine {
                 .mx_3()
                 .p_2()
                 .rounded_md()
-                .bg(rgb(0x4a3a1a))
+                .bg(rgb(WARN_BG))
                 .child(div().text_sm().text_color(rgb(TEXT)).child(format!("{} already plays pad {}.", c.key.to_uppercase(), c.other.0 + 1)))
                 .child(self.button("swap", "Swap keys", false, BUTTON_ON, cx, |t, _| t.session.resolve_conflict(true)))
                 .child(self.button("take", "Take the key", false, BUTTON_ON, cx, |t, _| t.session.resolve_conflict(false)))

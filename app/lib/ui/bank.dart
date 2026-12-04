@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:drummachine_app/backend.dart';
@@ -39,13 +40,13 @@ class BankPage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text(recording ? 'Loop bank · tap to put into the recording' : 'Loop bank', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white70))),
+          Expanded(child: Text(recording ? 'Loop bank · tap to put into the recording' : 'Loop bank', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kTextDim))),
           TextButton.icon(key: const Key('bank-save'), onPressed: onSave, icon: const Icon(Icons.save_alt, size: 16), label: const Text('Save loop')),
         ]),
         Expanded(
           flex: 3,
           child: bank.isEmpty
-              ? const Center(child: Text('Save the loop strip here, then tap a saved loop to load it or to put it into a recording', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.white38)))
+              ? const Center(child: Text('Save the loop strip here, then tap a saved loop to load it or to put it into a recording', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: kTextDim)))
               : ListView(children: [
                   for (final s in bank)
                     SizedBox(
@@ -59,7 +60,7 @@ class BankPage extends StatelessWidget {
                               alignment: Alignment.centerLeft,
                               padding: const EdgeInsets.symmetric(horizontal: 8),
                               margin: const EdgeInsets.symmetric(vertical: 2),
-                              decoration: BoxDecoration(color: recording ? const Color(0xFF5A2A2A) : const Color(0xFF2B303B), borderRadius: BorderRadius.circular(6)),
+                              decoration: BoxDecoration(color: recording ? kRecSurface : kSurface, borderRadius: BorderRadius.circular(6)),
                               child: Text('${s.name} · ${s.bars} bar${s.bars == 1 ? '' : 's'}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                             ),
                           ),
@@ -80,7 +81,7 @@ class BankPage extends StatelessWidget {
                 ]),
         ),
         Row(children: [
-          Expanded(child: Text(clips.isEmpty ? 'Arrangement: empty' : 'Arrangement · $used bar${used == 1 ? '' : 's'}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white70))),
+          Expanded(child: Text(clips.isEmpty ? 'Arrangement: empty' : 'Arrangement · $used bar${used == 1 ? '' : 's'}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kTextDim))),
           TextButton.icon(
             key: const Key('play-arrangement'),
             onPressed: clips.isEmpty ? null : onPlayArrangement,
@@ -179,9 +180,9 @@ class _ClipState extends State<_Clip> {
         child: Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: const Color(0xFF6A4FB0),
+            color: kClip,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: dragging ? Colors.white : Colors.white24, width: dragging ? 2 : 1),
+            border: Border.all(color: dragging ? kJade : kLine, width: dragging ? 2 : 1),
           ),
           child: Text(dragging ? 'bar ${c.bar + by + 1}' : c.name, key: dragging ? const Key('clip-drag-target') : null, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
         ),

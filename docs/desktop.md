@@ -149,3 +149,7 @@ from the physical key to the app (X server and GPUI), and what the speaker does.
 The P0 spike (`docs/spikes/gpui-window.md`) measured the handler side separately. These numbers are from a null sink and say nothing about real devices.
 
 Re-run with the P4 window (release build, buffer 256 frames, 25 measured presses of about 40): median 2.42 ms, p90 4.11 ms, max 5.32 ms. In a debug build the busier window drops more samples as unmeasurable, so use `PROFILE=release` for latency.
+
+## Look
+
+Colours, sizes and the logo slot come from the shared SongNotes theme: see `theme.md` and `branding/README.md`.

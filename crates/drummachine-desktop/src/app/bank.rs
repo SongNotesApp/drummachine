@@ -1,13 +1,12 @@
 //! The loop bank (right of the loop strip and timeline) and the arrangement lane (R2b). The rules live in the session; this draws
 //! them and forwards clicks and drags.
 
-use super::{BUTTON_ON, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, STEP_OFF, TEXT, Tip};
+use super::{BG, BUTTON_ON, CLIP, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, STEP_OFF, TEXT, Tip};
 use drummachine_desktop::session::{Field, RecState, View};
 use gpui::{Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Styled, div, prelude::*, px, relative, rgb};
 
 /// The bank panel's width.
 pub(super) const BANK_W: f32 = 240.0;
-const CLIP: u32 = 0x6a4fb0;
 
 impl DrumMachine {
     /// The loop bank: Save loop, then each saved loop with its click (load, or record in), + arrangement and ×.
@@ -50,7 +49,7 @@ impl DrumMachine {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .when(recording, |b| b.bg(rgb(0x5a2a2a)))
+                        .when(recording, |b| b.bg(rgb(songnotes_theme::REC_SURFACE)))
                         .tooltip(move |_, cx| cx.new(|_| Tip(tip.into())).into())
                         .into_any_element()
                     })
@@ -132,7 +131,7 @@ impl DrumMachine {
                     .w(relative(f32::from(c.bars) / f32::from(total)))
                     .rounded_sm()
                     .border_2()
-                    .border_color(rgb(if picked { PLAYHEAD } else { 0x14161a }))
+                    .border_color(rgb(if picked { PLAYHEAD } else { BG }))
                     .bg(rgb(CLIP))
                     .opacity(if dragging.is_some_and(|(i, _)| i == index) { 0.7 } else { 0.9 })
                     .overflow_hidden()

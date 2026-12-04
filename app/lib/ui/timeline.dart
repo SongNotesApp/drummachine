@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 
@@ -15,9 +16,9 @@ class TimelinePage extends StatelessWidget {
       key: const Key('timeline'),
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: const Color(0xFF1D2026), borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(10)),
       child: blocks.isEmpty
-          ? const Center(child: Text('No passes yet: arm record and play to record one.', style: TextStyle(color: Colors.white54)))
+          ? const Center(child: Text('No passes yet: arm record and play to record one.', style: TextStyle(color: kTextDim)))
           : LayoutBuilder(builder: (context, box) {
               final end = blocks.map((b) => b.start + b.beats).reduce((a, b) => a > b ? a : b);
               // A beat is at least 6 dp wide; a long song scrolls sideways.
@@ -41,9 +42,9 @@ class TimelinePage extends StatelessWidget {
                           onLongPress: () => _actions(context, b, n),
                           child: Container(
                             decoration: BoxDecoration(
-                              color: b.muted ? const Color(0xFF2B303B) : const Color(0xFF3D6FB6),
+                              color: b.muted ? kSurface : kCobalt,
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: b.selected ? const Color(0xFF5BC0EB) : Colors.white24, width: b.selected ? 2 : 1),
+                              border: Border.all(color: b.selected ? kJade : kLine, width: b.selected ? 2 : 1),
                             ),
                             padding: const EdgeInsets.all(4),
                             child: Text('${n + 1}${b.muted ? ' (muted)' : ''}${b.selected ? ' (selected)' : ''}\n${b.hits} hits', style: const TextStyle(fontSize: 11)),
@@ -119,9 +120,9 @@ class _LoopPanelState extends State<LoopPanel> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
               child: Row(children: [
-                Icon(Icons.circle, size: 8, color: page == i ? Colors.white : Colors.white24),
+                Icon(Icons.circle, size: 8, color: page == i ? kText : kLine),
                 const SizedBox(width: 4),
-                Text(label, style: TextStyle(fontSize: 11, color: page == i ? Colors.white : Colors.white38)),
+                Text(label, style: TextStyle(fontSize: 11, color: page == i ? kText : kTextDim)),
               ]),
             ),
           ),

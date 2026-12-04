@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Asks for a typed value in a dialog that starts with [initial]. Returns the text on Set or Enter, null on Cancel. The engine
@@ -52,7 +53,7 @@ class TypedValue extends StatelessWidget {
       borderRadius: BorderRadius.circular(6),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(border: Border.all(color: Colors.white24), borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(border: Border.all(color: kLine), borderRadius: BorderRadius.circular(6)),
         child: Text(suffix.isEmpty ? value : '$value $suffix', style: style ?? const TextStyle(fontSize: 16)),
       ),
     );

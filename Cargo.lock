@@ -2069,6 +2069,7 @@ dependencies = [
  "drummachine-session",
  "gpui",
  "gpui_platform",
+ "songnotes-theme",
  "weirdnet-audio-engine",
  "weirdnet-audio-plugin",
  "weirdnet-audio-stream 0.3.1",
@@ -7403,6 +7404,10 @@ dependencies = [
  "rand 0.8.8",
  "sha1",
 ]
+
+[[package]]
+name = "songnotes-theme"
+version = "0.1.0"
 
 [[package]]
 name = "spin"

@@ -2,6 +2,14 @@
 
 Running notes, newest first.
 
+## 2026-12-03: the SongNotes theme and the logo slot (drum machine)
+
+- Tokens: `crates/songnotes-theme` (no dependencies) is the one place: palette (jade `#00C8A0`, cobalt `#0A5FD0`, teal-blue `#0594B8` between them, magenta `#FF1070`, yellow `#FFE600`), ink surfaces, text, roles (`LIT`, `ACCENT_ON`, `REC`, `PLAYHEAD`, `CLIP`, `WARN`, …), radii, spacing, text sizes. `text_on(fill)` picks ink or white. Tests check WCAG 2: text 4.5:1 on every surface it sits on, controls 3:1 against their neighbours; white on magenta is only 3.8:1, so magenta, yellow and jade fills carry ink text, and magenta is text only on the background, bar, panels and fields. Table in `docs/theme.md`.
+- Dart: `app/lib/theme/tokens.dart` is generated (`cargo run -p songnotes-theme --example dart`); the crate test fails when it is stale. `app/lib/theme/theme.dart` builds the Material theme from it (tonal buttons on the plain surface so the magenta Rec icon shows). `scripts/theme/sync.sh ../controller ../monitor ../collab` writes this Dart, copies the crate to each repo's `vendor/songnotes-theme`, and collab's Dart and `theme.dart`.
+- Desktop: the named colours in `app.rs` now point at tokens; on buttons take `text_on`, the open field has the jade focus border, clips are cobalt. Phone: every literal colour replaced by a token; gate pads get the teal `GATE` fill like the desktop. No layout change, so every driver's positions still hold.
+- Logo slot: `branding/icon.svg` (README there). The desktop title bar draws it (GPUI `img` of the embedded SVG, 18 px), `dist-linux.sh` installs it and renders 48/128/256 PNGs, `scripts/branding/apply-icon.sh` renders the Android launcher icons (done). Working logo: a loop ring with a note, `logo-white.svg` (current) and `logo-black.svg`. `packaging/linux/drummachine.svg` (the pad-grid placeholder) is removed.
+- Checked: theme tests (4); fmt, clippy, workspace tests; 29 widget tests; virtual display (debug build, null sink): `drive-app.sh` 53 of 53, `drive-bank.sh`, `drive-passes.sh`, `drive-audition.sh` all pass; `run-phone.sh` 48 of 48 on the headless emulator. Screenshots in `~/logs/theme/desk-*` and `~/logs/theme/phone`.
+
 ## 2026-12-03: drift corrections that miss the hits
 
 - Looked at first: the engine's `Locate` only moves the scene cursor (`SceneRenderer::locate`); voices keep their own position, so a correction does not click a sustained sound (the P6e note below guessed it would). What a jump does: back, the frames between target and here play again (a hit there sounds twice, a flam); forward, they are skipped (a hit there is lost).

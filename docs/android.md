@@ -84,3 +84,7 @@ You need an Android phone (8.0 or newer, 64-bit), a USB cable and alien-blue. No
 - Several real fingers at once (covered by widget and Rust tests, not by hardware).
 - Export other than WAV on mobile (not offered: ffmpeg is never bundled), sound import and key rebinding (no keyboard): left to the desktop for now. Collab sessions on the phone (the slide-over only says so).
 - Play Store packaging, signing and a release channel (`release.toml` keeps Android opted out).
+
+## Look
+
+Colours, sizes and the logo slot come from the shared SongNotes theme: see `theme.md` and `branding/README.md`.

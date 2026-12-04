@@ -23,3 +23,4 @@ weirdnet-audio-plugin.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 weirdnet-media.workspace = true
+songnotes-theme.workspace = true

@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 import 'package:drummachine_app/ui/fields.dart';
@@ -55,7 +56,7 @@ class _PadSheetState extends State<PadSheet> {
     final d = widget.detail;
     return Material(
       key: const Key('pad-sheet'),
-      color: const Color(0xFF1D2026),
+      color: kPanel,
       elevation: 8,
       borderRadius: BorderRadius.circular(14),
       child: d == null
@@ -74,14 +75,14 @@ class _PadSheetState extends State<PadSheet> {
                 child: Container(
                   height: 22,
                   alignment: Alignment.center,
-                  child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(2))),
+                  child: Container(width: 40, height: 4, decoration: BoxDecoration(color: kLine, borderRadius: BorderRadius.circular(2))),
                 ),
               ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
                 child: Row(children: [
-                  Text('Pad ${pad + 1}', style: const TextStyle(color: Colors.white54)),
+                  Text('Pad ${pad + 1}', style: const TextStyle(color: kTextDim)),
                   const SizedBox(width: 8),
                   Flexible(
                     child: TypedValue(
@@ -100,7 +101,7 @@ class _PadSheetState extends State<PadSheet> {
               Expanded(
                 child: ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
                   SizedBox(height: 48, child: CustomPaint(key: const Key('waveform'), painter: _Wave(d.peaks.toList()), size: Size.infinite)),
-                  if (!d.hasSound) const Text('No sound on this pad. Loading sounds on the phone is not built yet.', style: TextStyle(color: Colors.white54)),
+                  if (!d.hasSound) const Text('No sound on this pad. Loading sounds on the phone is not built yet.', style: TextStyle(color: kTextDim)),
                   Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     FilterChip(key: const Key('sheet-gate'), label: const Text('Gate'), selected: d.gate, onSelected: (_) => widget.act(() => be.toggleGate(pad))),
                     FilterChip(key: const Key('sheet-follow'), label: const Text('Follow tempo'), selected: d.follows, onSelected: (_) => widget.act(() => be.toggleFollow(pad))),
@@ -131,7 +132,7 @@ class _PadSheetState extends State<PadSheet> {
                     ),
                   ]),
                   const SizedBox(height: 8),
-                  const Text('Plugins', style: TextStyle(color: Colors.white54)),
+                  const Text('Plugins', style: TextStyle(color: kTextDim)),
                   Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     for (final (i, p) in d.plugins.indexed)
                       ChoiceChip(
@@ -187,7 +188,7 @@ class _PadSheetState extends State<PadSheet> {
   }
 
   Widget _setting(int index, ParamInfo s) {
-    final label = SizedBox(width: 128, child: Text(s.unit.isEmpty ? s.name : '${s.name} (${s.unit})', style: const TextStyle(color: Colors.white70)));
+    final label = SizedBox(width: 128, child: Text(s.unit.isEmpty ? s.name : '${s.name} (${s.unit})', style: const TextStyle(color: kTextDim)));
     switch (s.kind) {
       case 'bool':
         return Row(children: [
@@ -241,7 +242,7 @@ class _Wave extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF5BC0EB)
+      ..color = kJade
       ..strokeWidth = 2;
     final mid = size.height / 2;
     for (var i = 0; i < peaks.length; i++) {

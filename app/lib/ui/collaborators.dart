@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The collaborators panel: who is in the session, with your monitor mix for each. On the phone the drum machine does not join
@@ -12,7 +13,7 @@ class CollaboratorsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: const Key('collaborators'),
-      color: const Color(0xFF1D2026),
+      color: kPanel,
       elevation: 12,
       child: SafeArea(
         left: false,
@@ -26,12 +27,12 @@ class CollaboratorsPanel extends StatelessWidget {
               if (onClose != null) IconButton(key: const Key('collaborators-close'), onPressed: onClose, icon: const Icon(Icons.close), tooltip: 'Close'),
             ]),
             const SizedBox(height: 8),
-            Text(status, key: const Key('collab-status'), style: const TextStyle(color: Colors.white70)),
+            Text(status, key: const Key('collab-status'), style: const TextStyle(color: kTextDim)),
             const SizedBox(height: 12),
             const Text(
               'In a session each collaborator gets a row here with their mode and delay, volume, mute, solo and trim for your own monitor mix. '
               'Roles, links and permissions stay in the collab app.',
-              style: TextStyle(fontSize: 12, color: Colors.white38),
+              style: TextStyle(fontSize: 12, color: kTextDim),
             ),
           ]),
         ),

@@ -27,11 +27,11 @@ b="$stage/$name"
 install -Dm755 "$target_dir/release/drummachine-desktop" "$b/bin/drummachine"
 install -Dm755 packaging/linux/install.sh "$b/install.sh"
 install -Dm644 packaging/linux/drummachine.desktop "$b/share/applications/drummachine.desktop"
-install -Dm644 packaging/linux/drummachine.svg "$b/share/icons/hicolor/scalable/apps/drummachine.svg"
+install -Dm644 branding/icon.svg "$b/share/icons/hicolor/scalable/apps/drummachine.svg"
 if command -v rsvg-convert >/dev/null; then
   for s in 48 128 256; do
     mkdir -p "$b/share/icons/hicolor/${s}x${s}/apps"
-    rsvg-convert -w "$s" -h "$s" packaging/linux/drummachine.svg -o "$b/share/icons/hicolor/${s}x${s}/apps/drummachine.png"
+    rsvg-convert -w "$s" -h "$s" branding/icon.svg -o "$b/share/icons/hicolor/${s}x${s}/apps/drummachine.png"
   done
 else
   echo "rsvg-convert not found: the archive carries the scalable icon only" >&2

@@ -1,3 +1,4 @@
+import 'package:drummachine_app/theme/theme.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -162,7 +163,7 @@ class _PadButtonState extends State<PadButton> {
   Widget build(BuildContext context) {
     final info = widget.info;
     final lit = info.lit;
-    final edge = widget.selected ? Colors.white : (info.gate ? const Color(0xFF3D6FB6) : const Color(0xFF3A404C));
+    final edge = widget.selected ? kText : (info.gate ? kCobalt : kLine);
     return Listener(
       key: Key('pad-${widget.index}'),
       behavior: HitTestBehavior.opaque,
@@ -176,9 +177,9 @@ class _PadButtonState extends State<PadButton> {
         child: Container(
         constraints: const BoxConstraints(minHeight: 72, minWidth: 72),
         decoration: BoxDecoration(
-          color: lit ? const Color(0xFFE6A23C) : const Color(0xFF2B303B),
+          color: lit ? kLit : (info.gate ? kGate : kSurface),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: widget.armed && !widget.editMode ? Colors.redAccent : edge, width: info.gate || widget.selected ? 3 : 1),
+          border: Border.all(color: widget.armed && !widget.editMode ? kMagenta : edge, width: info.gate || widget.selected ? 3 : 1),
         ),
         alignment: Alignment.center,
         child: Stack(
@@ -187,9 +188,9 @@ class _PadButtonState extends State<PadButton> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(info.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: lit ? Colors.black : Colors.white)),
-                  if (!info.hasSound) Text('no sound', style: TextStyle(fontSize: 12, color: lit ? Colors.black54 : Colors.white38)),
-                  if (widget.editMode) const Text('tap to edit', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                  Text(info.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: lit ? kTextOnBright : kText)),
+                  if (!info.hasSound) Text('no sound', style: TextStyle(fontSize: 12, color: lit ? kTextOnBright : kTextDim)),
+                  if (widget.editMode) const Text('tap to edit', style: TextStyle(fontSize: 11, color: kTextDim)),
                 ],
               ),
             ),
@@ -203,11 +204,11 @@ class _PadButtonState extends State<PadButton> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: info.gate ? const Color(0xFF3D6FB6) : Colors.transparent,
-                    border: Border.all(color: info.gate ? const Color(0xFF3D6FB6) : (widget.editMode ? Colors.white38 : Colors.transparent)),
+                    color: info.gate ? kCobalt : Colors.transparent,
+                    border: Border.all(color: info.gate ? kCobalt : (widget.editMode ? kTextDim : Colors.transparent)),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Text(info.gate ? 'G' : (widget.editMode ? '1×' : ''), style: const TextStyle(fontSize: 12, color: Colors.white)),
+                  child: Text(info.gate ? 'G' : (widget.editMode ? '1×' : ''), style: const TextStyle(fontSize: 12, color: kText)),
                 ),
               ),
             ),

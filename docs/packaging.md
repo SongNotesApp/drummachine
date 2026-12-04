@@ -24,7 +24,7 @@ Not verified: aarch64, macOS, Windows or the BSDs; no signing has been done.
 
 - An arm64 Linux build (needs an arm64 runner), the Nix flake (`packaging/nix`), an Arch recipe for TAUR and the signing step the shared rules ask for (`.sig` per package).
 - CI jobs that build the packages (`scripts/dist-linux-container.sh`) and run `scripts/package-smoke.sh` (the rules ask for install smoke tests; the scripts exist and pass locally, but no CI job runs them yet).
-- Real icon artwork: `packaging/linux/drummachine.svg` is a placeholder.
+- Final icon artwork: `branding/icon.svg` holds the working logo (see `branding/README.md`); Michael picks the final one.
 - A website page and store listings are not started.
 
 ## Dependency review (platform scope)
