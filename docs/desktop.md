@@ -108,19 +108,22 @@ a private PipeWire with one null sink, openbox, and the app on the PipeWire host
 - silence before a press; a key, a mouse click, a chord, the loop and a gate pad all sound; a control-modified key does not;
 - the loop stops when paused and the gate pad is silent after its key goes up, also when a modifier change released it;
 - press-to-block time over a run of taps;
-- arm recording, play and press pads for a trip, and the pass is made; undo removes it, and with none says so;
+- arm recording, play and press pads for a trip, and the pass is made; the header Undo takes it back, and with nothing left says so;
 - clicking a key chip, rebinding to a free key (new key plays, old one does not), a taken key reports the conflict, Escape cancels, and the setting is saved;
-- Export through the real file dialog (the portal dialog opens in the virtual display; the script types a path) writes a RIFF file, and FLAC, MP3 and Opus files (checked with ffprobe), and the Format chip cycles;
+- Export through the real file dialog (the portal dialog opens in the virtual display; the script types a path) writes a RIFF file, and FLAC, MP3 and Opus files picked from the format list (checked with ffprobe);
+- the Follow tempo button, the tempo moving down ten BPM and the stretched sound playing;
 - typing a tempo (a pad key is silent while the field is open, Enter applies, Escape cancels, a high value is limited, clicking away closes it);
 - dragging the loop strip grip changes and saves its height and a double click resets it;
 - a double click on the bar maximizes; the close button exits the app.
 
-It writes `report.txt`, the app log and screenshots (of the virtual display only) to `OUT_DIR`, and exits non-zero if a check fails.
+Its positions are in `scripts/virtual/app-coords.sh` (53 checks). It writes `report.txt`, the app log and screenshots (of the virtual display only) to `OUT_DIR`, and exits non-zero if a check fails.
 Variables: `BUFFER` (device buffer frames), `TAPS`, `PROFILE=release`, `FAKE_DESKTOP` (set `sway` to see the tiling controls).
 
 `DRIVER=drive-steps-pads.sh scripts/virtual/run-app.sh OUT_DIR` runs the same harness with another driver: the Steps per bar buttons (1/32 says 32 steps a bar, 1/8T 12, back to 1/16, Ctrl+Z undoes), + Pad (pad 9 gets a free key), the ✕ on pad 2 and Undo bringing it back, and the saved keys. Its button positions are in `scripts/virtual/steps-pads-coords.sh` (client pixels of the 1100 by 830 window).
 
 `DRIVER=drive-bank.sh` checks the loop bank and the arrangement: Save loop twice (one bar, then two), + three times, Plays › Arrangement, ▶ on a clip, a drag and Ctrl+Z, a recording with a saved loop clicked in ("goes into the recording from bar 2", then "Recorded pass 1"), a load, and × with Undo, and a rename with ✎ and Undo. Its positions are in `scripts/virtual/bank-coords.sh`.
+
+`scripts/virtual/run-follow-desktop.sh OUT_DIR` opens two windows with `--follow` on one project (the second read only) and runs the headless master (`cargo build --release -p drummachine-live --examples` first). The master sends a Tempo message (`--tempo 120`) and both windows retime their project to it ("Tempo 120 BPM from the session"; not an undoable change, since the session transport owns the tempo), then it starts, follows and records them.
 
 `DRIVER=drive-output.sh` checks the output warning on the private PipeWire: none at start, a warning when the null sink is muted, none once unmuted, a warning when a second private sink becomes the default, and Dismiss.
 

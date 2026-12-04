@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-03: the window applies Tempo messages
+
+- Before: `Incoming::Transport` with a `Tempo` only logged "this window keeps its project's tempo". Now `Session::transport_tempo(bpm)` sets it (held to 20 to 400, a recording in progress discarded as for any tempo change, the scene resynced) without the read-only refusal and without an undo entry: a follower's project belongs to the host, and the host's next project carries its tempo anyway. The collab path (`suite::Step::Tempo`) uses it too instead of `set_bpm`, so a session tempo is no longer an undo step in the window.
+- `drummachine_live::master::Master::set_tempo(entries, bpm)` and `--tempo BPM` on the master example, sent before Prepare so the windows say ready with the new loop length.
+- Checked: session test (taken while read only, no undo entry, same tempo is no change, held to the range, NaN refused); `run-follow-desktop.sh` with `--tempo 120`: both windows log "tempo 120 from the session" and show the message (17 of 17 in `~/logs/tempo`).
+- The headless follower (`headless.rs`) still only logs a Tempo message: it plays its own project.
+
 ## 2026-12-03: dragging clips on the phone
 
 - `app/lib/ui/bank.dart`: each clip is a `_Clip` with a horizontal drag (`DragStartBehavior.down`, so it follows the finger from the touch). The target bar is `round((bar * 44 + dx) / 44)`, at least 0; release calls `nudge_clip(index, target - bar)`, so no new bridge call and one Undo. The clip label shows "bar N" while dragging. The inner drag wins over the lane's horizontal scroll and the page swipe.

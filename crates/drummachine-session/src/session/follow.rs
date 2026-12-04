@@ -28,6 +28,29 @@ impl Session {
         Some(CoreError::Invalid(text))
     }
 
+    /// Takes a tempo that the session transport sent (a `Tempo` message): set even while following (read-only), held to the
+    /// allowed range, and not an undoable change here (the host owns it; the next project it sends has it too). A recording in
+    /// progress is discarded, as for any tempo change. Returns whether the tempo changed.
+    pub fn transport_tempo(&mut self, bpm: f64) -> Result<bool, CoreError> {
+        if !bpm.is_finite() {
+            return Err(CoreError::Invalid(format!("tempo {bpm} is not a number")));
+        }
+        let bpm = bpm.clamp(drummachine_core::time::Tempo::MIN_BPM, drummachine_core::time::Tempo::MAX_BPM);
+        if (bpm - self.project.tempo.bpm).abs() < 1e-6 {
+            return Ok(false);
+        }
+        let before = self.project.tempo;
+        self.discard_recording();
+        self.project.set_tempo(bpm)?;
+        if let Err(e) = self.resync() {
+            self.project.tempo = before;
+            let _ = self.resync();
+            return Err(e);
+        }
+        self.message = Some(format!("Tempo {} BPM from the session", super::typing::number_text(bpm)));
+        Ok(true)
+    }
+
     /// The sounds `project` uses that this session does not have yet.
     pub fn missing_sounds(&self, project: &Project) -> Vec<ContentRef> {
         let mut v: Vec<ContentRef> = project.instruments.iter().map(|i| i.source).filter(|r| !self.store.contains(r)).collect();

@@ -35,10 +35,13 @@ wa=$(xdotool search --pid $a 2>/dev/null | tail -1); wb=$(xdotool search --pid $
 xdotool windowmove "$wa" 0 0; xdotool windowmove "$wb" 180 60
 sleep 1
 shot 01-waiting
-"$ex/master" --seconds "${SECONDS_REC:-8}" --out "$out/take" >"$out/master.log" 2>&1 &
+"$ex/master" --seconds "${SECONDS_REC:-8}" --out "$out/take" --tempo 120 >"$out/master.log" 2>&1 &
 m=$!
 check "A starts on the master's time" waitfor "$out/a.log" "live: follow Start"
 check "B starts on the master's time" waitfor "$out/b.log" "live: follow Start"
+check "A takes the master's Tempo message (100 to 120 BPM)" waitfor "$out/a.log" "tempo 120 from the session"
+check "B, read only, takes it too" waitfor "$out/b.log" "tempo 120 from the session"
+check "the window says so" waitfor "$out/a.log" "message: Tempo 120 BPM from the session"
 sleep 3
 shot 02-following
 wait $m; mr=$?

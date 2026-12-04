@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Desktop: the window applies Tempo messages from the session transport (a local master, or the collab session), also while following read only. It is not an undoable change there, since the transport owns the tempo; the status says "Tempo N BPM from the session". `Session::transport_tempo`; `Master::set_tempo` and the master example's `--tempo BPM`.
+
 - Phone: drag a clip on the arrangement. It follows the finger, shows the bar it will land on, and moves on release (one Undo, the same move as the clip sheet). A drag left of bar 1 stays on bar 1.
 
 - Rename a saved loop. The desktop loop bank has a ✎ beside each saved loop that turns its name into a typed field (Enter applies, Escape cancels), and the phone Bank page has a pencil that asks for the name. One Undo takes it back. The bank panel is 30 px wider to fit it. Session `Field::SavedName`; bridge `type_value("saved", …)` (the saved loop id goes in `pad`).

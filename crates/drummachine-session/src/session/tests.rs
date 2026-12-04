@@ -1751,3 +1751,19 @@ fn a_change_to_a_pad_that_is_not_held_retriggers_nothing() {
     assert!(loudest(&mut r, 2_000) < 1e-6, "silent: nothing was pressed");
     assert!(!r.session.is_lit(3));
 }
+
+#[test]
+fn a_tempo_from_the_session_transport_is_taken_while_following_and_is_not_an_undoable_change() {
+    let mut r = rig(false);
+    r.session.set_read_only(Some("following the host".into()));
+    assert!(r.session.set_bpm(90.0).is_err(), "a follower cannot edit the tempo itself");
+    let label = r.session.undo_label().map(str::to_string);
+    assert!(r.session.transport_tempo(90.0).unwrap());
+    assert_eq!(r.session.bpm(), 90.0);
+    assert_eq!(r.session.message(), Some("Tempo 90 BPM from the session"));
+    assert_eq!(r.session.undo_label().map(str::to_string), label, "nothing to undo");
+    assert!(!r.session.transport_tempo(90.0).unwrap(), "the same tempo again changes nothing");
+    assert!(r.session.transport_tempo(9_999.0).unwrap());
+    assert_eq!(r.session.bpm(), drummachine_core::time::Tempo::MAX_BPM, "held to the range");
+    assert!(r.session.transport_tempo(f64::NAN).is_err());
+}

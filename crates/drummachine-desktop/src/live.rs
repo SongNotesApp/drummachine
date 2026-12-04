@@ -350,7 +350,12 @@ impl Collab {
                         lines.push(format!("transport {m:?}"));
                     }
                     if let Some(bpm) = self.run.on_message(session.live(), &m, at) {
-                        lines.push(format!("tempo {bpm} asked; this window keeps its project's tempo"));
+                        // the session transport retimes this window too (not an undoable change here; the host owns the tempo)
+                        match session.transport_tempo(f64::from(bpm)) {
+                            Ok(true) => lines.push(format!("tempo {} from the session", session.bpm())),
+                            Ok(false) => {}
+                            Err(e) => lines.push(format!("tempo {bpm} not taken: {e}")),
+                        }
                     }
                 }
             }
@@ -484,7 +489,7 @@ impl Collab {
         };
         match step {
             Some(drummachine_live::suite::Step::Tempo(bpm)) => {
-                let _ = session.set_bpm(bpm);
+                let _ = session.transport_tempo(bpm);
                 self.session_bpm = Some(bpm);
                 println!("session tempo {bpm}");
                 changed = true;

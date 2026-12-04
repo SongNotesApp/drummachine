@@ -1,12 +1,13 @@
 //! The headless master and recorder (P6e), on weirdnet-audio-record.
 //!
-//! `cargo run --release -p drummachine-live --example master -- [--seconds S] [--out DIR]`
+//! `cargo run --release -p drummachine-live --example master -- [--seconds S] [--out DIR] [--tempo BPM]`
 //!
 //! It finds the running instances in the registry (start some with the `follower` example or
 //! `drummachine --follow`), prepares them, starts them on one session time, keeps them together
 //! with beacons, records each one's dry output and device output, stops them, and writes the
 //! take to DIR: one WAV per source, `mix.wav` (the sum of the dry stems) and `manifest.json`
 //! (each source's start, length, latency record and offset).
+//! `--tempo BPM` sends a Tempo message first: the windows retime their projects to it.
 use drummachine_live::NetConfig;
 use drummachine_live::instance::Registry;
 use drummachine_live::master::{Master, RecordOptions, take_of};
@@ -34,6 +35,13 @@ fn main() -> Result<(), String> {
         return Err(format!("no instances in {}", Registry::default_dir().display()));
     }
     println!("master {}: {} instances: {}", master.id, entries.len(), entries.iter().map(|e| e.instance.to_string()).collect::<Vec<_>>().join(", "));
+    let tempo: f32 = arg(&args, "--tempo", 0.0);
+    if tempo > 0.0 {
+        // before the take, so every loop length is known when the instances say ready
+        master.set_tempo(&entries, tempo)?;
+        println!("asked for tempo {tempo}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
     let recorded = master.record(&entries, "starter", &RecordOptions { seconds, ..Default::default() })?;
     for r in &recorded {
         println!(

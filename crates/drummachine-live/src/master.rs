@@ -103,6 +103,14 @@ impl Master {
         self.registry.list().into_iter().filter(|e| e.role == Role::Instance).collect()
     }
 
+    /// Asks every instance in `entries` to take tempo `bpm` (a `Tempo` message; windows retime their project to it).
+    pub fn set_tempo(&self, entries: &[Entry], bpm: f32) -> Result<(), String> {
+        for e in entries {
+            self.send(e, &Transport::Tempo { bpm, master_ns: self.now_ns() })?;
+        }
+        Ok(())
+    }
+
     fn send(&self, e: &Entry, msg: &Transport) -> Result<Option<Transport>, String> {
         self.net.transport(&e.peer, &e.addrs, msg)
     }
