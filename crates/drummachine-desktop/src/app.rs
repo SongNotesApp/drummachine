@@ -435,6 +435,11 @@ impl DrumMachine {
             .text_color(rgb(TEXT))
             .hover(|s| s.bg(rgb(HOVER)))
             .cursor(CursorStyle::PointingHand)
+            .window_control_area(match label {
+                "–" => gpui::WindowControlArea::Min,
+                "□" => gpui::WindowControlArea::Max,
+                _ => gpui::WindowControlArea::Close,
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |_, _: &MouseDownEvent, window, cx| {
@@ -443,6 +448,35 @@ impl DrumMachine {
                 }),
             )
             .child(label)
+    }
+
+    /// The title bar buttons, as (before the logo, after the title): the traditional order on macOS (close, minimize, maximize, at the
+    /// left), minimize, maximize and close at the right elsewhere.
+    fn window_buttons(&self, minimize: bool, maximize: bool, close: bool, cx: &mut Context<Self>) -> (Vec<gpui::AnyElement>, Vec<gpui::AnyElement>) {
+        let mut v: Vec<gpui::AnyElement> = vec![];
+        if cfg!(target_os = "macos") {
+            if close {
+                v.push(self.control("×", cx, |_, cx| cx.quit()).into_any_element());
+            }
+            if minimize {
+                v.push(self.control("–", cx, |w, _| w.minimize_window()).into_any_element());
+            }
+            if maximize {
+                v.push(self.control("□", cx, |w, _| w.zoom_window()).into_any_element());
+            }
+            (v, vec![])
+        } else {
+            if minimize {
+                v.push(self.control("–", cx, |w, _| w.minimize_window()).into_any_element());
+            }
+            if maximize {
+                v.push(self.control("□", cx, |w, _| w.zoom_window()).into_any_element());
+            }
+            if close {
+                v.push(self.control("×", cx, |_, cx| cx.quit()).into_any_element());
+            }
+            (vec![], v)
+        }
     }
 
     /// A text button. `on` draws it as switched on; `color` overrides the on colour.
@@ -504,6 +538,7 @@ impl DrumMachine {
         let title = format!("SongNotes drum machine · {}{}", self.session.project().name, if self.session.is_dirty() { " •" } else { "" });
         let mut bar = div()
             .id("bar")
+            .window_control_area(gpui::WindowControlArea::Drag)
             .w_full()
             .h(px(BAR))
             .flex_none()
@@ -524,20 +559,14 @@ impl DrumMachine {
                     }
                 }),
             )
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.bar_pressed = false))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.bar_pressed = false));
+        let (lead, trail) = self.window_buttons(controls.minimize, controls.maximize, controls.close, cx);
+        bar = bar.children(lead);
+        let bar = bar
             .child(img(logo()).flex_none().ml(px(8.0)).size(px(18.0)))
             .child(div().flex_none().pl(px(8.0)).pr(px(12.0)).text_color(rgb(DIM)).child(title))
             .child(div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap_1().children(self.warning_chip(cx)));
-        if controls.minimize {
-            bar = bar.child(self.control("–", cx, |w, _| w.minimize_window()));
-        }
-        if controls.maximize {
-            bar = bar.child(self.control("□", cx, |w, _| w.zoom_window()));
-        }
-        if controls.close {
-            bar = bar.child(self.control("×", cx, |_, cx| cx.quit()));
-        }
-        bar
+        bar.children(trail)
     }
 
     /// Takes the output watch's latest warning; true when what the title bar shows changed.

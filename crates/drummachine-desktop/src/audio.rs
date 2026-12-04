@@ -47,7 +47,10 @@ pub fn start(output: Output, buffer: Option<u32>, project: &Project, store: &dyn
     let mut sink = match output {
         Output::None | Output::Clocked => None,
         Output::Default => Some(CpalSink::new()),
+        #[cfg(target_os = "linux")]
         Output::PipeWire => Some(CpalSink::pipewire().map_err(io)?),
+        #[cfg(not(target_os = "linux"))]
+        Output::PipeWire => Some(CpalSink::new()),
     };
     let mut config = match &sink {
         Some(s) => s.default_config().map_err(io)?,
