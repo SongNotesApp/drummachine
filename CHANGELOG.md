@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Phone: drag a clip on the arrangement. It follows the finger, shows the bar it will land on, and moves on release (one Undo, the same move as the clip sheet). A drag left of bar 1 stays on bar 1.
+
 - Rename a saved loop. The desktop loop bank has a ✎ beside each saved loop that turns its name into a typed field (Enter applies, Escape cancels), and the phone Bank page has a pencil that asks for the name. One Undo takes it back. The bank panel is 30 px wider to fit it. Session `Field::SavedName`; bridge `type_value("saved", …)` (the saved loop id goes in `pad`).
 
 - Hearing a pad while its plugins are edited. A pad held by its key, the mouse or a finger keeps sounding while sliders are dragged and values are typed (typing no longer lets go of a held pad), and each change to a plugin on that pad (a setting, bypass, add, remove, move) plays it again with the new sound, at most every 100 ms. The desktop plugin panel has Hold pad and the phone pad sheet has a Hold pad chip to hold a pad without a hand on it. It is a retrigger, not a live change, because sounds are rendered through their chains ahead of time. Closing the panel or sheet, the window losing focus, or the app going to the background lets go. `Session::set_audition`, `is_held`, `release_audition`; bridge `set_audition` and `PadDetail.auditioning`.

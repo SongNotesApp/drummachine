@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:drummachine_app/backend.dart';
 import 'package:drummachine_app/ui/fields.dart';
 
 /// The loop bank and the arrangement (R2b), the third page under the pads. Save loop copies the loop strip into the bank. A tap on
 /// a saved loop loads it onto the strip, or, while recording, puts it into the recording from the next bar (mixed with what
-/// plays). + lines it up at the end of the arrangement; a tap on a clip moves it a bar either way or removes it. Every change
+/// plays). + lines it up at the end of the arrangement; a sideways drag moves a clip, and a tap on one moves it a bar either way or removes it. Every change
 /// can be undone and is saved with the project.
 class BankPage extends StatelessWidget {
   const BankPage({
@@ -103,15 +104,7 @@ class BankPage extends StatelessWidget {
                       width: c.bars * perBar - 3,
                       top: 2,
                       bottom: 2,
-                      child: InkWell(
-                        key: Key('clip-${c.index}'),
-                        onTap: () => _clipActions(context, c),
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(color: const Color(0xFF6A4FB0), borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.white24)),
-                          child: Text(c.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
-                        ),
-                      ),
+                      child: _Clip(clip: c, perBar: perBar, onTap: () => _clipActions(context, c), onMove: (by) => onNudge(c.index, by)),
                     ),
                 ]),
               ),
@@ -137,5 +130,62 @@ class BankPage extends StatelessWidget {
     if (v == 'left') onNudge(c.index, -1);
     if (v == 'right') onNudge(c.index, 1);
     if (v == 'remove') onRemoveClip(c.index);
+  }
+}
+
+/// One clip on the arrangement lane: a tap opens its actions, a sideways drag moves it (it follows the finger, shows the bar it
+/// will land on, and moves once on release: one Undo).
+class _Clip extends StatefulWidget {
+  const _Clip({required this.clip, required this.perBar, required this.onTap, required this.onMove});
+  final ClipInfo clip;
+  final double perBar;
+  final VoidCallback onTap;
+  final void Function(int bars) onMove;
+  @override
+  State<_Clip> createState() => _ClipState();
+}
+
+class _ClipState extends State<_Clip> {
+  double dx = 0;
+  bool dragging = false;
+
+  void _reset() {
+    dx = 0;
+    dragging = false;
+  }
+
+  int get by {
+    final to = ((widget.clip.bar * widget.perBar + dx) / widget.perBar).round();
+    return (to < 0 ? 0 : to) - widget.clip.bar;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.clip;
+    return Transform.translate(
+      offset: Offset(dx, 0),
+      child: GestureDetector(
+        key: Key('clip-${c.index}'),
+        dragStartBehavior: DragStartBehavior.down, // the clip follows the finger from where it touched
+        onTap: widget.onTap,
+        onHorizontalDragStart: (_) => setState(() => dragging = true),
+        onHorizontalDragUpdate: (e) => setState(() => dx += e.delta.dx),
+        onHorizontalDragCancel: () => setState(_reset),
+        onHorizontalDragEnd: (_) {
+          final move = by;
+          setState(_reset);
+          if (move != 0) widget.onMove(move);
+        },
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF6A4FB0),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: dragging ? Colors.white : Colors.white24, width: dragging ? 2 : 1),
+          ),
+          child: Text(dragging ? 'bar ${c.bar + by + 1}' : c.name, key: dragging ? const Key('clip-drag-target') : null, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+        ),
+      ),
+    );
   }
 }

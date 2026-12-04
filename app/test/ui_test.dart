@@ -456,6 +456,22 @@ void main() {
     await tester.tap(find.byKey(const Key('clip-right')));
     await tester.pumpAndSettle();
     expect(be.calls.last, 'nudge 0 1');
+    // a sideways drag moves the clip: it shows the bar it lands on, and moves once on release
+    final drag = await tester.startGesture(tester.getCenter(find.byKey(const Key('clip-0'))));
+    await drag.moveBy(const Offset(30, 0));
+    await drag.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(find.text('bar 3'), findsOneWidget, reason: 'two bars of 44 px later');
+    expect(be.calls.last, 'nudge 0 1', reason: 'nothing moves until the finger lifts');
+    await drag.up();
+    await tester.pump();
+    expect(be.calls.last, 'nudge 0 2');
+    final back = await tester.startGesture(tester.getCenter(find.byKey(const Key('clip-0'))));
+    await back.moveBy(const Offset(-60, 0));
+    await back.moveBy(const Offset(-200, 0));
+    await back.up();
+    await tester.pump();
+    expect(be.calls.last, 'nudge 0 2', reason: 'a drag left of bar 1 stays at bar 1: no move');
     await tester.tap(find.byKey(const Key('play-arrangement')));
     expect(be.calls.last, 'view arrangement');
     await tester.tap(find.byKey(const Key('saved-delete-1')));

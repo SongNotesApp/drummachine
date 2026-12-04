@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-03: dragging clips on the phone
+
+- `app/lib/ui/bank.dart`: each clip is a `_Clip` with a horizontal drag (`DragStartBehavior.down`, so it follows the finger from the touch). The target bar is `round((bar * 44 + dx) / 44)`, at least 0; release calls `nudge_clip(index, target - bar)`, so no new bridge call and one Undo. The clip label shows "bar N" while dragging. The inner drag wins over the lane's horizontal scroll and the page swipe.
+- Checked: widget test (follows, nothing moves until release, held at bar 1); `run-phone.sh` drags "Loop 1" two bars right with `input swipe` (`drag_label`, one bar is 44 dp at the emulator's density) and sees "Clip 1 starts on bar 4" (48 of 48 in `~/logs/drag/phone`).
+
 ## 2026-12-03: renaming a saved loop
 
 - `Field::SavedName { id }` (text, 1 to 32 characters) works like `PadName`: desktop key by key through `begin_typing`, the phone as a whole text through `apply_typed`; the commit calls `rename_saved` (one undo, "Undid renaming the saved loop"). Bridge: `type_value("saved", …)` with the saved loop's id in the `pad` argument, so no new bridge call.
@@ -44,7 +49,7 @@ Running notes, newest first.
   - Private virtual display: `DRIVER=drive-bank.sh`, 18 of 18 checks (`~/logs/r2b/desktop`).
   - The emulator check: 41 of 41 (`~/r2b-phone`).
 - Also fixed: the positions in `drive-passes.sh` (12 of 12 now) and `drive-steps-pads.sh` (8 of 8) had gone stale with the clone row and the + Pad move. `drive-app.sh` is still stale: 38 of its 53 checks fail on old positions and controls (the Format chip became a list in B, the Undo pass button, the key chip). It needs its own pass.
-- Not built: dragging clips on the phone (it nudges a bar at a time). Record-in on the phone is not in the emulator check, because uiautomator cannot read the screen while it plays. The session tests and the desktop driver cover it.
+- Not built then: dragging clips on the phone (done since). Record-in on the phone is not in the emulator check, because uiautomator cannot read the screen while it plays. The session tests and the desktop driver cover it.
 - Next: the muted-output warning (low priority).
 
 ## 2026-12-03: (R2a) pass selection; Bars copies the last bar; clone a bar

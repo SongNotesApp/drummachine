@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The P7 check on a headless emulator (or a phone over USB): the phone panels driven through the real app and engine.
 # Portrait: bars, steps per bar, undo, the pad sheet (long press, a typed name and plugin value, a switch, Hold pad), Edit pads (add a
-# pad), a recorded pass muted from the timeline page, the loop bank and the arrangement (R2b), the collaborators slide-over and
+# pad), a recorded pass muted from the timeline page, the loop bank and the arrangement (R2b, a saved loop renamed, a clip dragged), the collaborators slide-over and
 # the lock. Then landscape (the rail and a
 # slide-over with live pads), a tablet-sized screen (wm size), and the project after a force stop. Each step is checked against
 # the app's status messages in logcat ("DM message: ...") and leaves a screenshot.
@@ -100,6 +100,12 @@ long_press() {
   local hit; hit=$(ui_wait "$1" 20) || return 1
   local y=${hit##*|} rest=${hit%|*}; local x=${rest##*|}
   ad shell input swipe "$x" "$y" "$x" "$y" 700; sleep 1
+}
+# drag_label REGEX DX: rests a finger on the widget whose label matches and moves it DX pixels sideways over 800 ms.
+drag_label() {
+  local hit; hit=$(ui_wait "$1" 20) || return 1
+  local y=${hit##*|} rest=${hit%|*}; local x=${rest##*|}
+  ad shell input swipe "$x" "$y" "$((x + $2))" "$y" 800; sleep 1
 }
 # set_field TEXT: replaces the text in the dialog's field and presses Set.
 set_field() {
@@ -255,6 +261,10 @@ check "a tap loads it onto the loop strip" msg 'Loaded "Loop 1" onto the loop st
 tap_label '^Loop 1$'
 tap_label '^A bar later$'
 check "the clip's sheet moves it a bar later" msg "Clip 1 starts on bar 2"
+dpb=$(( $(ad shell wm density | tr -dc '0-9\n' | tail -1) * 44 / 160 ))   # one bar is 44 dp
+drag_label '^Loop 1$' $(( dpb * 2 + dpb / 5 ))
+check "dragging the clip two bars right moves it" msg "Clip 1 starts on bar 4"
+ui_shot 08a-clip-dragged
 tap_label '^Plays$'
 ui_shot 08b-bank
 tap_label '^Remove from the bank'
