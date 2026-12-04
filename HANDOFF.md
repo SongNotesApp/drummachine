@@ -6,7 +6,7 @@ Running notes, newest first.
 
 - `Field::SavedName { id }` (text, 1 to 32 characters) works like `PadName`: desktop key by key through `begin_typing`, the phone as a whole text through `apply_typed`; the commit calls `rename_saved` (one undo, "Undid renaming the saved loop"). Bridge: `type_value("saved", …)` with the saved loop's id in the `pad` argument, so no new bridge call.
 - Desktop: ✎ on each bank row; the bank panel went from 210 to 240 px and the name no longer wraps (it clips with an ellipsis). `RENAME1` in `bank-coords.sh`. Phone: `saved-rename-{id}` pencil opening the same value dialog as the other typed fields.
-- Checked: session test (typed, whole text, empty refused, Escape, undo, missing id), widget test, `drive-bank.sh` (rename with ✎, typed, Enter, Ctrl+Z; 20 of 20 in `~/logs/rn1`) and `run-phone.sh` (rename and Undo; 47 of 47 in `~/logs/rn`).
+- Checked: session test (typed, whole text, empty refused, Escape, undo, missing id), widget test, `drive-bank.sh` (rename with ✎, typed, Enter, Ctrl+Z; 23 of 23 in `~/logs/rn1`) and `run-phone.sh` (rename and Undo; 47 of 47 in `~/logs/rn`).
 - Still open from the list: drag clips on the phone, the window applying Tempo messages, `drive-app.sh`, drift-correction clicks, the theme.
 
 ## 2026-12-03: hearing a pad while editing its plugins
