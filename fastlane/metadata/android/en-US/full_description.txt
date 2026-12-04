@@ -1,0 +1,11 @@
+A drum machine for SongNotes, by Weird Brains (https://weirdbrains.com).
+
+Tap pads to play your kit, record a loop, layer passes on a timeline, edit steps, and export the finished song to WAV. The phone app runs the same Rust session as the Linux desktop app, so projects behave the same on both.
+
+- Pads with names, sounds and plugin chains
+- Loop recording with passes, bars and a loop bank
+- A typed tempo, follow tempo and undo
+- Export to WAV
+
+Free and open source (BSD-3-Clause). Source and issues: https://github.com/SongNotesApp/drummachine
+Website: https://songnotes.weirdbrains.com
