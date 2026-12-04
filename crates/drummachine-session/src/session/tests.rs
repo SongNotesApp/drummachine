@@ -1477,6 +1477,26 @@ fn a_saved_loop_loads_onto_the_strip_is_renamed_and_deleted_and_each_step_undoes
     assert_eq!(r.session.bank()[0].name, "Big tom");
     r.session.undo();
     assert_eq!(r.session.bank()[0].name, "Tom");
+    // typed: the field opens with the name, a whole text is taken (the phone), and an empty or missing one is refused
+    let field = Field::SavedName { id };
+    r.session.begin_typing(field);
+    assert_eq!(r.session.typed(field), Some("Tom"));
+    for k in ["backspace", "backspace", "backspace", "k", "i", "c", "k", "enter"] {
+        r.session.key_down(k, NONE, false);
+    }
+    assert_eq!(r.session.typing(), None);
+    assert_eq!(r.session.bank()[0].name, "kick");
+    assert!(r.session.apply_typed(field, "Snare roll"));
+    assert_eq!(r.session.bank()[0].name, "Snare roll");
+    assert!(!r.session.apply_typed(field, "  "));
+    r.session.begin_typing(field);
+    r.session.key_down("escape", NONE, false);
+    assert_eq!(r.session.bank()[0].name, "Snare roll", "Escape leaves the name");
+    r.session.undo();
+    r.session.undo();
+    assert_eq!(r.session.bank()[0].name, "Tom");
+    r.session.begin_typing(Field::SavedName { id: drummachine_core::SavedId(99) });
+    assert_eq!(r.session.typing(), None, "no such saved loop");
     let unnamed = r.session.save_loop("  ").unwrap();
     assert_eq!(r.session.bank()[1].name, "Loop 1", "an empty name is numbered");
     r.session.delete_saved(unnamed).unwrap();

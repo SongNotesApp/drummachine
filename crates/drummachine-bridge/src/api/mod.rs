@@ -423,7 +423,8 @@ pub fn set_resolution(name: String) -> Result<(), String> {
     })
 }
 
-/// Types a value: `field` is "tempo", "bars", "latency", "pads", "name" (pad `pad`'s name) or "param" (setting `name` of the
+/// Types a value: `field` is "tempo", "bars", "latency", "pads", "name" (pad `pad`'s name), "saved" (the name of the saved loop
+/// whose id is in `pad`) or "param" (setting `name` of the
 /// plugin at `index` on pad `pad`). A value outside its range is limited and the message says so; text that is not a value is
 /// refused (false) with a message.
 #[frb(sync)]
@@ -436,6 +437,7 @@ pub fn type_value(field: String, pad: u32, index: u32, name: String, text: Strin
             "latency" => Field::Latency,
             "pads" => Field::Pads,
             "name" => Field::PadName { pad },
+            "saved" => Field::SavedName { id: SavedId(pad as u32) },
             "param" => match param_name(&h.session, pad, index, &name) {
                 Some(name) => Field::Param { pad, index, name },
                 None => {

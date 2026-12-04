@@ -176,6 +176,10 @@ class FakeBackend implements DrumBackend {
         latency = v.clamp(0, 500).toDouble();
       case 'name':
         names[pad] = text;
+      case 'saved':
+        final i = saved.indexWhere((s) => s.id == pad);
+        if (i < 0) return false;
+        saved[i] = SavedInfo(id: pad, name: text, bars: saved[i].bars);
     }
     return true;
   }
@@ -434,6 +438,14 @@ void main() {
     expect(find.text('Loop 1 · 1 bar'), findsOneWidget);
     await tester.tap(find.byKey(const Key('saved-1')));
     expect(be.calls.last, 'clickSaved 1');
+    await tester.tap(find.byKey(const Key('saved-rename-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Loop 1'), findsWidgets, reason: 'the dialog starts with the current name');
+    await tester.enterText(find.byKey(const Key('saved-name-field')), 'Groove');
+    await tester.tap(find.byKey(const Key('saved-name-apply')));
+    await tester.pumpAndSettle();
+    expect(be.calls.last, 'type saved Groove');
+    expect(find.text('Groove · 1 bar'), findsOneWidget);
     expect(find.byKey(const Key('play-arrangement')), findsOneWidget);
     await tester.tap(find.byKey(const Key('saved-arrange-1')));
     await tester.pump(const Duration(milliseconds: 50));
@@ -449,7 +461,7 @@ void main() {
     await tester.tap(find.byKey(const Key('saved-delete-1')));
     await tester.pump(const Duration(milliseconds: 50));
     expect(be.calls.last, 'deleteSaved 1');
-    expect(find.text('Loop 1 · 1 bar'), findsNothing);
+    expect(find.text('Groove · 1 bar'), findsNothing);
   });
 
   testWidgets('steps per bar are picked from a list', (tester) async {

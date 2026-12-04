@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/ui/fields.dart';
 
 /// The loop bank and the arrangement (R2b), the third page under the pads. Save loop copies the loop strip into the bank. A tap on
 /// a saved loop loads it onto the strip, or, while recording, puts it into the recording from the next bar (mixed with what
@@ -16,6 +17,7 @@ class BankPage extends StatelessWidget {
     required this.onTap,
     required this.onArrange,
     required this.onDelete,
+    required this.onRename,
     required this.onNudge,
     required this.onRemoveClip,
     required this.onPlayArrangement,
@@ -25,6 +27,7 @@ class BankPage extends StatelessWidget {
   final bool recording, arrangementPlays;
   final VoidCallback onSave, onPlayArrangement;
   final void Function(int id) onTap, onArrange, onDelete;
+  final void Function(int id, String name) onRename;
   final void Function(int index, int by) onNudge;
   final void Function(int index) onRemoveClip;
 
@@ -59,6 +62,15 @@ class BankPage extends StatelessWidget {
                               child: Text('${s.name} · ${s.bars} bar${s.bars == 1 ? '' : 's'}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                             ),
                           ),
+                        ),
+                        IconButton(
+                          key: Key('saved-rename-${s.id}'),
+                          tooltip: 'Rename',
+                          onPressed: () async {
+                            final t = await askValue(context, key: 'saved-name', title: 'Loop name', initial: s.name, helper: '1 to 32 characters', text: true);
+                            if (t != null) onRename(s.id, t);
+                          },
+                          icon: const Icon(Icons.edit_outlined, size: 20),
                         ),
                         IconButton(key: Key('saved-arrange-${s.id}'), tooltip: 'Add to the end of the arrangement', onPressed: () => onArrange(s.id), icon: const Icon(Icons.playlist_add, size: 20)),
                         IconButton(key: Key('saved-delete-${s.id}'), tooltip: 'Remove from the bank (Undo brings it back)', onPressed: () => onDelete(s.id), icon: const Icon(Icons.delete_outline, size: 20)),

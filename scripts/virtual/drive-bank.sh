@@ -67,6 +67,12 @@ say "== load and remove =="
 click $SAVED1; check "a click loads Loop 1 onto the strip" expect_msg 'Loaded "Loop 1" onto the loop strip'; shot 09-loaded
 click $DELETE2; check "× removes Loop 2 and its clip" expect_msg 'Removed "Loop 2" from the bank and 1 clip from the arrangement'; shot 10-removed
 xdotool key ctrl+z; check "Ctrl+Z brings it back" expect_msg "Undid removing the saved loop"; shot 11-undone
+
+say "== rename =="
+click $RENAME1; check "✎ opens the name for typing" expect_msg "Type a loop name"; shot 12-renaming
+xdotool key BackSpace BackSpace BackSpace BackSpace BackSpace BackSpace; xdotool key --delay 80 shift+g r o o v e; shot 13-typed
+xdotool key Return; check "Enter renames the saved loop" expect_msg 'Renamed to "Groove"'; shot 14-renamed
+xdotool key ctrl+z; check "Ctrl+Z takes the rename back" expect_msg "Undid renaming the saved loop"
 grep '^message:' "$log" >>"$report"
 kill $pid 2>/dev/null; wait $pid 2>/dev/null
 check "the app ran to the end without a panic" bash -c "! grep -q panicked '$log'"

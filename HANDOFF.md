@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-03: renaming a saved loop
+
+- `Field::SavedName { id }` (text, 1 to 32 characters) works like `PadName`: desktop key by key through `begin_typing`, the phone as a whole text through `apply_typed`; the commit calls `rename_saved` (one undo, "Undid renaming the saved loop"). Bridge: `type_value("saved", …)` with the saved loop's id in the `pad` argument, so no new bridge call.
+- Desktop: ✎ on each bank row; the bank panel went from 210 to 240 px and the name no longer wraps (it clips with an ellipsis). `RENAME1` in `bank-coords.sh`. Phone: `saved-rename-{id}` pencil opening the same value dialog as the other typed fields.
+- Checked: session test (typed, whole text, empty refused, Escape, undo, missing id), widget test, `drive-bank.sh` (rename with ✎, typed, Enter, Ctrl+Z; 20 of 20 in `~/logs/rn1`) and `run-phone.sh` (rename and Undo; 47 of 47 in `~/logs/rn`).
+- Still open from the list: drag clips on the phone, the window applying Tempo messages, `drive-app.sh`, drift-correction clicks, the theme.
+
 ## 2026-12-03: hearing a pad while editing its plugins
 
 - Chosen: **retrigger**, not live apply. `weirdnet-audio-engine` plays a scene of sounds that were rendered through each pad's plugin chain ahead of time (`Live::set_source` builds a scene and swaps it in; the old scene only tails off), so a setting cannot reach a voice that is already sounding.
@@ -37,7 +44,7 @@ Running notes, newest first.
   - Private virtual display: `DRIVER=drive-bank.sh`, 18 of 18 checks (`~/logs/r2b/desktop`).
   - The emulator check: 41 of 41 (`~/r2b-phone`).
 - Also fixed: the positions in `drive-passes.sh` (12 of 12 now) and `drive-steps-pads.sh` (8 of 8) had gone stale with the clone row and the + Pad move. `drive-app.sh` is still stale: 38 of its 53 checks fail on old positions and controls (the Format chip became a list in B, the Undo pass button, the key chip). It needs its own pass.
-- Not built: renaming a saved loop in either UI (the session and bridge have `rename_saved`), and dragging clips on the phone (it nudges a bar at a time). Record-in on the phone is not in the emulator check, because uiautomator cannot read the screen while it plays. The session tests and the desktop driver cover it.
+- Not built: dragging clips on the phone (it nudges a bar at a time). Record-in on the phone is not in the emulator check, because uiautomator cannot read the screen while it plays. The session tests and the desktop driver cover it.
 - Next: the muted-output warning (low priority).
 
 ## 2026-12-03: (R2a) pass selection; Bars copies the last bar; clone a bar

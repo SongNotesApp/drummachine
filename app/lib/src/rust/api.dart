@@ -89,7 +89,8 @@ List<String> resolutions() => RustLib.instance.api.crateApiResolutions();
 void setResolution({required String name}) =>
     RustLib.instance.api.crateApiSetResolution(name: name);
 
-/// Types a value: `field` is "tempo", "bars", "latency", "pads", "name" (pad `pad`'s name) or "param" (setting `name` of the
+/// Types a value: `field` is "tempo", "bars", "latency", "pads", "name" (pad `pad`'s name), "saved" (the name of the saved loop
+/// whose id is in `pad`) or "param" (setting `name` of the
 /// plugin at `index` on pad `pad`). A value outside its range is limited and the message says so; text that is not a value is
 /// refused (false) with a message.
 bool typeValue({

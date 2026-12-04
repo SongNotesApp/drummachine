@@ -169,6 +169,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onTap: (id) => act(() => be.clickSaved(id)),
       onArrange: (id) => act(() => be.arrangeSaved(id)),
       onDelete: (id) => act(() => be.deleteSaved(id)),
+      onRename: (id, name) => act(() => be.typeValue('saved', name, pad: id)),
       onNudge: (i, by) => act(() => be.nudgeClip(i, by)),
       onRemoveClip: (i) => act(() => be.removeClip(i)),
       onPlayArrangement: () => act(() => be.setView('arrangement')),

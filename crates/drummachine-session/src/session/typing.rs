@@ -1,7 +1,8 @@
 //! Typed values: a field takes keys one by one on the desktop (no pad plays while it is open) or a whole text on the phone, and
 //! Enter applies it, limited to the allowed range with a message saying so. Every number the window shows can be typed here: the
-//! tempo, the loop's bars, the recording delay, the pad count and a plugin's number settings, and a pad's name is typed too.
+//! tempo, the loop's bars, the recording delay, the pad count and a plugin's number settings, and a pad's name and a saved loop's name are typed too.
 use super::Session;
+use drummachine_core::bank::SavedId;
 use drummachine_core::hotkeys::Modifiers;
 use drummachine_core::model::{MAX_KEYS, Param};
 use drummachine_core::time::Tempo;
@@ -26,6 +27,8 @@ pub enum Field {
     Param { pad: usize, index: usize, name: &'static str },
     /// The name of pad `pad` (text).
     PadName { pad: usize },
+    /// The name of the saved loop `id` in the loop bank (text).
+    SavedName { id: SavedId },
 }
 
 impl Field {
@@ -37,6 +40,7 @@ impl Field {
             Field::Pads => "pad count".into(),
             Field::Param { name, .. } => format!("value for {name}"),
             Field::PadName { .. } => "pad name".into(),
+            Field::SavedName { .. } => "loop name".into(),
         }
     }
 
@@ -49,12 +53,12 @@ impl Field {
     }
 
     fn is_text(self) -> bool {
-        matches!(self, Field::PadName { .. })
+        matches!(self, Field::PadName { .. } | Field::SavedName { .. })
     }
 
     fn max_len(self) -> usize {
         match self {
-            Field::PadName { .. } => 32,
+            Field::PadName { .. } | Field::SavedName { .. } => 32,
             Field::Param { .. } => MAX_TYPED + 2, // a minus sign and a fraction, such as -59.125
             _ => MAX_TYPED,
         }
@@ -100,7 +104,7 @@ impl Session {
                 Some((min, max, _)) => format!("a number from {} to {}", number_text(min), number_text(max)),
                 None => "a number".into(),
             },
-            Field::PadName { .. } => "1 to 32 characters".into(),
+            Field::PadName { .. } | Field::SavedName { .. } => "1 to 32 characters".into(),
         }
     }
 
@@ -122,6 +126,7 @@ impl Session {
                 _ => return None,
             },
             Field::PadName { pad } => self.project.keys.get(pad)?.label.clone(),
+            Field::SavedName { id } => self.project.bank.iter().find(|s| s.id == id)?.name.clone(),
         })
     }
 
@@ -217,6 +222,13 @@ impl Session {
             }
             return;
         }
+        if let Field::SavedName { id } = field {
+            self.typing = None;
+            if let Err(e) = self.rename_saved(id, typed) {
+                self.message = Some(e.to_string());
+            }
+            return;
+        }
         let Some(value) =
             typed.parse::<f64>().ok().filter(|v| v.is_finite() && Self::well_formed(field, typed) && (field.takes_point() || v.fract() == 0.0))
         else {
@@ -273,7 +285,7 @@ impl Session {
                     });
                 }
             }
-            Field::PadName { .. } => {}
+            Field::PadName { .. } | Field::SavedName { .. } => {}
         }
     }
 

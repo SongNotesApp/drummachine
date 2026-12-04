@@ -243,6 +243,11 @@ tap_label '^Bank$'
 tap_label '^Save loop$'
 check "Save loop puts the strip in the bank" msg 'Saved "Loop 1" to the bank'
 check "the bank lists it" seen '^Loop 1 · [0-9]+ bars?$'
+type_into '^Rename$' Groove
+check "a saved loop is renamed from the bank" msg 'Renamed to "Groove"'
+check "the bank shows the new name" seen '^Groove · [0-9]+ bars?$'
+tap_label '^Undo'
+check "Undo takes the rename back" msg "Undid renaming the saved loop"
 tap_label '^Add to the end of the arrangement$'
 check "+ lines it up on the arrangement" msg '"Loop 1" is on the arrangement at bar 1'
 tap_label '^Loop 1 · [0-9]+ bars?$'

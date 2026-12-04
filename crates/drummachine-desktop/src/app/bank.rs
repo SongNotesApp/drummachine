@@ -2,11 +2,11 @@
 //! them and forwards clicks and drags.
 
 use super::{BUTTON_ON, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, STEP_OFF, TEXT, Tip};
-use drummachine_desktop::session::{RecState, View};
+use drummachine_desktop::session::{Field, RecState, View};
 use gpui::{Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Styled, div, prelude::*, px, relative, rgb};
 
 /// The bank panel's width.
-pub(super) const BANK_W: f32 = 210.0;
+pub(super) const BANK_W: f32 = 240.0;
 const CLIP: u32 = 0x6a4fb0;
 
 impl DrumMachine {
@@ -28,7 +28,13 @@ impl DrumMachine {
                     .flex_row()
                     .items_center()
                     .gap_1()
-                    .child(
+                    .child(if s.typed(Field::SavedName { id }).is_some() {
+                        // renaming: the name is a typed field (Enter applies, Escape cancels)
+                        self.typed_box(("saved-name", n), Field::SavedName { id }, saved.name.clone(), "", false, cx)
+                            .flex_1()
+                            .overflow_hidden()
+                            .into_any_element()
+                    } else {
                         self.button(
                             ("saved", n),
                             format!("{} · {} bar{}", saved.name, saved.bars(), if saved.bars() == 1 { "" } else { "s" }),
@@ -42,8 +48,15 @@ impl DrumMachine {
                         )
                         .flex_1()
                         .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
                         .when(recording, |b| b.bg(rgb(0x5a2a2a)))
-                        .tooltip(move |_, cx| cx.new(|_| Tip(tip.into())).into()),
+                        .tooltip(move |_, cx| cx.new(|_| Tip(tip.into())).into())
+                        .into_any_element()
+                    })
+                    .child(
+                        self.button(("saved-rename", n), "✎", false, BUTTON_ON, cx, move |t, _| t.session.begin_typing(Field::SavedName { id }))
+                            .tooltip(|_, cx| cx.new(|_| Tip("Rename (type, then Enter)".into())).into()),
                     )
                     .child(
                         self.button(("saved-arrange", n), "+", false, BUTTON_ON, cx, move |t, _| {
