@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-03: (Q33) editing a selected pass
+
+- Michael answered Q33: edit the pass. `Project::toggle_pass_step(pass, key, step)` toggles a cell of the pass (a cell is one step of the loop's grid over the pass's own length; off removes every hit of the key inside it, on adds one at the cell start). `Session::click_strip` calls it through `edit("the pass edit")`, so it is undoable, resyncs the engine, and is in the project that followers get. The step loop is untouched. The "view only" message, strip label and phone banner are replaced by "Editing pass N". Earlier HANDOFF entries below still say view only: they are history.
+- Checked: core test `a_pass_cell_toggles_inside_the_pass_only`; session tests (edit not the loop, undo, play source, export differs with the edit, follower and file round trip, bad step); widget test (tap on a cell reaches the engine); `drive-passes.sh` 14 of 14 on a private display; the emulator check.
+- Next, by Michael: audition a held pad while editing plugins; rename saved loops in the UIs; drag clips on the phone; the window applying Tempo messages; fix `drive-app.sh`; fewer drift-correction clicks; then a shared theme and a logo slot.
+
 ## 2026-12-03: the output warning (low priority, after R2b)
 
 - `drummachine_desktop::output_watch`: a thread runs `wpctl get-volume` and `wpctl inspect` on `@DEFAULT_AUDIO_SINK@` every 2 s, read only. It warns when the sink is muted, at zero volume, or its `node.name` differs from the one seen first. The title bar shows the warning in amber with Dismiss (hidden until the text changes). The watch runs only for device outputs, and `DRUMMACHINE_OUTPUT_WATCH=0` turns it off. With `DRUMMACHINE_LOG` it prints `output warning: ...`.

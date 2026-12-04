@@ -49,7 +49,7 @@ abstract class DrumBackend {
   List<PassBlock> timeline();
   void togglePassMuted(int id);
   void deletePass(int id);
-  /// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or null, clears it.
+  /// Selects a pass (it plays alone and the loop strip shows it and edits it); the selected one again, or null, clears it.
   void selectPass(int? id);
   /// What plays: "loop", "newest", "song" or "arrangement".
   void setView(String view);

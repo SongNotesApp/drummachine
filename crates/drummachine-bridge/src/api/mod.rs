@@ -55,7 +55,7 @@ pub struct Snapshot {
     pub read_only: String,
     /// The most pads a project can have.
     pub max_pads: u32,
-    /// The timeline number of the selected pass the loop strip shows (view only); 0 when it shows the step loop.
+    /// The timeline number of the selected pass the loop strip shows (its hits are edited there); 0 when it shows the step loop.
     pub strip_pass: u32,
 }
 
@@ -309,7 +309,7 @@ pub fn set_bpm_text(text: String) -> Result<bool, String> {
 #[frb(sync)]
 pub fn toggle_step(pad: u32, step: u32) -> Result<(), String> {
     host::call(move |h| {
-        // with a pass selected the strip is view only and this says so
+        // with a pass selected the click toggles the hit in the pass
         h.session.click_strip(pad as usize, step);
     })
 }
@@ -561,7 +561,7 @@ pub fn clone_bar(bar: u32) -> Result<(), String> {
     })
 }
 
-/// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or None, clears it.
+/// Selects a pass (it plays alone and the loop strip shows it and edits it); the selected one again, or None, clears it.
 #[frb(sync)]
 pub fn select_pass(id: Option<u32>) -> Result<(), String> {
     host::call(move |h| {

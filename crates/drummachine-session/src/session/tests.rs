@@ -1349,7 +1349,7 @@ fn the_recording_delay_the_pad_count_and_a_pad_name_are_typed() {
 }
 
 #[test]
-fn a_selected_pass_plays_alone_shows_its_hits_on_the_strip_and_the_strip_is_view_only() {
+fn a_selected_pass_plays_alone_shows_its_hits_on_the_strip_and_the_strip_edits_it() {
     let mut r = rig_with(false, true);
     r.session.toggle_arm();
     r.session.toggle_play();
@@ -1385,11 +1385,12 @@ fn a_selected_pass_plays_alone_shows_its_hits_on_the_strip_and_the_strip_is_view
     r.run(1_000);
     let loudest = (0..LOOP_FRAMES / 1000).map(|_| r.block(1000)).fold(0.0f32, f32::max);
     assert!(loudest > 0.0, "the selected pass sounds though muted");
-    // The strip is view only while a pass is selected.
+    // A click on the strip edits the selected pass, not the step loop.
     let before = r.session.project().loop_.hits.clone();
-    assert!(!r.session.click_strip(tom, 3));
-    assert_eq!(r.session.project().loop_.hits, before);
-    assert!(r.session.message().unwrap().contains("view only"));
+    assert!(r.session.click_strip(tom, 3));
+    assert_eq!(r.session.project().loop_.hits, before, "the step loop is untouched");
+    assert_eq!(lit(&r.session, tom), 1, "the pass has the new tom");
+    assert!(r.session.message().unwrap().contains("Pass 1: added a hit"));
     // Selecting it again clears the selection: the song plays again and the strip edits the loop.
     assert!(r.session.select_pass(Some(ids[0])));
     assert_eq!(r.session.selected_pass(), None);
@@ -1580,4 +1581,89 @@ fn a_follower_gets_the_bank_and_the_arrangement_with_the_project() {
     let back = drummachine_core::file::from_json(&json).unwrap();
     assert_eq!(back.bank, leader.session.project().bank);
     assert_eq!(back.arrangement, leader.session.project().arrangement);
+}
+
+// ---- editing a selected pass (Q33) ---------------------------------------------------------------------------------------------
+
+/// One recorded one-bar pass (the loop and a clap), selected; returns its id.
+fn rig_with_selected_pass() -> (Rig, drummachine_core::model::PassId) {
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(10_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES - 10_000 + 2_000);
+    r.session.toggle_arm();
+    r.run(LOOP_FRAMES + 2_000);
+    r.session.stop();
+    let id = r.session.timeline_blocks()[0].id;
+    assert!(r.session.select_pass(Some(id)));
+    (r, id)
+}
+
+#[test]
+fn a_strip_click_edits_the_selected_pass_and_not_the_loop_and_undo_takes_it_back() {
+    let (mut r, id) = rig_with_selected_pass();
+    let (tom, clap) = (5, 4);
+    let loop_before = r.session.project().loop_.hits.clone();
+    let pass_before = r.session.project().pass(id).unwrap().hits.clone();
+    assert!(r.session.strip_is_on(clap, 1), "the recorded clap shows (snapped to step 2 of 16, counting from 1)");
+    // add a tom on step 5, take the recorded clap off
+    assert!(r.session.click_strip(tom, 5));
+    assert!(r.session.strip_is_on(tom, 5));
+    assert!(r.session.click_strip(clap, 1));
+    assert!(!r.session.strip_is_on(clap, 1), "the recorded clap is gone, whatever its raw tick");
+    let hits = &r.session.project().pass(id).unwrap().hits;
+    assert!(tom_at(hits, 5 * 240) && hits.len() == pass_before.len(), "one added, one removed");
+    assert_eq!(r.session.project().loop_.hits, loop_before, "the step loop is untouched");
+    assert_eq!(r.session.selected_pass(), Some(id), "the pass stays selected");
+    // each edit is its own undo, and the message says what it was
+    assert!(r.session.undo());
+    assert!(r.session.message().unwrap().contains("Undid the pass edit"), "{:?}", r.session.message());
+    assert!(r.session.strip_is_on(clap, 1));
+    assert!(r.session.undo());
+    assert_eq!(r.session.project().pass(id).unwrap().hits, pass_before);
+    // a click again toggles it back on
+    assert!(r.session.click_strip(clap, 1));
+    assert!(!r.session.strip_is_on(clap, 1));
+    assert!(r.session.click_strip(clap, 1));
+    assert!(r.session.strip_is_on(clap, 1));
+}
+
+#[test]
+fn an_edited_pass_is_what_plays_exports_and_syncs() {
+    let dir = temp_dir("pass-edit");
+    let (mut r, id) = rig_with_selected_pass();
+    let tom = 5;
+    // the selected pass is what plays: the source carries the edit
+    assert!(r.session.click_strip(tom, 7));
+    match r.session.source() {
+        LoopSource::Pass(p) => assert_eq!(p, id),
+        other => panic!("expected the pass, got {other:?}"),
+    }
+    assert!(tom_at(&r.session.project().pass(id).unwrap().hits, 7 * 240));
+    // export (a selected pass plays alone) is a different render with the edit than without it
+    let with = dir.join("with.wav");
+    r.session.export_mix(&with).unwrap();
+    assert!(r.session.click_strip(tom, 7));
+    let without = dir.join("without.wav");
+    r.session.export_mix(&without).unwrap();
+    assert_ne!(std::fs::read(&with).unwrap(), std::fs::read(&without).unwrap(), "re-render reflects the edited pass");
+    // sync: a follower gets the edited pass with the project
+    assert!(r.session.click_strip(tom, 7));
+    let mut follower = rig(false);
+    follower.session.follow(r.session.project().clone()).unwrap();
+    assert!(tom_at(&follower.session.project().pass(id).unwrap().hits, 7 * 240));
+    let json = drummachine_core::file::to_json(r.session.project()).unwrap();
+    let back = drummachine_core::file::from_json(&json).unwrap();
+    assert_eq!(back.pass(id).unwrap().hits, r.session.project().pass(id).unwrap().hits);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_strip_click_past_the_end_of_a_pass_is_an_error_and_changes_nothing() {
+    let (mut r, id) = rig_with_selected_pass();
+    assert!(!r.session.click_strip(5, 16), "step 16 is past a one-bar pass");
+    assert!(r.session.project().pass(id).is_some());
+    assert!(r.session.project().loop_.hits.iter().all(|h| h.key != KeyId(5)));
 }

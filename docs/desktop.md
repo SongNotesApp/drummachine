@@ -62,6 +62,8 @@ Every value the window shows can be changed where it is shown:
 
 The values that stay read-only are readouts and states, not settings: the playhead position, the waveform, the record state, the session status, and a pass's hit count. They change by playing, recording or joining.
 
+With a pass selected, the loop strip reads "Editing pass N" and a click on a cell adds or removes that hit in the pass itself (Undo takes each back). The step loop is left alone, and the edited pass is what plays, exports and syncs. `DRIVER=drive-passes.sh` clicks a cell twice and undoes both.
+
 ## Bars
 
 The loop strip's **Bars** control sets how long the loop is: − and + move it by a bar, and clicking the number lets you type one (1 to 16; Enter applies, Escape or a click elsewhere cancels, and no pad plays while you type). That length is what plays and what the next recording takes. Each trip around a two-bar loop records one two-bar pass. A longer loop repeats the step pattern into the new bars, and a shorter one cuts the steps past its end (Undo brings them back). In Newest pass, the newest pass is repeated or cut to the new length, and the next pass builds on that. Passes already recorded keep the length they were played at. Song and Export WAV play every pass in turn, so three two-bar trips at 160 BPM export as about 9 s (plus the ring-out). The tempo field works the same way: typed values share one field mechanism (`Session::{begin_typing, apply_typed, typed}` with `Field`).

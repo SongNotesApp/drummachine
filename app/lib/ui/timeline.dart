@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 
 /// The timeline page: the recorded passes as blocks along the song, in order. A tap on a pass selects it (it plays alone and
-/// the loop strip shows its hits, view only; a tap on the selected pass clears it). A long press opens its actions (select, mute or
+/// the loop strip shows and edits its hits; a tap on the selected pass clears it). A long press opens its actions (select, mute or
 /// unmute, remove); Undo in the transport takes mute and remove back.
 class TimelinePage extends StatelessWidget {
   const TimelinePage({super.key, required this.blocks, required this.onSelect, required this.onMute, required this.onRemove});

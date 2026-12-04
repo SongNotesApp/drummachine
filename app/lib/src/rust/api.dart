@@ -174,7 +174,7 @@ List<PassBlock> timeline() => RustLib.instance.api.crateApiTimeline();
 void cloneBar({required int bar}) =>
     RustLib.instance.api.crateApiCloneBar(bar: bar);
 
-/// Selects a pass (it plays alone and the loop strip shows it, view only); the selected one again, or None, clears it.
+/// Selects a pass (it plays alone and the loop strip shows it and edits it); the selected one again, or None, clears it.
 void selectPass({int? id}) => RustLib.instance.api.crateApiSelectPass(id: id);
 
 void togglePassMuted({required int id}) =>
@@ -545,7 +545,7 @@ class Snapshot {
   /// The most pads a project can have.
   final int maxPads;
 
-  /// The timeline number of the selected pass the loop strip shows (view only); 0 when it shows the step loop.
+  /// The timeline number of the selected pass the loop strip shows (its hits are edited there); 0 when it shows the step loop.
   final int stripPass;
 
   const Snapshot({

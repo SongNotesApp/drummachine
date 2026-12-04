@@ -594,7 +594,9 @@ void main() {
     expect(be.calls.last, 'select 1');
     await tester.tap(find.byKey(const Key('page-0')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Pass 1, view only'), findsOneWidget, reason: 'the strip says it shows the pass');
+    expect(find.textContaining('Editing pass 1'), findsOneWidget, reason: 'the strip says it is editing the pass');
+    await tester.tap(find.byKey(const Key('step-0-3')));
+    expect(be.calls.last, 'step 0 3', reason: 'a tap on a cell goes to the engine, which edits the selected pass');
     await tester.tap(find.byKey(const Key('page-1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pass-1')));

@@ -582,6 +582,31 @@ impl Project {
         Ok(false)
     }
 
+    /// Switches a cell of recorded pass `pass` on or off and returns whether it is now on. A cell is one step of the loop's grid
+    /// over the pass's own length: off removes every hit of the key inside it (recorded ones too, off-grid or not), on adds one at
+    /// the cell's start. The loop's own hits are not touched.
+    pub fn toggle_pass_step(&mut self, pass: PassId, key: KeyId, step: u32) -> Result<bool, CoreError> {
+        if self.key(key).is_none() {
+            return Err(invalid(format!("there is no key {}", key.0)));
+        }
+        let per = self.loop_.ticks_per_step().max(1);
+        let Some(p) = self.passes.iter_mut().find(|p| p.id == pass) else {
+            return Err(invalid(format!("there is no pass {}", pass.0)));
+        };
+        if u64::from(step) * per >= p.ticks() {
+            return Err(invalid(format!("step {step} is outside a pass of {} beats", p.loop_beats)));
+        }
+        let (from, to) = (u64::from(step) * per, (u64::from(step) + 1) * per);
+        let before = p.hits.len();
+        p.hits.retain(|h| !(h.key == key && h.at >= from && h.at < to));
+        if p.hits.len() == before {
+            p.hits.push(Hit::new(key, from));
+            p.hits.sort_by_key(|h| (h.at, h.key));
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Adds an instrument and returns its id.
     pub fn add_instrument(&mut self, name: &str, source: ContentRef) -> InstrumentId {
         let id = InstrumentId(self.instruments.iter().map(|i| i.id.0 + 1).max().unwrap_or(0));

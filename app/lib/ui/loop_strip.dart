@@ -55,7 +55,7 @@ class LoopStrip extends StatelessWidget {
             ],
           ),
         );
-        // a row of clone buttons over the bars (not while the strip shows a selected pass, which is view only)
+        // a row of clone buttons over the bars (not while the strip shows a selected pass)
         final bars = perBar > 0 ? steps ~/ perBar : 0;
         final clones = onClone != null && snap.stripPass == 0 && bars > 0 && steps % perBar == 0;
         final full = bars >= 16;
@@ -99,11 +99,11 @@ class LoopStrip extends StatelessWidget {
       }),
     );
     if (snap.stripPass == 0) return strip;
-    // A selected pass: its hits, view only (taps on the cells say so).
+    // A selected pass: its hits; a tap on a cell toggles one in the pass.
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-        child: Text('Pass ${snap.stripPass}, view only: tap the pass on the timeline again to edit the loop',
+        child: Text('Editing pass ${snap.stripPass}: taps change its hits; tap the pass on the timeline again to edit the loop',
             key: const Key('strip-pass'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF5BC0EB))),
       ),
       Expanded(child: strip),

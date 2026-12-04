@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside the virtual X server (run-app.sh with DRIVER=drive-passes.sh): R2a pass selection. Records two passes (a clap, then a
-# tom), clicks pass 1 to select it, checks the strip is view only, opens the pass menu and mutes it, selects pass 2, deselects, and
+# tom), clicks pass 1 to select it, clicks a strip cell twice (it adds, then removes, a hit in the pass), undoes both, opens the pass menu and mutes it, selects pass 2, deselects, and
 # removes a pass from its menu. Each step is checked against the app's messages; screenshots go to OUT_DIR. PROBE=1 stops after the
 # recording (to read coordinates). Coordinates are client-area pixels of the 1100x830 window (passes-coords.sh).
 set -uo pipefail
@@ -40,9 +40,11 @@ shot 01-two-passes
 [ "${PROBE:-0}" = 1 ] && { grep '^message:' "$log" >>"$report"; say "probe only"; exit 0; }
 . "$(dirname "$0")/passes-coords.sh"
 
-say "== select, view only, menu =="
+say "== select, edit the pass, menu =="
 click $PASS1; check "a click selects pass 1" expect_msg "Pass 1 selected: it plays alone"; shot 02-pass1-selected
-click $STRIP_CELL; check "the strip is view only" expect_msg "The loop strip shows pass 1, view only"
+click $STRIP_CELL; check "a click on the strip adds a hit to the pass" expect_msg "Pass 1: added a hit at step"
+click $STRIP_CELL; check "a second click removes it again" expect_msg "Pass 1: removed the hit at step"; shot 02b-pass-edited
+xdotool key ctrl+z; xdotool key ctrl+z; check "Ctrl+Z takes the edits back" expect_msg "Undid the pass edit"
 xdotool key space; sleep 1.2; shot 03-pass1-playing; xdotool key space; sleep 0.3
 click $PASS_MENU; shot 04-pass-menu
 click $MENU_FIRST; check "the menu mutes the selected pass" expect_msg "Muted the pass"; shot 05-pass1-muted

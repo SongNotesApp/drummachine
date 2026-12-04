@@ -1,8 +1,9 @@
 //! Pass selection (R2a): a recorded pass picked on the timeline plays alone (soloed, looped over its own length, muted or not) and its
-//! hits show on the loop strip. The strip is view only while a pass is selected: editing a pass's hits is question 33, undecided.
+//! hits show on the loop strip. A click on a strip cell then toggles that hit in the pass itself (the step loop is untouched), undoably.
 //! The selection belongs to this window, like the view: it is not saved, not undone and not sent to collaborators.
 
 use super::Session;
+use drummachine_core::CoreError;
 use drummachine_core::model::PassId;
 
 impl Session {
@@ -76,16 +77,24 @@ impl Session {
         p.hits.iter().any(|h| h.key == key && h.at / per == u64::from(step))
     }
 
-    /// A click on a loop strip cell: toggles the step, or with a pass selected says the strip is view only.
+    /// A click on a loop strip cell: toggles the step of the loop, or with a pass selected toggles that hit in the pass (Undo takes
+    /// either back; the pass and the loop stay apart).
     pub fn click_strip(&mut self, pad: usize, step: u32) -> bool {
-        if let Some(id) = self.selected_pass() {
-            let n = self.pass_number(id).unwrap_or(0);
-            self.message = Some(format!(
-                "The loop strip shows pass {n}, view only: editing a pass's hits is not decided yet. Click the pass again to edit the loop"
-            ));
-            return false;
+        let Some(id) = self.selected_pass() else {
+            let r = self.toggle_step(pad, step);
+            return self.note(r);
+        };
+        let n = self.pass_number(id).unwrap_or(0);
+        let r = self.edit("the pass edit", |s| {
+            let key = s.key_at(pad).ok_or_else(|| CoreError::Invalid(format!("there is no pad {}", pad + 1)))?;
+            s.project.toggle_pass_step(id, key, step)
+        });
+        match r {
+            Ok(on) => {
+                self.message = Some(format!("Pass {n}: {} hit at step {} of pad {}", if on { "added a" } else { "removed the" }, step + 1, pad + 1));
+                true
+            }
+            Err(_) => false,
         }
-        let r = self.toggle_step(pad, step);
-        self.note(r)
     }
 }

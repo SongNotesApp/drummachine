@@ -867,7 +867,7 @@ impl DrumMachine {
     fn loop_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let s = &self.session;
         let loop_ = &s.project().loop_;
-        // with a pass selected the strip shows its hits over its own length (view only); else the step loop
+        // with a pass selected the strip shows its hits over its own length and a click toggles a hit in the pass; else the step loop
         let selected = s.selected_pass();
         let steps = s.strip_steps();
         let per_beat = u32::from(loop_.subdivision.max(1));
@@ -882,7 +882,7 @@ impl DrumMachine {
             .gap_1()
             .child(div().text_xs().text_color(rgb(if selected.is_some() { BUTTON_ON } else { DIM })).child(
                 match selected.and_then(|id| s.pass_number(id)) {
-                    Some(n) => format!("Pass {n}, view only"),
+                    Some(n) => format!("Editing pass {n}"),
                     None => "Loop strip".to_string(),
                 },
             ))

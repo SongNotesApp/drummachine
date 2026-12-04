@@ -92,3 +92,21 @@ fn removing_a_pad_drops_its_hits_from_saved_loops_and_bad_references_are_refused
     bad.arrangement.clips.push(drummachine_core::Clip { saved: SavedId(42), bar: 0 });
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn a_pass_cell_toggles_inside_the_pass_only() {
+    use drummachine_core::model::{Hit, KeyId};
+    let mut store = drummachine_core::MemoryStore::new();
+    let mut p = drummachine_core::starter::starter_project(&mut store).unwrap();
+    let key = KeyId(5);
+    let loop_before = p.loop_.hits.clone();
+    // a recorded hit, off the grid inside cell 3 (480..720 at 240 ticks a step)
+    let id = p.append_pass(vec![Hit { key, at: 480, raw_at: Some(520), length: None }], 4);
+    assert!(!p.toggle_pass_step(id, key, 2).unwrap(), "the recorded hit goes, raw tick or not");
+    assert!(p.pass(id).unwrap().hits.is_empty());
+    assert!(p.toggle_pass_step(id, key, 2).unwrap());
+    assert_eq!(p.pass(id).unwrap().hits, vec![Hit::new(key, 480)]);
+    assert!(p.toggle_pass_step(id, key, 16).is_err(), "past the end of a one-bar pass");
+    assert!(p.toggle_pass_step(id, KeyId(99), 0).is_err(), "no such key");
+    assert_eq!(p.loop_.hits, loop_before, "the loop is untouched");
+}

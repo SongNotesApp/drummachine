@@ -220,7 +220,7 @@ tap_label '^1 / [0-9]+ hits'
 check "a tap selects the pass" msg "Pass 1 selected: it plays alone"
 check "the timeline marks it" seen '^1 \(selected\) / [0-9]+ hits'
 tap_label '^Loop$'
-check "the loop strip says it shows the pass, view only" seen '^Pass 1, view only'
+check "the loop strip says it is editing the pass" seen '^Editing pass 1'
 ui_shot 07b-pass-selected
 tap_label '^Timeline$'
 tap_label '^1 \(selected\) / [0-9]+ hits'
