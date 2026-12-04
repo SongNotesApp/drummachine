@@ -391,7 +391,7 @@ impl Session {
 
     /// Plays the step loop, the newest pass, the song, or the arrangement.
     pub fn set_view(&mut self, view: View) -> Result<(), CoreError> {
-        if view == View::Arrangement && self.project.arrangement.is_empty() {
+        if view == View::Arrangement && !self.arrangement_playable() {
             let e = CoreError::Invalid("the arrangement is empty: + on a saved loop lines it up there".into());
             self.message = Some(e.to_string());
             return Err(e);
@@ -597,7 +597,8 @@ impl Session {
     /// Exports what the project plays as a WAV: the arrangement in the Arrangement view, else the song if there are passes, else the
     /// loop (with its ring-out folded onto the start so it repeats cleanly).
     pub fn export_mix(&mut self, path: &Path) -> Result<(), CoreError> {
-        let target = if self.view == View::Arrangement && !self.project.arrangement.is_empty() {
+        let backing_in = self.project.backing.as_ref().is_some_and(|b| b.export && b.sounds());
+        let target = if self.view == View::Arrangement && (!self.project.arrangement.is_empty() || backing_in) {
             Target::Arrangement
         } else if self.project.timeline.passes.is_empty() {
             Target::Loop { repeats: 1 }
@@ -608,7 +609,12 @@ impl Session {
         let wave =
             render(&self.project, self.store.as_ref(), &self.registry, &EXPORT, &target, tail).inspect_err(|e| self.message = Some(e.to_string()))?;
         self.write_audio(&wave, path)?;
-        self.message = Some(format!("Exported {}", path.display()));
+        let backing = match self.project.backing.as_ref() {
+            Some(b) if b.export && b.sounds() && matches!(target, Target::Arrangement | Target::Timeline) => ", with the backing track",
+            Some(_) => ", without the backing track",
+            None => "",
+        };
+        self.message = Some(format!("Exported {}{backing}", path.display()));
         Ok(())
     }
 

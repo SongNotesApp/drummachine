@@ -42,7 +42,7 @@ impl Session {
     pub(super) fn remember(&mut self, what: &str, before: Project, keys: Option<Option<BTreeMap<u32, String>>>) {
         let now = Instant::now();
         if let Some(top) = self.history.last_mut()
-            && (what == TEMPO || what.contains(SETTING))
+            && (what == TEMPO || what.contains(SETTING) || what == super::backing::START || what == super::backing::VOLUME)
             && top.what == what
             && top.keys.is_none()
             && now.duration_since(top.at) < MERGE
@@ -91,7 +91,7 @@ impl Session {
         self.discard_recording();
         let now = std::mem::replace(&mut self.project, snap.project);
         if (self.project.timeline.passes.is_empty() && matches!(self.view, View::Pass | View::Song))
-            || (self.project.arrangement.is_empty() && self.view == View::Arrangement)
+            || (!self.arrangement_playable() && self.view == View::Arrangement)
         {
             self.view = View::Loop;
         }

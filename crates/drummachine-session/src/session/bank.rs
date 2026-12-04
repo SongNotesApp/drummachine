@@ -197,7 +197,7 @@ impl Session {
     }
 
     fn after_arrangement_change(&mut self) {
-        if self.project.arrangement.is_empty() && self.view == View::Arrangement {
+        if !self.arrangement_playable() && self.view == View::Arrangement {
             self.view = View::Loop;
             let r = self.resync();
             self.note(r);

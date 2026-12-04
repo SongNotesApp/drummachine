@@ -31,6 +31,10 @@ pub enum Field {
     PadName { pad: usize },
     /// The name of the saved loop `id` in the loop bank (text).
     SavedName { id: SavedId },
+    /// The backing track's volume in percent (a whole number, 0 to 200).
+    BackingVolume,
+    /// Where the backing track starts against the song, in milliseconds (a point and a minus sign allowed).
+    BackingStart,
 }
 
 impl Field {
@@ -44,15 +48,17 @@ impl Field {
             Field::Param { name, .. } => format!("value for {name}"),
             Field::PadName { .. } => "pad name".into(),
             Field::SavedName { .. } => "loop name".into(),
+            Field::BackingVolume => "backing track volume".into(),
+            Field::BackingStart => "backing track start".into(),
         }
     }
 
     fn takes_point(self) -> bool {
-        matches!(self, Field::Tempo | Field::NoticeTempo | Field::Latency | Field::Param { .. })
+        matches!(self, Field::Tempo | Field::NoticeTempo | Field::BackingStart | Field::Latency | Field::Param { .. })
     }
 
     fn takes_minus(self) -> bool {
-        matches!(self, Field::Param { .. })
+        matches!(self, Field::Param { .. } | Field::BackingStart)
     }
 
     fn is_text(self) -> bool {
@@ -107,6 +113,8 @@ impl Session {
                 Some((min, max, _)) => format!("a number from {} to {}", number_text(min), number_text(max)),
                 None => "a number".into(),
             },
+            Field::BackingVolume => "a whole number of percent from 0 to 200".into(),
+            Field::BackingStart => "milliseconds such as 40 or -12.5".into(),
             Field::PadName { .. } | Field::SavedName { .. } => "1 to 32 characters".into(),
         }
     }
@@ -131,6 +139,8 @@ impl Session {
             },
             Field::PadName { pad } => self.project.keys.get(pad)?.label.clone(),
             Field::SavedName { id } => self.project.bank.iter().find(|s| s.id == id)?.name.clone(),
+            Field::BackingVolume => ((self.project.backing.as_ref()?.gain * 100.0).round() as u32).to_string(),
+            Field::BackingStart => number_text(self.project.backing.as_ref()?.offset_ms),
         })
     }
 
@@ -294,6 +304,19 @@ impl Session {
                         format!("{name} {}{unit}", number_text(x))
                     });
                 }
+            }
+            Field::BackingVolume => {
+                let pct = value.clamp(0.0, 200.0);
+                if self.set_backing_gain((pct / 100.0) as f32).is_ok() {
+                    self.message = Some(if pct != value {
+                        format!("Backing track volume limited to {pct}% (allowed 0 to 200)")
+                    } else {
+                        format!("Backing track volume {pct}%")
+                    });
+                }
+            }
+            Field::BackingStart => {
+                let _ = self.set_backing_offset_ms(value);
             }
             Field::PadName { .. } | Field::SavedName { .. } => {}
         }

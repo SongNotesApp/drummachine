@@ -170,7 +170,7 @@ impl DrumMachine {
         let used = s.arrangement_bars();
         let dragging = self.clip_drag;
         let hover = dragging.and_then(|(_, b)| b).map(|b| u32::from(b).saturating_add(8));
-        let total = used.saturating_add(8).max(hover.unwrap_or(0)).max(16);
+        let total = used.saturating_add(8).max(hover.unwrap_or(0)).max(s.backing_bars().saturating_add(2)).max(16);
         let bar_px = self.arrangement_bar_px();
         let width = total as f32 * bar_px;
         let playhead =
@@ -313,6 +313,7 @@ impl DrumMachine {
             .flex_col()
             .w(px(width))
             .child(self.seekable_ruler(SeekLane::Arrangement, self.arrangement_ruler(total, bar_px), cx))
+            .children(self.backing_wave(width, bar_px, cx))
             .child(lane);
         let scroll = self.scroll_x("arrangement-scroll", super::scroll::ScrollPane::Arrangement, cx, lane_body);
         let clear = self
@@ -320,6 +321,12 @@ impl DrumMachine {
             .text_xs()
             .py(px(0.0))
             .tooltip(|_, cx| cx.new(|_| Tip("Clear every clip from the arrangement (Undo brings them back)".into())).into());
+        let load =
+            self.button("backing-add", "Backing track\u{2026}", false, BUTTON_ON, cx, |t, cx| t.load_backing(cx)).text_xs().py(px(0.0)).tooltip(
+                |_, cx| {
+                    cx.new(|_| Tip("Load a WAV to play under the arrangement while you lay loops out; its tempo is looked for too".into())).into()
+                },
+            );
         div()
             .flex_none()
             .flex()
@@ -328,7 +335,19 @@ impl DrumMachine {
             .p_2()
             .rounded_md()
             .bg(rgb(PANEL))
-            .child(div().flex().flex_row().items_center().gap_2().child(self.lane_tabs(cx)).child(header).child(zoom).child(clear))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(self.lane_tabs(cx))
+                    .child(header)
+                    .child(zoom)
+                    .child(clear)
+                    .children(self.session.backing().is_none().then_some(load)),
+            )
+            .children(self.backing_controls(cx))
             .child(scroll)
             .child(self.arrangement_handle(cx))
     }

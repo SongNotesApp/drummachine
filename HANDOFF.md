@@ -2,6 +2,14 @@
 
 Running notes, newest first.
 
+## 2026-12-04: a backing track to listen to while laying out loops
+
+- What changed: a WAV can be the project's **backing track**: the Arrangement panel's **Backing track…** button (Replace… once there is one) loads it, runs the same tempo detection as any imported WAV (same notice, editable value, Back, Use; the tempo moves to the track, the track is never stretched) and shows the Arrangement view. It plays in the Arrangement view (and the Song view) in step with the transport: Play, Stop and moving the playhead (click the ruler or the waveform) all seek it. Controls: Volume (typed percent, 0 to 200), Mute, Start (typed ms, minus allowed, ◀ ▶ nudge 10 ms) to line the downbeat up with a bar, **In export: No/Yes**, Replace…, Remove. The waveform sits on the same bars as the clips. Saved with the project (`project.backing`, audio in the project's content store), each change one Undo (quick volume or start changes merge).
+- How it plays: `drummachine_core::backing` cuts the track into 50 ms scene pieces (`Prepared`, cached in `Live`), because weirdnet-audio-engine has no streaming voice and no seek-into-a-sound: a `Locate` lands on the piece that covers the spot, so a seek is exact to 50 ms. The loop is lengthened to the whole bar that covers the track. It is not played in Loop or Newest pass.
+- Export: Export WAV leaves the backing track out unless **In export** is Yes (then it is mixed in whole, for the Arrangement and Song exports only); the status line says "with" or "without the backing track". A project followed from another machine, without the audio, plays without it.
+- Android: shared session and `Live` carry it, but the Flutter app has no screen to load or draw one; not added.
+- Checked: 8 core tests (seek, offset both ways, volume, mute, export, file round trip, limits), 7 session tests, `scripts/virtual/drive-backing.sh` on a virtual display. Not done: separate play/pause or a loop region for the track, stretching, the track in the Loop view, a waveform at Song view.
+
 ## 2026-12-04: tempo from an imported WAV
 
 - What changed: `drummachine_core::tempo` finds the BPM of a sound (spectral-flux onset envelope, autocorrelation, comb over beat multiples, fold into 70 to 180 BPM with a double-tempo check, loop-length snap; pure Rust, no new crates) with a confidence. `Session::add_pad(Some(path))` and `load_sound_file` call it (`session/tempo_import.rs`): a clear beat (confidence 0.4 and up) sets the tempo as its own undo step ("the tempo taken from the WAV"), an unsure one (0.15 to 0.4) is only offered, less says nothing; sounds under 2 s are never analysed. The desktop shows a notice bar (`Field::NoticeTempo` is its typed value, Back to the old tempo, Use, close). The header tempo shows decimals.

@@ -5,6 +5,7 @@
 //! Pieces: this file (input, transport, the clock), `recording` (arm, record a pass, wrap detection) and `ops` (editing, files, keys).
 
 mod audition;
+mod backing;
 mod bank;
 mod follow;
 mod history;
@@ -26,6 +27,7 @@ use std::path::PathBuf;
 use weirdnet_audio_plugin::Registry;
 use weirdnet_media::ffmpeg::Exec;
 
+pub use backing::{BackingInfo, PEAK_BUCKETS};
 pub use bank::ClipBlock;
 pub use history::MAX_UNDO;
 pub use ops::{Block, Conflict};
@@ -115,6 +117,8 @@ pub struct Session {
     history: Vec<history::Snapshot>,
     /// What the last imported WAV with a beat said its tempo is (see `tempo_import`).
     tempo_notice: Option<TempoNotice>,
+    /// The backing track's length and waveform, kept while its audio is the same (see `backing`).
+    backing_cache: std::cell::RefCell<Option<(drummachine_core::ContentRef, std::rc::Rc<BackingInfo>)>>,
 }
 
 impl Session {
@@ -168,6 +172,7 @@ impl Session {
             read_only: None,
             history: Vec::new(),
             tempo_notice: None,
+            backing_cache: std::cell::RefCell::new(None),
         }
     }
 
@@ -323,7 +328,7 @@ impl Session {
             },
             View::Song if self.project.timeline.passes.is_empty() => LoopSource::Loop,
             View::Song => LoopSource::Timeline,
-            View::Arrangement if self.project.arrangement.is_empty() => LoopSource::Loop,
+            View::Arrangement if !self.arrangement_playable() => LoopSource::Loop,
             View::Arrangement => LoopSource::Arrangement,
         }
     }

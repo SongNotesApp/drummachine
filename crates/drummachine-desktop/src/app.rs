@@ -21,6 +21,7 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+mod backing;
 mod bank;
 mod scroll;
 

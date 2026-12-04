@@ -79,7 +79,7 @@ impl Session {
         }
         let before = std::mem::replace(&mut self.project, project);
         if (self.project.timeline.passes.is_empty() && matches!(self.view, View::Pass | View::Song))
-            || (self.project.arrangement.is_empty() && self.view == View::Arrangement)
+            || (!self.arrangement_playable() && self.view == View::Arrangement)
         {
             self.view = View::Loop;
         }

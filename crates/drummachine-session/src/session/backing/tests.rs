@@ -1,0 +1,187 @@
+use super::*;
+use crate::session::Field;
+use drummachine_core::starter::starter_project;
+use drummachine_core::{Live, MemoryStore};
+use std::path::{Path, PathBuf};
+use weirdnet_audio_engine::{AudioSink, EngineOptions, ManualSink, SinkConfig, SinkHandle};
+use weirdnet_audio_plugin::Registry;
+use weirdnet_media::waveform::{WavFormat, Waveform};
+
+struct Rig {
+    session: Session,
+    _sink: ManualSink,
+    _running: SinkHandle,
+}
+
+fn rig() -> Rig {
+    let mut store = MemoryStore::new();
+    let project = starter_project(&mut store).unwrap();
+    let config = SinkConfig::new(48_000, 2);
+    let (mut live, audio) = Live::new(config, EngineOptions::default()).unwrap();
+    live.set_project(&project, &store, &Registry::with_builtins()).unwrap();
+    let mut sink = ManualSink::new();
+    let running = sink.start(config, audio.into_render()).unwrap();
+    Rig { session: Session::new(live, project, Box::new(store), false), _sink: sink, _running: running }
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("drummachine-backing-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Noise bursts every beat at `bpm`, `beats` of them, at 22.05 kHz.
+fn beat_wav(bpm: f64, beats: usize) -> Vec<u8> {
+    let rate = 22_050u32;
+    let beat = 60.0 / bpm;
+    let mut samples = vec![0.0f32; (beat * beats as f64 * f64::from(rate)) as usize];
+    let mut state = 4242u32;
+    let mut next = move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from((state >> 8) as f32 / 8_388_608.0 - 1.0)
+    };
+    for k in 0..beats {
+        let at = (k as f64 * beat * f64::from(rate)) as usize;
+        let mut amp = 0.8f32;
+        for i in 0..(0.01 * f64::from(rate)) as usize {
+            if let Some(s) = samples.get_mut(at + i) {
+                *s += next() as f32 * amp;
+            }
+            amp *= 0.995;
+        }
+    }
+    Waveform::new(rate, 1, samples).unwrap().to_wav(WavFormat::Pcm16)
+}
+
+fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::write(&p, bytes).unwrap();
+    p
+}
+
+#[test]
+fn loading_a_wav_makes_it_the_backing_track_shows_the_arrangement_and_finds_the_tempo() {
+    let dir = temp_dir("load");
+    let mut r = rig();
+    assert!(r.session.backing().is_none());
+    r.session.load_backing_file(&write(&dir, "Jam 128.wav", &beat_wav(128.0, 48))).unwrap();
+    let b = r.session.backing().expect("a backing track");
+    assert_eq!((b.name.as_str(), b.gain, b.muted, b.export, b.offset_ms), ("Jam 128", 1.0, false, false, 0.0));
+    assert_eq!(r.session.view(), View::Arrangement, "Play plays it with the arrangement");
+    assert_eq!(r.session.bpm(), 128.0);
+    assert!(r.session.tempo_notice_applied());
+    let info = r.session.backing_info().unwrap();
+    assert!((info.secs - 48.0 * 60.0 / 128.0).abs() < 0.01);
+    assert_eq!(info.peaks.len(), PEAK_BUCKETS);
+    assert!(info.peaks.iter().any(|p| *p > 0.2));
+    // 22.5 s at 128 BPM is 48 beats: 12 bars
+    assert_eq!(r.session.backing_bars(), 12);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_tempo_and_the_track_undo_one_step_each() {
+    let dir = temp_dir("undo");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "a.wav", &beat_wav(140.0, 50))).unwrap();
+    assert_eq!(r.session.bpm(), 140.0);
+    assert!(r.session.undo());
+    assert_eq!(r.session.bpm(), 100.0);
+    assert!(r.session.backing().is_some());
+    assert!(r.session.undo());
+    assert!(r.session.backing().is_none());
+    assert_ne!(r.session.view(), View::Arrangement, "nothing left for the Arrangement view to play");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn volume_mute_start_and_export_are_each_changes_you_can_undo() {
+    let dir = temp_dir("controls");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "a.wav", &beat_wav(120.0, 40))).unwrap();
+    r.session.set_backing_gain(0.5).unwrap();
+    r.session.set_backing_gain(0.25).unwrap();
+    assert_eq!(r.session.backing().unwrap().gain, 0.25);
+    r.session.nudge_backing_offset(10.0).unwrap();
+    r.session.nudge_backing_offset(-25.0).unwrap();
+    assert_eq!(r.session.backing().unwrap().offset_ms, -15.0);
+    r.session.toggle_backing_mute().unwrap();
+    assert!(r.session.backing().unwrap().muted);
+    assert_eq!(r.session.backing_bars(), 0, "a muted track takes no room");
+    r.session.set_backing_export(true).unwrap();
+    assert!(r.session.backing().unwrap().export);
+    assert!(r.session.undo());
+    assert!(!r.session.backing().unwrap().export);
+    assert!(r.session.undo());
+    assert!(!r.session.backing().unwrap().muted);
+    assert!(r.session.undo());
+    assert_eq!(r.session.backing().unwrap().offset_ms, 0.0, "the quick nudges are one change");
+    assert!(r.session.undo());
+    assert_eq!(r.session.backing().unwrap().gain, 1.0, "so are the quick volume changes");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_volume_and_start_can_be_typed_and_are_limited() {
+    let dir = temp_dir("typed");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "a.wav", &beat_wav(120.0, 40))).unwrap();
+    r.session.begin_typing(Field::BackingVolume);
+    assert_eq!(r.session.typed(Field::BackingVolume), Some("100"));
+    assert!(r.session.apply_typed(Field::BackingVolume, "250"));
+    assert_eq!(r.session.backing().unwrap().gain, 2.0);
+    assert!(r.session.message().unwrap().contains("limited to 200%"));
+    assert!(r.session.apply_typed(Field::BackingVolume, "80"));
+    assert_eq!(r.session.backing().unwrap().gain, 0.8);
+    assert!(r.session.apply_typed(Field::BackingStart, "-42.5"));
+    assert_eq!(r.session.backing().unwrap().offset_ms, -42.5);
+    assert_eq!(r.session.message(), Some("Backing track starts 42.5 ms early"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_export_leaves_the_track_out_until_chosen() {
+    let dir = temp_dir("export");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "a.wav", &beat_wav(120.0, 16))).unwrap();
+    let out = dir.join("mix.wav");
+    r.session.export_mix(&out).unwrap();
+    assert!(r.session.message().unwrap().ends_with("without the backing track"));
+    let loop_len = Waveform::from_wav(&std::fs::read(&out).unwrap()).unwrap().duration_secs();
+    r.session.set_backing_export(true).unwrap();
+    r.session.export_mix(&out).unwrap();
+    assert!(r.session.message().unwrap().ends_with("with the backing track"));
+    let with = Waveform::from_wav(&std::fs::read(&out).unwrap()).unwrap().duration_secs();
+    assert!(with > loop_len + 1.0 && (with - 8.0).abs() < 0.5, "{with} vs {loop_len}: the 8 s track sets the length");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_track_survives_save_and_open() {
+    let dir = temp_dir("saved");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "a.wav", &beat_wav(120.0, 20))).unwrap();
+    r.session.set_backing_offset_ms(30.0).unwrap();
+    r.session.set_backing_export(true).unwrap();
+    let file = dir.join("song");
+    r.session.save_as(&file).unwrap();
+    let mut other = rig();
+    other.session.open(&file).unwrap();
+    let b = other.session.backing().expect("the backing track came with the project");
+    assert_eq!((b.name.as_str(), b.offset_ms, b.export), ("a", 30.0, true));
+    assert!(other.session.backing_info().is_some(), "its audio came too");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn remove_takes_it_out_and_undo_brings_it_back() {
+    let dir = temp_dir("remove");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "a.wav", &beat_wav(120.0, 20))).unwrap();
+    r.session.remove_backing().unwrap();
+    assert!(r.session.backing().is_none());
+    assert!(r.session.remove_backing().is_err());
+    assert!(r.session.undo());
+    assert!(r.session.backing().is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
