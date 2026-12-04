@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Importing a WAV with a beat (+ Pad from WAV, or a pad's Load) sets the song's tempo to its detected BPM, shown in a notice where the value can be edited, with a button back to the old tempo. An unsure detection is only offered. Nothing is stretched. The tempo field shows decimals.
+
 ## [1.0.1] - 2026-12-04
 
 ### Added

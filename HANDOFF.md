@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-04: tempo from an imported WAV
+
+- What changed: `drummachine_core::tempo` finds the BPM of a sound (spectral-flux onset envelope, autocorrelation, comb over beat multiples, fold into 70 to 180 BPM with a double-tempo check, loop-length snap; pure Rust, no new crates) with a confidence. `Session::add_pad(Some(path))` and `load_sound_file` call it (`session/tempo_import.rs`): a clear beat (confidence 0.4 and up) sets the tempo as its own undo step ("the tempo taken from the WAV"), an unsure one (0.15 to 0.4) is only offered, less says nothing; sounds under 2 s are never analysed. The desktop shows a notice bar (`Field::NoticeTempo` is its typed value, Back to the old tempo, Use, close). The header tempo shows decimals.
+- Android: `add_pad_from_path` goes through the same session code, but the Flutter app has no sound import screen yet (docs/android.md), so there is no notice to draw; nothing was added to the bridge.
+- Checked: 13 detection tests on synthetic click tracks and drum patterns (90, 120, 128, 174 BPM, decimals, the ends of the range, half and double traps, noise, a drum hit), 6 session tests, `scripts/virtual/drive-tempo.sh` (6 of 6) on a virtual display. Not checked: real recorded music (none on the box), only synthetic beats, a 60 s speech clip (confidence 0.01) and an earlier export of the starter beat (100 BPM, found 100.0).
+
 ## 2026-12-04: Windows and macOS builds
 
 - What changed: the desktop window now builds and draws without a system title bar on Windows (x86_64) and macOS (Apple Silicon), with its own window controls (upper right on Windows, upper left on macOS; the system traffic lights are moved off the window). PipeWire stays Linux only. New `scripts/dist-windows.ps1`, `scripts/dist-macos.sh` and the Release workflow (`windows-2022` and `macos-15` runners) make the zip, exe, dmg and tar.gz; `release.toml` lists them. Release is 1.0.1 because 1.0.0 was tagged before this work.

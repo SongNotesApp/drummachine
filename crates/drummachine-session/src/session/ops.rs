@@ -23,6 +23,11 @@ pub struct Conflict {
 /// Exports are stereo at 48 kHz in 24 bits.
 const EXPORT: RenderSpec = RenderSpec::new(48_000, 2);
 
+/// A path's file name, for messages.
+fn file_name(p: &Path) -> String {
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
 fn key_id(s: &Session, pad: usize) -> Result<KeyId, CoreError> {
     s.key_at(pad).ok_or_else(|| CoreError::Invalid(format!("there is no pad {}", pad + 1)))
 }
@@ -117,8 +122,8 @@ impl Session {
         self.edit_keeping("adding the pad", true, |s| {
             s.settings.remember_project(&s.project_id, &s.project, &map);
             let key = s.project.add_pad(sound.as_ref().map_or("", |(_, name, _)| name.as_str()))?;
-            if let Some((bytes, name, origin)) = sound {
-                edit::load_sound(&mut s.project, s.store.as_mut(), key, &name, &bytes, Some(origin))?;
+            if let Some((bytes, name, origin)) = &sound {
+                edit::load_sound(&mut s.project, s.store.as_mut(), key, name, bytes, Some(origin.clone()))?;
             }
             Ok(())
         })?;
@@ -138,6 +143,9 @@ impl Session {
         self.save_settings();
         let key = map.key_of(PadId(pad as u16)).map_or("no key".to_string(), str::to_uppercase);
         self.message = Some(format!("Added pad {} ({}), key {key}", pad + 1, self.pad_label(pad)));
+        if let (Some(p), Some((bytes, _, _))) = (path, &sound) {
+            self.offer_tempo_from(&file_name(p), bytes);
+        }
         Ok(pad)
     }
 
@@ -262,6 +270,7 @@ impl Session {
             edit::load_sound(&mut s.project, s.store.as_mut(), key, &name, &bytes, Some(origin)).map(|_| ())
         })?;
         self.message = Some(format!("Loaded {name} on pad {}", pad + 1));
+        self.offer_tempo_from(&file_name(path), &bytes);
         Ok(())
     }
 

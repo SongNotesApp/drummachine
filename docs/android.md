@@ -83,7 +83,7 @@ You need an Android phone (8.0 or newer, 64-bit), a USB cable and the build mach
 - Output latency and glitches on real hardware (the emulator has no audio at all, so nothing here proves sound or timing).
 - Whether Flutter's pointer path is tight enough for playing pads, or a native touch view is needed. The `DrumBackend` seam keeps that change inside `pad_grid.dart`.
 - Several real fingers at once (covered by widget and Rust tests, not by hardware).
-- Export other than WAV on mobile (not offered: ffmpeg is never bundled), sound import and key rebinding (no keyboard): left to the desktop for now. Collab sessions on the phone (the slide-over only says so).
+- Export other than WAV on mobile (not offered: ffmpeg is never bundled), sound import (so tempo from an imported WAV, which is in the shared session code, has no screen here yet) and key rebinding (no keyboard): left to the desktop for now. Collab sessions on the phone (the slide-over only says so).
 - Play Store packaging, signing and a release channel (`release.toml` keeps Android opted out).
 
 ## Look

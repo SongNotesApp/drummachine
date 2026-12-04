@@ -62,9 +62,10 @@ impl Session {
         self.remember(what, before, None);
     }
 
-    /// Forgets every change: the project was replaced.
+    /// Forgets every change: the project was replaced. Its tempo notice goes too.
     pub(super) fn clear_history(&mut self) {
         self.history.clear();
+        self.tempo_notice = None;
     }
 
     /// What undo would take back, if anything.

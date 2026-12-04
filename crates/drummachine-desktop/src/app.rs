@@ -1311,7 +1311,7 @@ impl DrumMachine {
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
     fn bpm_field(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        self.number_field("bpm-field", Field::Tempo, format!("{:.0}", self.session.bpm()), "BPM", cx)
+        self.number_field("bpm-field", Field::Tempo, number_text(self.session.bpm()), "BPM", cx)
     }
 
     /// A value shown as a number that takes a typed one: click it, type, Enter applies, Escape (or a click elsewhere) cancels.
@@ -1451,6 +1451,54 @@ impl DrumMachine {
                 .child(self.button("confirm-cancel", "Cancel", false, BUTTON_ON, cx, |t, _| t.run_confirm(false)))
                 .child(self.button(id, yes, false, BUTTON_ON, cx, |t, _| t.run_confirm(true))),
         )
+    }
+
+    /// The tempo found in the WAV that was just imported: what it is and where it came from, with the value typed in place (Enter
+    /// sets the song's tempo), a button that puts the old tempo back or applies the found one, and a close button. Green when the
+    /// song has the tempo, yellow when it is only offered.
+    fn tempo_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let notice = self.session.tempo_notice()?.clone();
+        let applied = self.session.tempo_notice_applied();
+        let (lead, bg) = if applied {
+            (format!("Tempo set from {}", notice.file), theme::OK_SURFACE)
+        } else if self.session.bpm() == notice.previous {
+            (format!("{} sounds like", notice.file), WARN_BG)
+        } else {
+            (format!("{} sounds like (the tempo is {} BPM)", notice.file, number_text(self.session.bpm())), WARN_BG)
+        };
+        let sure = format!("{:.0}% sure", notice.confidence * 100.0);
+        let mut field = self.number_field("tempo-notice-field", Field::NoticeTempo, number_text(notice.bpm), "BPM", cx);
+        if self.session.typed(Field::NoticeTempo).is_none() {
+            field = field.border_1().border_color(rgb(RULE)).bg(rgb(FIELD));
+        }
+        let mut bar = div()
+            .id("tempo-bar")
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .mx_3()
+            .p_2()
+            .rounded_md()
+            .bg(rgb(bg))
+            .child(div().text_sm().text_color(rgb(TEXT)).child(lead))
+            .child(field)
+            .child(div().flex_1().text_sm().text_color(rgb(DIM)).child(if applied { sure } else { format!("{sure}, not applied") }));
+        if applied && notice.previous != notice.bpm {
+            let label = format!("Back to {} BPM", number_text(notice.previous));
+            bar = bar.child(self.button("tempo-revert", label, false, BUTTON_ON, cx, |t, _| {
+                let r = t.session.revert_notice_tempo();
+                t.session.note(r);
+            }));
+        } else if !applied {
+            let label = format!("Use {} BPM", number_text(notice.bpm));
+            bar = bar.child(self.button("tempo-use", label, true, BUTTON_ON, cx, move |t, _| {
+                let r = t.session.use_notice_tempo(notice.bpm);
+                t.session.note(r);
+            }));
+        }
+        Some(bar.child(self.button("tempo-close", "\u{2715}", false, BUTTON_ON, cx, |t, _| t.session.dismiss_tempo_notice())))
     }
 
     /// A truncated name with a tooltip of the full text. Clicking it types in a wide pop-up (Enter saves, Escape cancels).
@@ -1908,6 +1956,7 @@ impl Render for DrumMachine {
             .child(self.title_bar(cx))
             .child(self.header(cx))
             .children(self.confirm_bar(cx))
+            .children(self.tempo_bar(cx))
             .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() });
         let pads = self.scroll_x("pads-scroll", scroll::ScrollPane::Pads, cx, columns);
         let bank = self.bank_panel(cx);

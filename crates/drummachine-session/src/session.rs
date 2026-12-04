@@ -11,7 +11,9 @@ mod history;
 mod ops;
 mod recording;
 mod selection;
+mod tempo_import;
 mod typing;
+pub use tempo_import::TempoNotice;
 pub use typing::{Field, MAX_LATENCY_MS, number_text};
 
 use drummachine_core::content::ContentStore;
@@ -111,6 +113,8 @@ pub struct Session {
     /// Why the project cannot be edited here (following someone else's session), if so.
     read_only: Option<String>,
     history: Vec<history::Snapshot>,
+    /// What the last imported WAV with a beat said its tempo is (see `tempo_import`).
+    tempo_notice: Option<TempoNotice>,
 }
 
 impl Session {
@@ -163,6 +167,7 @@ impl Session {
             clock: Box::new(|live| live.engine().now_ns()),
             read_only: None,
             history: Vec::new(),
+            tempo_notice: None,
         }
     }
 

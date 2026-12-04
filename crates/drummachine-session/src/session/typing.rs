@@ -17,6 +17,8 @@ pub const MAX_LATENCY_MS: f64 = 500.0;
 pub enum Field {
     /// The tempo in BPM (a point allowed).
     Tempo,
+    /// The tempo found in an imported WAV, as the notice shows it (a point allowed). Enter sets the song's tempo to it.
+    NoticeTempo,
     /// The loop's length in bars (whole bars).
     Bars,
     /// The recording delay in milliseconds (a point allowed).
@@ -35,6 +37,7 @@ impl Field {
     fn noun(self) -> String {
         match self {
             Field::Tempo => "tempo".into(),
+            Field::NoticeTempo => "tempo from the WAV".into(),
             Field::Bars => "loop length".into(),
             Field::Latency => "recording delay".into(),
             Field::Pads => "pad count".into(),
@@ -45,7 +48,7 @@ impl Field {
     }
 
     fn takes_point(self) -> bool {
-        matches!(self, Field::Tempo | Field::Latency | Field::Param { .. })
+        matches!(self, Field::Tempo | Field::NoticeTempo | Field::Latency | Field::Param { .. })
     }
 
     fn takes_minus(self) -> bool {
@@ -96,7 +99,7 @@ impl Session {
     /// What a field takes, for its messages.
     fn example(&self, field: Field) -> String {
         match field {
-            Field::Tempo => "a number such as 96 or 92.5".into(),
+            Field::Tempo | Field::NoticeTempo => "a number such as 96 or 92.5".into(),
             Field::Bars => format!("a whole number of bars from 1 to {}", Loop::MAX_BARS),
             Field::Latency => format!("milliseconds from 0 to {MAX_LATENCY_MS}"),
             Field::Pads => format!("a whole number of pads from 0 to {MAX_KEYS}"),
@@ -118,6 +121,7 @@ impl Session {
     pub fn field_text(&self, field: Field) -> Option<String> {
         Some(match field {
             Field::Tempo => number_text(self.project.tempo.bpm),
+            Field::NoticeTempo => number_text(self.tempo_notice.as_ref()?.bpm),
             Field::Bars => number_text(self.project.loop_.bars()),
             Field::Latency => number_text(self.settings.record.latency_ms),
             Field::Pads => self.pad_count().to_string(),
@@ -245,6 +249,12 @@ impl Session {
                     }
                     Ok(()) => self.message = Some(format!("Tempo {bpm} BPM")),
                     Err(_) => {}
+                }
+            }
+            Field::NoticeTempo => {
+                let bpm = value.clamp(Tempo::MIN_BPM, Tempo::MAX_BPM);
+                if self.use_notice_tempo(bpm).is_ok() && bpm != value {
+                    self.message = Some(format!("Tempo limited to {bpm} BPM (allowed {} to {})", Tempo::MIN_BPM, Tempo::MAX_BPM));
                 }
             }
             Field::Bars => {
