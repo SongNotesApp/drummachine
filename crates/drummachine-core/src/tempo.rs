@@ -100,8 +100,7 @@ impl Fft {
     }
 
     fn run(&self, re: &mut [f32], im: &mut [f32]) {
-        for i in 0..self.n {
-            let j = self.rev[i];
+        for (i, &j) in self.rev.iter().enumerate() {
             if j > i {
                 re.swap(i, j);
                 im.swap(i, j);
@@ -141,16 +140,16 @@ fn onset_envelope(mono: &[f32], rate: u32) -> Option<(Vec<f32>, f64)> {
     let mut previous = vec![0.0f32; bins];
     let mut flux = Vec::with_capacity(mono.len() / hop);
     for start in (0..=mono.len() - n).step_by(hop) {
-        for i in 0..n {
-            re[i] = mono[start + i] * window[i];
-            im[i] = 0.0;
+        for ((r, m), w) in re.iter_mut().zip(&mono[start..start + n]).zip(&window) {
+            *r = m * w;
         }
+        im.fill(0.0);
         fft.run(&mut re, &mut im);
         let mut sum = 0.0;
-        for b in 0..bins {
-            let level = (1.0 + 30.0 * (re[b].hypot(im[b])) * scale).ln();
-            sum += (level - previous[b]).max(0.0);
-            previous[b] = level;
+        for ((r, i), p) in re.iter().zip(&im).zip(previous.iter_mut()) {
+            let level = (1.0 + 30.0 * r.hypot(*i) * scale).ln();
+            sum += (level - *p).max(0.0);
+            *p = level;
         }
         flux.push(sum);
     }
