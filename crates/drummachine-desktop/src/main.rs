@@ -12,6 +12,8 @@
 //! `DRUMMACHINE_DUCK_DB` is how far the music ducks in collab mode while someone talks on talkback (default 6; 0 is off);
 //! `DRUMMACHINE_CONFIG` is the settings file (default `$XDG_CONFIG_HOME/songnotes/drummachine/settings.json`).
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod live;
 mod x11_chromeless;

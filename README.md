@@ -13,6 +13,8 @@ Download from the [latest release](https://github.com/SongNotesApp/drummachine/r
 - **Arch:** `drummachine-bin` from [TAUR](https://pkg.taur.weirdbrains.com): `yay --aururl https://pkg.taur.weirdbrains.com --aurrpcurl 'https://pkg.taur.weirdbrains.com/rpc?' -S drummachine-bin`, or `sudo pacman -U drummachine-VERSION-1-x86_64.pkg.tar.zst`
 - **Nix:** `nix run github:SongNotesApp/drummachine`
 - **Any Linux, no root:** unpack `drummachine-VERSION-x86_64-unknown-linux-gnu.tar.gz` and run `./install.sh` (installs under `~/.local`; `./install.sh --uninstall` removes it).
+- **Windows (x86_64):** unzip `drummachine-VERSION-x86_64-pc-windows-msvc.zip` and run `drummachine.exe`, or download the standalone `.exe`. The exe is not code-signed, so SmartScreen asks the first time (More info, Run anyway).
+- **macOS (Apple Silicon):** open `drummachine-VERSION-aarch64-apple-darwin.dmg` and drag the app to Applications (the zip and tar.gz hold the same app). The app is not notarized, so the first time use right-click, Open.
 
 Each Linux package comes in two forms: `drummachine` (with the desktop entry and icons) and `drummachine-standalone` (the binary only). The binary is `drummachine`.
 
