@@ -7,7 +7,7 @@ Date: 2 Dec 2026. Code: [spikes/android-bridge](../../spikes/android-bridge). Da
 | Spike | Result |
 | --- | --- |
 | 2. Engine through the bridge on Android | **PASS on an emulator, with five build facts that the real app must carry.** A Flutter app started the Rust engine through flutter_rust_bridge 2.13.0. cpal's AAudio host opened the default output and ran 660 callbacks in 12 s with no xruns, in the same code as the desktop path. signalsmith-stretch (C++) cross-compiled with the NDK and ran. **Not verified on a real phone**, so no latency number here is a target-device figure. |
-| 7. Touch-to-sound on a real phone | **READY FOR MICHAEL'S PHONE (decided 2 Dec: he runs it).** The app now has a tap pad that reports where each tap's time went, and an arm64 release APK builds. Steps: [android-bridge-phone.md](android-bridge-phone.md). Before that it was **BLOCKED**: No Android phone is connected (`adb devices` showed nothing before I started the emulator). Needs a phone on USB with debugging on, or Michael to run the spike. |
+| 7. Touch-to-sound on a real phone | **READY FOR M3TALSMITH'S PHONE (decided 2 Dec: he runs it).** The app now has a tap pad that reports where each tap's time went, and an arm64 release APK builds. Steps: [android-bridge-phone.md](android-bridge-phone.md). Before that it was **BLOCKED**: No Android phone is connected (`adb devices` showed nothing before I started the emulator). Needs a phone on USB with debugging on, or m3talsmith to run the spike. |
 
 ## What ran
 
@@ -37,11 +37,11 @@ Also: flutter_rust_bridge's template creates iOS, macOS, Windows, web and Linux 
 
 ## Update, later on 2 Dec: phone run prepared
 
-- Michael will run spikes 2 and 7 on his phone. [android-bridge-phone.md](android-bridge-phone.md) has the steps, what each line means, and what to send back.
+- m3talsmith will run spikes 2 and 7 on his phone. [android-bridge-phone.md](android-bridge-phone.md) has the steps, what each line means, and what to send back.
 - The app got a **TAP** pad (spike 7): a touch calls Rust synchronously, the audio callback writes a 2 ms click at the start of its next buffer, and each tap logs touch to bridge, bridge to callback, and callback to device, with a summary every 10 taps.
-- Built for the first time: an **arm64 release** APK (19.6 MB; `librust_lib_bridge_app.so` 1.06 MB, which includes signalsmith) with `flutter build apk --release --target-platform android-arm64`, in about 42 s on alien-blue. This closes the "arm64 build and an optimised build" gap in *Not tested*; its speed and latency on a phone are still unmeasured.
+- Built for the first time: an **arm64 release** APK (19.6 MB; `librust_lib_bridge_app.so` 1.06 MB, which includes signalsmith) with `flutter build apk --release --target-platform android-arm64`, in about 42 s on the build machine. This closes the "arm64 build and an optimised build" gap in *Not tested*; its speed and latency on a phone are still unmeasured.
 - The tap path on the headless emulator: 21 of 21 taps reported, Flutter's touch clock is comparable to Rust's (touch to bridge 1.2 to 2.1 ms after the first tap, which took 28 ms while the code warmed up). The emulator's virtual output latency is 113 to 136 ms, so its totals (118 to 172 ms) are not a phone figure. [data](data/android-bridge-emulator-taps.txt).
 
 ## Needs a decision
 
-Nothing for me to decide: Michael runs the phone test (answered). After his numbers: keep the Flutter pointer path for pads, or build the native touch view.
+Nothing for me to decide: m3talsmith runs the phone test (answered). After his numbers: keep the Flutter pointer path for pads, or build the native touch view.

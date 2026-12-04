@@ -10,7 +10,7 @@ Plan: collab question 30 (relay presence design), question 21 (DMs node to node)
   server (`/weirdnet/names/2`), which stores signed peer *address* records in its database and answers `Discover { user_id }` for one user.
   It has no list or page call, no 60-second records (it accepts up to 24 hours) and keeps records in SQLCipher, not memory only. It also
   carries wake and update announcements, which show the pattern for a new carrier. Source read: `relay.rs`, `weirdnet-net` `names.rs`.
-- The prototype directory is about 200 lines on `weirdnet-service`. Two ways to run it, for Michael to choose
+- The prototype directory is about 200 lines on `weirdnet-service`. Two ways to run it, for m3talsmith to choose
   (see [the proposal](../proposals/weirdnet-relay-presence.md)): add a `[presence]` module to `weirdnet-relay`, or run the same service as
   a small separate directory node. The wire format and rules are identical, so the choice can change later.
 
@@ -48,7 +48,7 @@ Plan: collab question 30 (relay presence design), question 21 (DMs node to node)
    `Handler::seen`) to start a pull, and a push for the other direction. Delivery receipts come for free from the pull cursor but lag one sync.
 4. **Blocked readers.** The list is public and reads were anonymous in the prototype. A blocked identity can still read your base presence
    (already a risk on the collab Page). Hiding from one reader would need authenticated reads plus a per-publisher block list held by the
-   directory, which tells the operator who you block. Not built. Michael to decide whether the limit is acceptable (client-side filtering only).
+   directory, which tells the operator who you block. Not built. m3talsmith to decide whether the limit is acceptable (client-side filtering only).
 5. **Signature domain and encoding.** The spike signs `songnotes-presence/1\0 + JSON`. A real version needs canonical CBOR and a record
    version field. Verify before the rate limit (done here), so a forger cannot spend someone else's quota.
 6. **Cost of a node.** Each `weirdnet-net` node was about 4 threads (194 threads for 40 nodes plus two directories). Fine for one app

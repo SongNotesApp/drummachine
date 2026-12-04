@@ -1,6 +1,6 @@
 # Proposal: an `f32` `Waveform` in `weirdnet-media`
 
-Status: **done, released.** Michael gave the go-ahead on 2 Dec 2026. The `waveform` module is in [weirdnet-media 0.2.0](https://crates.io/crates/weirdnet-media/0.2.0)
+Status: **done, released.** m3talsmith gave the go-ahead on 2 Dec 2026. The `waveform` module is in [weirdnet-media 0.2.0](https://crates.io/crates/weirdnet-media/0.2.0)
 (tag [v0.2.0](https://github.com/WeirdBrains/weirdnet-media/releases/tag/v0.2.0)) and it depends on [weirdnet-dsp](https://crates.io/crates/weirdnet-dsp) (0.1.1).
 The sections below are the original proposal, kept for the reasoning; "What was done" at the end records how it landed.
 

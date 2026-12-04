@@ -1,6 +1,6 @@
 # Run spikes 2 and 7 on your phone
 
-About 15 minutes, once. You need an Android phone (Android 8.0 or newer), a USB cable, and alien-blue. Nothing is installed on the phone except one
+About 15 minutes, once. You need an Android phone (Android 8.0 or newer), a USB cable, and the build machine. Nothing is installed on the phone except one
 test app, and you can remove it afterwards. Nothing is sent anywhere: the app prints numbers to the phone's log and you read them over USB.
 
 What the two spikes decide (details in [android-bridge.md](android-bridge.md)):
@@ -21,8 +21,8 @@ What the two spikes decide (details in [android-bridge.md](android-bridge.md)):
 
 1. Settings, About phone, tap **Build number** seven times (it may ask for your screen lock).
 2. Settings, System, Developer options, turn on **USB debugging**.
-3. Plug the phone into alien-blue. When the phone asks "Allow USB debugging?", tick "Always allow from this computer" and allow.
-4. On alien-blue: `adb devices`. You want your phone's serial with the word `device` after it. If it says `unauthorized`, look at the phone for the prompt. If the list is empty, try another cable or set the USB mode on the phone to File transfer.
+3. Plug the phone into the build machine. When the phone asks "Allow USB debugging?", tick "Always allow from this computer" and allow.
+4. On the build machine: `adb devices`. You want your phone's serial with the word `device` after it. If it says `unauthorized`, look at the phone for the prompt. If the list is empty, try another cable or set the USB mode on the phone to File transfer.
 
 ## 2. Install and run
 
@@ -123,5 +123,5 @@ flutter build apk --release --target-platform android-arm64
 
 - A 32-bit phone (rare now) needs `--target-platform android-arm`.
 - The first build on a machine downloads Gradle and the Rust Android targets (cargokit installs them itself), so it takes longer.
-- Needs NDK 28.2 under `~/Android/Sdk/ndk` (Flutter's choice) and Flutter 3.50 on the PATH, both already on alien-blue.
+- Needs NDK 28.2 under `~/Android/Sdk/ndk` (Flutter's choice) and Flutter 3.50 on the PATH, both already on the build machine.
 - Release builds are signed with the debug key, which is fine for sideloading a test app.

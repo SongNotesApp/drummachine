@@ -5,7 +5,7 @@
 //!
 //! * **Repeats are suppressed.** X11 reports `is_held = false` on every autorepeat, Wayland reports `true`, so the tracker
 //!   never trusts the flag: a key-down for a key already held does nothing.
-//! * **Stuck-key release rule** (decided by Michael, question 29). A key-up can name a different key than its key-down when a
+//! * **Stuck-key release rule** (decided by m3talsmith, question 29). A key-up can name a different key than its key-down when a
 //!   modifier changes in between (Czech layout: down `"4"` with shift, up `"ccaron"` after shift is released). So every held
 //!   pad is released on focus loss and on any modifier change, and a key released by the rule is ignored if the system keeps
 //!   repeating it, until a key-up arrives (a key-up that names no held key clears the oldest such entry).

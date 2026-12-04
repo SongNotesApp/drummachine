@@ -18,7 +18,7 @@ cleanup() { kill "${app:-}" "${lab:-}" 2>/dev/null || true; rm -rf "$run"; }
 trap cleanup EXIT
 log=$out/app.log; : >"$log"
 say() { echo "## $*" | tee -a "$log"; }
-E=(env -i PATH=/usr/bin:/bin:/mnt/ext1/tools/inst/bin HOME="$run" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8)
+E=(env -i PATH=/usr/bin:/bin:$TOOLS/bin HOME="$run" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8)
 "${E[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman labwc >"$out/labwc.log" 2>&1 &
 lab=$!
 for _ in $(seq 30); do [ -S "$run/wayland-0" ] && break; sleep 0.2; done

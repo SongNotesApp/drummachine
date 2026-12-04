@@ -47,7 +47,7 @@ sums = "SHA256SUMS"
 [[platforms]]
 os = "linux"
 arch = ["x86_64"]
-arch_note = "aarch64 Linux is not built yet: no arm64 builder (alien-blue is x86_64); no Nix flake or Arch recipe yet either"
+arch_note = "aarch64 Linux is not built yet: no arm64 builder (the build machine is x86_64); no Nix flake or Arch recipe yet either"
 formats = ["tar.gz", "zip", "deb", "rpm", "pkg.tar.zst"]
 channels = ["github"]
 assets = ["drummachine-{version}-x86_64-unknown-linux-gnu.tar.gz", "drummachine-{version}-x86_64-unknown-linux-gnu.zip",
@@ -60,20 +60,20 @@ opt_out = "the app runs on an emulator (docs/android.md) but is not checked on a
 
 [[platforms]]
 os = "macos"
-opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
 
 [[platforms]]
 os = "windows"
-opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
 
 [[platforms]]
 os = "ios"
-opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
 
 [[platforms]]
 os = "freebsd"
-opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
 
 [[platforms]]
 os = "openbsd"
-opt_out = "not until the project reaches a shareable state (Michael, 2 Dec 2026)"
+opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"

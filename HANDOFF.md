@@ -39,7 +39,7 @@ Running notes, newest first.
 
 - 38 of 53 checks were failing on old positions and controls. Positions now live in `scripts/virtual/app-coords.sh` (pad 1, Undo, Key chip, Follow tempo, the tempo field, Export, the format list, the strip grip). Undo expects "Undid the recorded pass" then "Nothing to undo"; the format is picked from the list (`FORMAT_STEP` 26 px per line); the strip is dragged up 70 and down 60 so the grip stays in the window for the double click.
 - Changed checks: presses measured at least 3 (the probe only counts a press when the poll comes within 1.5 blocks: 5 of 30 here, idle box); the stretch check no longer needs to see it pending (0 lines here: it finishes between logs) but needs nothing left pending and a stretched peak different from the plain one (10423 against 11098).
-- Run: `CARGO_TARGET_DIR=/mnt/ext1/cargo-target-wb scripts/virtual/run-app.sh ~/logs/app2`, 53 of 53. Run it with nothing heavy alongside (the emulator made the latency numbers worse).
+- Run: `CARGO_TARGET_DIR=$CARGO_TARGET_DIR scripts/virtual/run-app.sh ~/logs/app2`, 53 of 53. Run it with nothing heavy alongside (the emulator made the latency numbers worse).
 
 ## 2026-12-03: the window applies Tempo messages
 
@@ -71,9 +71,9 @@ Running notes, newest first.
 
 ## 2026-12-03: (Q33) editing a selected pass
 
-- Michael answered Q33: edit the pass. `Project::toggle_pass_step(pass, key, step)` toggles a cell of the pass (a cell is one step of the loop's grid over the pass's own length; off removes every hit of the key inside it, on adds one at the cell start). `Session::click_strip` calls it through `edit("the pass edit")`, so it is undoable, resyncs the engine, and is in the project that followers get. The step loop is untouched. The "view only" message, strip label and phone banner are replaced by "Editing pass N". Earlier HANDOFF entries below still say view only: they are history.
+- m3talsmith answered Q33: edit the pass. `Project::toggle_pass_step(pass, key, step)` toggles a cell of the pass (a cell is one step of the loop's grid over the pass's own length; off removes every hit of the key inside it, on adds one at the cell start). `Session::click_strip` calls it through `edit("the pass edit")`, so it is undoable, resyncs the engine, and is in the project that followers get. The step loop is untouched. The "view only" message, strip label and phone banner are replaced by "Editing pass N". Earlier HANDOFF entries below still say view only: they are history.
 - Checked: core test `a_pass_cell_toggles_inside_the_pass_only`; session tests (edit not the loop, undo, play source, export differs with the edit, follower and file round trip, bad step); widget test (tap on a cell reaches the engine); `drive-passes.sh` 14 of 14 on a private display; the emulator check.
-- Next, by Michael: audition a held pad while editing plugins; rename saved loops in the UIs; drag clips on the phone; the window applying Tempo messages; fix `drive-app.sh`; fewer drift-correction clicks; then a shared theme and a logo slot.
+- Next, by m3talsmith: audition a held pad while editing plugins; rename saved loops in the UIs; drag clips on the phone; the window applying Tempo messages; fix `drive-app.sh`; fewer drift-correction clicks; then a shared theme and a logo slot.
 
 ## 2026-12-03: the output warning (low priority, after R2b)
 
@@ -105,8 +105,8 @@ Running notes, newest first.
   - The selection is per window: not saved, not undone, not synced. Choosing a view, arming a recording, or removing the pass ends it.
   - Desktop: click a pass to select it, click again to clear. A right click selects it and opens its menu. The timeline header becomes "Pass N ▾" (Mute or Unmute, Remove) and Deselect. The strip label reads "Pass N, view only", and Plays highlights no view.
   - Phone: a tap selects, a long press opens the sheet (Select, Mute, Remove), and the strip shows a "Pass N, view only" line.
-- Bars (Michael's bug report): a longer loop copied the first bar (`tile`). Now `extend_last_bar` copies the last bar into every new bar, and the newest pass laid over a longer loop (Pass view and the next recording's base) does the same.
-- Clone a bar (Michael's request): a ⧉ button above each bar of the loop strip, with a tooltip. Decision: the copy is inserted right after that bar, later bars move one bar later, and Bars grows by one, up to 16; at 16 it is refused with a message. Undo takes it back ("cloning the bar"). Hidden while a pass is selected. It is on the phone too, as an icon above each bar.
+- Bars (m3talsmith's bug report): a longer loop copied the first bar (`tile`). Now `extend_last_bar` copies the last bar into every new bar, and the newest pass laid over a longer loop (Pass view and the next recording's base) does the same.
+- Clone a bar (m3talsmith's request): a ⧉ button above each bar of the loop strip, with a tooltip. Decision: the copy is inserted right after that bar, later bars move one bar later, and Bars grows by one, up to 16; at 16 it is refused with a message. Undo takes it back ("cloning the bar"). Hidden while a pass is selected. It is on the phone too, as an icon above each bar.
 - Checked:
   - Workspace tests, 236 passing, including the session tests `a_selected_pass_plays_alone…`, `arming_a_recording_ends_the_selection…` and `cloning_a_bar…`, the core tests `growing_the_loop_copies_the_last_bar_not_the_first` and `a_bar_is_cloned_into_a_new_bar_right_after_it`, and the bridge panels test.
   - 28 Flutter widget tests.
@@ -122,7 +122,7 @@ Running notes, newest first.
   - Flutter (`app/lib`): `ui/pad_sheet.dart`, `ui/timeline.dart` (Loop and Timeline pages), `ui/collaborators.dart`, `ui/fields.dart` (typed values), and new `transport.dart`, `pad_grid.dart` (long press, Edit pads, banks, add tile), `loop_strip.dart` (scrolls sideways) and `app.dart` (phone portrait, landscape rail, tablet). `refresh` skips a rebuild when nothing changed (`sameSnapshot`, `sameDetail`), which also lets uiautomator read the screen. `main.dart` turns semantics on with `--dart-define=DM_SEMANTICS=true`.
   - `scripts/android/run-phone.sh` + `ui.sh`: the emulator (or USB phone) check. The emulator runs under `env -i` with a private `XDG_RUNTIME_DIR`. On exit it stops the qemu it started (matched by AVD and port), because `emu kill` can answer OK and leave qemu running.
 - Checked: 27 widget tests; bridge tests `api.rs` and `panels.rs`; `run-phone.sh` on the headless emulator, 27 of 27 passing (`~/logs/p7b/run8`), with screenshots there.
-- Not built on the phone: collab sessions (the slide-over says so), loading sounds, export other than WAV. Real-phone latency is still Michael's to check.
+- Not built on the phone: collab sessions (the slide-over says so), loading sounds, export other than WAV. Real-phone latency is still m3talsmith's to check.
 - Next: R2 (pass selection; loop bank and arrangement timeline). Queued, low priority: a plain warning in the desktop when the default output is muted or has changed (a reported silent start turned out to be a muted output, not a bug).
 
 ## 2026-12-03: (B) every shown value editable, drum machine desktop
@@ -285,8 +285,8 @@ m3talsmith asked for both before S1.
   - `consent::may_record`: recording a stream needs `stream.record` in your role and consent from every owner in its lineage (weirdnet-songnotes `can_audio`); your own audio is always yours.
   - Desktop: a record-along row (Dry out, Share take, Take …id and Live …id for each person online); stats in the log every 2 s.
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace`. Unit tests for the aligner (exact take placement and wrap, live one bar later with jitter, late frames dropped and never misplaced, bar choice, immediate prebuffer and trim, mute and gain) and the loop offset. Integration: a take at 48 kHz lands on a 44.1 kHz listener's own beats exactly; live frames with 150 frames of delay and 60 of jitter land one bar later with none misplaced; the permission and lineage cases. Two real nodes on loopback with independent transports: A's take lands exactly on B's frames 0 and 12 000; A's live playing lands exactly one bar later (24 000 and 36 000) with 0 late. Virtual display (`scripts/virtual/run-along.sh`, two instances, null sink): 10 of 10.
-- Measured (two processes on alien-blue, loopback, direct): the whole take arrives (115 200 frames); live: 583 frames, one-way delay mean 0.36 ms, jitter 1.63 ms, bar delay 1, 0 late.
-- Not done or not verified: the collaborators panel beyond the per-person Take and Live buttons (gain, mute and solo exist in the API, not in the window); record-arm monitoring options; a take render with the monitor mix baked in (the `may_record` check exists for it; takes stay events plus dry audio); a sample-accurate audio measurement of the alignment through the real engine and device (the exact placement is proven with simulated audio threads; the window's transport is read every 4 ms from the engine timing); resampling and drift correction between devices; two real devices, a relayed path and a recorded jam (only alien-blue is in reach).
+- Measured (two processes on the build machine, loopback, direct): the whole take arrives (115 200 frames); live: 583 frames, one-way delay mean 0.36 ms, jitter 1.63 ms, bar delay 1, 0 late.
+- Not done or not verified: the collaborators panel beyond the per-person Take and Live buttons (gain, mute and solo exist in the API, not in the window); record-arm monitoring options; a take render with the monitor mix baked in (the `may_record` check exists for it; takes stay events plus dry audio); a sample-accurate audio measurement of the alignment through the real engine and device (the exact placement is proven with simulated audio threads; the window's transport is read every 4 ms from the engine timing); resampling and drift correction between devices; two real devices, a relayed path and a recorded jam (only the build machine is in reach).
 - Next: P6e (instance ids, project lock, output destination, follow-transport, headless recorder on weirdnet-audio-record).
 
 ## 2026-12-03: P6b live sessions and P6c listen-along
@@ -299,8 +299,8 @@ m3talsmith asked for both before S1.
   - The workspace carries the vendored libp2p-swarm patch (see `vendor/README.md`), the same as the collab app, so GPUI and weirdnet-net share one lock file.
   - CI: frees runner disk space and uses line-table debug info (the first run with weirdnet-net passed every check but its cache save ran out of disk).
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace`. drummachine-live loopback tests on real nodes: join, approval, project and all 8 sounds arrive, a host change arrives, graceful handover, a lost host replaced by the standby, kick; listen-along: a member hears the tone, a member that subscribes and never reads costs the other nothing (0 missed), a stranger is refused, the take plays from 1 s in. Virtual display (`scripts/virtual/run-live.sh`, two instances, private PipeWire null sink): 17 of 17 checks.
-- Measured (two processes on alien-blue over loopback, direct path, 6.7 s of stream): one-way network delay mean 0.42 ms, min 0.34, max 0.73; jitter 1.94 ms; 0 gaps, 0 underruns, 0 dropped. What a listener hears is that plus the 40 ms prebuffer plus its device buffer.
-- Not measured or not done: a relayed path (no relay is reachable from alien-blue's test setup; the stats line reports `path=direct|relayed`); two separate machines; a member re-listening automatically after a host change (they press Listen again); kick and approve-one-person in the window (Let in admits everyone waiting); collab-app-managed sessions (C5).
+- Measured (two processes on the build machine over loopback, direct path, 6.7 s of stream): one-way network delay mean 0.42 ms, min 0.34, max 0.73; jitter 1.94 ms; 0 gaps, 0 underruns, 0 dropped. What a listener hears is that plus the 40 ms prebuffer plus its device buffer.
+- Not measured or not done: a relayed path (no relay is reachable from the build machine's test setup; the stats line reports `path=direct|relayed`); two separate machines; a member re-listening automatically after a host change (they press Listen again); kick and approve-one-person in the window (Let in admits everyone waiting); collab-app-managed sessions (C5).
 - Next: P6d record-along (recorded streams first), then P6e.
 
 ## 2026-12-02: P7, the Android app (emulator-verified); P8 packages verified
@@ -309,21 +309,21 @@ m3talsmith asked for both before S1.
   - `drummachine-session` (new crate): the Session and layout moved out of the desktop crate so the GPUI shell and the phone share them. The desktop re-exports both. Added a multi-finger touch API (`touch_down`, `touch_up`, `release_touches`) next to the single-mouse path.
   - `drummachine_bridge` (new crate, flutter_rust_bridge 2.13): a control thread owns the non-Send Session; the API is a thin command and snapshot layer. The package name has an underscore on purpose (cargokit looks for `lib<package>.so`; with a hyphen the library built but never reached the APK, and the app died at `System.loadLibrary`).
   - `app/` (Flutter): pad grid with a `Listener` per pad (multitouch), loop strip, transport with typed tempo, save and WAV export, lifecycle release and save, rotation. 12 widget tests with a fake backend. `docs/android.md` has the facts and the commands.
-  - Package verification (P8 follow-up): nfpm 2.49.0 pinned under `/mnt/ext1/dm-tools`; the deb, rpm and Arch packages build in an Ubuntu 24.04 container (`scripts/dist-linux-container.sh`) and install and run in throwaway containers (`scripts/package-smoke.sh`: debian:stable, fedora:latest, archlinux:latest). Finding: a build on alien-blue (glibc 2.44) fails on Debian stable with `GLIBC_2.43 not found`; the container build (glibc 2.39) works on all three. See `docs/packaging.md`.
+  - Package verification (P8 follow-up): nfpm 2.49.0 pinned under `$TOOLS`; the deb, rpm and Arch packages build in an Ubuntu 24.04 container (`scripts/dist-linux-container.sh`) and install and run in throwaway containers (`scripts/package-smoke.sh`: debian:stable, fedora:latest, archlinux:latest). Finding: a build on the build machine (glibc 2.44) fails on Debian stable with `GLIBC_2.43 not found`; the container build (glibc 2.39) works on all three. See `docs/packaging.md`.
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace` (with ffmpeg required), `flutter test` (12), release validate. Headless emulator (x86_64 debug build): the app starts, AAudio opens at 48 kHz, a held pad lights, play moves the playhead, a step toggles, a typed tempo of 140 applies, Save and Export write files, the project returns after a force stop, landscape lays out. An arm64 release APK builds (22.2 MB).
 - Not verified: sound and latency on a real phone (the emulator has no audio); real multi-finger input on hardware; whether the Flutter pointer path is tight enough or a native touch view is needed (the `DrumBackend` seam keeps that change in `pad_grid.dart`); signing and a store channel; export formats other than WAV on mobile (ffmpeg is never bundled); aarch64 Linux packages, Nix flake, Arch recipe, real icon art, CI jobs for the container packaging.
-- Decision for Michael: is a first `--pre alpha` release wanted? None has been cut. Try the phone build: `docs/android.md` (build the arm64 release APK, `adb install`).
-- Next: P6 and later stop at the collaboration boundary; nothing else on the plan is pending without Michael.
+- Decision for m3talsmith: is a first `--pre alpha` release wanted? None has been cut. Try the phone build: `docs/android.md` (build the arm64 release APK, `adb install`).
+- Next: P6 and later stop at the collaboration boundary; nothing else on the plan is pending without m3talsmith.
 
-## 2026-12-02: P8, export formats and Linux packaging; typed tempo and loop strip resize (Michael's requests)
+## 2026-12-02: P8, export formats and Linux packaging; typed tempo and loop strip resize (m3talsmith's requests)
 
 - What changed:
   - Export: `ExportFormat` and `export::encode` in core (WAV in Rust; FLAC 24-bit, MP3 LAME VBR q2, Opus 160 kbit/s through the media crate's ffmpeg runner). The window picks the format from the file name; a Format chip sets the suggested extension; a missing ffmpeg is a message that names `DRUMMACHINE_FFMPEG` and says WAV works. CI installs ffmpeg and sets `DRUMMACHINE_REQUIRE_FFMPEG=1` so the real-ffmpeg tests cannot skip there.
-  - Michael's requests: the loop strip is resizable (drag the grip under it; double click resets; saved as `loop_strip_height` in settings; default shows every pad row, so the default window is now 1100 by 830); the BPM number is typeable (click, digits, Enter applies, Escape or a click elsewhere cancels, limited to 20 to 400, bad text refused; pad keys, Space and the arrows do nothing while it is open; the − and + buttons and Up and Down still work when it is closed).
+  - m3talsmith's requests: the loop strip is resizable (drag the grip under it; double click resets; saved as `loop_strip_height` in settings; default shows every pad row, so the default window is now 1100 by 830); the BPM number is typeable (click, digits, Enter applies, Escape or a click elsewhere cancels, limited to 20 to 400, bad text refused; pad keys, Space and the arrows do nothing while it is open; the − and + buttons and Up and Down still work when it is closed).
   - Packaging (Linux x86_64 only): `scripts/dist-linux.sh` (tar.gz, zip, a user-level `install.sh`, and nfpm deb, rpm and pkg.tar.zst when nfpm exists), `packaging/` (desktop entry, placeholder icon, nfpm configs), `--version` and `--help`, `release.toml` with opt-outs, the vendored `scripts/weirdnet-release` (validated in CI), `docs/packaging.md`.
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace`; virtual-display run (release, null sink) all passed, including: FLAC, MP3 and Opus through the real file dialog (ffprobe: flac 48 kHz 2 ch 24 bit, mp3, opus), the Format chip, a pad silent while the tempo is typed, Enter, Escape, a limited tempo, a click away, strip drag up and down with the saved height, the double click reset. The built archive: `--version` runs, `install.sh` installs and removes in a temporary prefix, `desktop-file-validate` is happy, no build path is in the binary.
 - Not verified at the time (the packages have since been verified, see the P7 entry above): aarch64; Nix flake; Arch recipe; signing; real icon artwork. Listed in `docs/packaging.md`. No release was cut: the project is not shareable yet and the plan says not to ship before M1.
-- Decision for Michael: install nfpm (a Go tool, or pinned from its release) on alien-blue so the three package formats get built and tested? And is a first `--pre alpha` release of the desktop app wanted?
+- Decision for m3talsmith: install nfpm (a Go tool, or pinned from its release) on the build machine so the three package formats get built and tested? And is a first `--pre alpha` release of the desktop app wanted?
 - Next: P7 (Android); P6 and later stop at the collaboration boundary.
 
 ## 2026-12-02: P5b, the pitch plugin
@@ -342,7 +342,7 @@ m3talsmith asked for both before S1.
   - Core: follow-tempo in the chain (instrument chain, stretch, key chain), `follow_ratio` (half-percent steps, 0.25 to 4), and `SoundBank`: a content-hash cache with an LRU cap and a worker pool, so a tempo change never blocks and a replaced tempo drops its queued stretch. `Live::poll_stretch` tells the caller to rebuild the scene from the cache.
   - Desktop: a Follow tempo button per column and "stretching N…" in the status line. `docs/core-model.md` and `docs/desktop.md` describe it.
 - Checks: fmt, clippy `-D warnings`, `cargo test --workspace` (core adds 7 follow-tempo tests: length and pitch at four tempos, no stretch when off, ratio rounding and limits, export length, live never waits and ends equal to the export sample for sample, a dragged tempo drops stale stretches and a known ratio is instant, a broken chain is an error; desktop adds a session test). Virtual-display run (release, null sink): everything from P4 still passes, plus follow on, ten tempo steps queue a background stretch that finishes, a stretched sound plays, follow off. Press to block start at buffer 256: median 2.9 ms, p90 4.4, max 5.3.
-- Not tested: quality by ear (the listening step of the P0 stretch spike still needs Michael), long loops (a 30 s sample), many stretching pads at once on a slow machine, Android (signalsmith-stretch builds C++ with bindgen; the Android build belongs to P7).
+- Not tested: quality by ear (the listening step of the P0 stretch spike still needs m3talsmith), long loops (a 30 s sample), many stretching pads at once on a slow machine, Android (signalsmith-stretch builds C++ with bindgen; the Android build belongs to P7).
 - Left: the pitch plugin (P5b); the waveform preview shows the source, not the stretched sound; `Best` quality equals `Good`.
 - Next: P5b, then P7 (Android).
 
@@ -386,7 +386,7 @@ m3talsmith asked for both before S1.
 
 ## 2026-12-02: P1 crates released, `incubator/` removed
 
-- What changed (Michael's go-ahead, with the collective rules followed):
+- What changed (m3talsmith's go-ahead, with the collective rules followed):
   - `weirdnet-dsp` 0.1.0 and 0.1.1, `weirdnet-audio-plugin` 0.1.0 and `weirdnet-audio-engine` 0.1.0 are public repositories under WeirdBrains, on crates.io; the f32 `Waveform` is `weirdnet_media::waveform` in `weirdnet-media` 0.2.0. Each repo has CI (Linux, macOS, Windows), `HANDOFF.md`, a changelog and the vendored `weirdnet-release`. `weirdnet-media` also moved from the Python release script to the Rust one.
   - This repo now pins the published versions (`weirdnet-media` 0.2.0, `weirdnet-audio-plugin` 0.1.0, `weirdnet-audio-engine` 0.1.0) and `incubator/` is deleted. `crates/drummachine-core/tests/weirdnet_audio.rs` mixes, runs a plugin chain, plays on a manual sink and reads the WAV back, with the released crates. `docs/proposals/weirdnet-media-waveform.md` is marked done.
   - GPUI stays on the Zed pin `703b5ac3`.
@@ -395,7 +395,7 @@ m3talsmith asked for both before S1.
 - Left: the Hyprland check, the phone numbers and the stretch WAVs to listen to.
 - Next: P2, the model and offline render on the released `weirdnet-audio-engine` and `weirdnet-media`.
 
-## 2026-12-02: Michael's decisions applied and phase P1
+## 2026-12-02: m3talsmith's decisions applied and phase P1
 
 - What changed:
   - GPUI is pinned to Zed rev `703b5ac3f4ffe1e87a073123ae56e22f72f095c4` (Morph, Bragi and Cortex's), replacing crates.io 0.2.2 and the libc/mio pins (`spikes/gpui-window`, `docs/spikes/gpui-window.md`).
@@ -406,8 +406,8 @@ m3talsmith asked for both before S1.
   - Spike 7 tap pad in the android-bridge app, an arm64 release APK, and phone instructions for spikes 2 and 7 in `docs/spikes/android-bridge-phone.md`.
 - Checks: `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace` pass: 144 tests (146 with the cpal feature). Three ignored device tests (`tests/cpal_private.rs`) passed on a private PipeWire with a null sink (`incubator/weirdnet-audio-engine/scripts/private-pipewire.sh`): one second of audio took 996 ms, 47 callbacks, no xruns, through both the ALSA path and cpal's native PipeWire host. A counting-allocator test shows the player's render path does not allocate. The engine crates compile for `x86_64-linux-android` with cpal's AAudio host. The tap path ran 21 of 21 taps on the headless emulator.
 - Incident, 2 Dec: the first headless labwc run inherited `WAYLAND_DISPLAY` and its virtual-pointer helper sent input to the live Hyprland session. Fixed: every GUI and input tool now runs under `env -i` with a private runtime dir, and the helper refuses to run unless `XDG_RUNTIME_DIR` is a private `/tmp/dm-wl.*` directory. Details in `docs/spikes/gpui-window.md`.
-- Not tested: Hyprland, spikes 2 and 7 on a real phone (Michael runs them), `aarch64-linux-android` compile of the engine crates (the NDK clang is not on PATH for that check; the app's own arm64 build does link cpal), latency on the Zed-pinned GPUI (numbers in the spike doc predate the pin), real audio hardware, CI on GitHub.
-- Left: Michael's call on extracting the incubator crates to `weirdnet-*` repos and `Waveform` into weirdnet-media; the Hyprland check; the phone numbers; the stretch WAVs to listen to.
+- Not tested: Hyprland, spikes 2 and 7 on a real phone (m3talsmith runs them), `aarch64-linux-android` compile of the engine crates (the NDK clang is not on PATH for that check; the app's own arm64 build does link cpal), latency on the Zed-pinned GPUI (numbers in the spike doc predate the pin), real audio hardware, CI on GitHub.
+- Left: m3talsmith's call on extracting the incubator crates to `weirdnet-*` repos and `Waveform` into weirdnet-media; the Hyprland check; the phone numbers; the stretch WAVs to listen to.
 - Next: P2, the model and offline render (`drummachine-core` Project, Instrument, PatternKey, Loop, Timeline, Tempo; offline renderer on `weirdnet-audio-engine`; WAV export; a golden WAV that is byte-stable).
 
 ## 2026-12-02: repo scaffold and the P0 spikes

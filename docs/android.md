@@ -50,9 +50,9 @@ Headless emulator (no window, no audio, nothing written to the AVD): `env -i HOM
 
 ## Try it on your phone (about 10 minutes)
 
-You need an Android phone (8.0 or newer, 64-bit), a USB cable and alien-blue. Nothing leaves the phone; you read the log over USB.
+You need an Android phone (8.0 or newer, 64-bit), a USB cable and the build machine. Nothing leaves the phone; you read the log over USB.
 
-1. Developer mode, once: Settings, About phone, tap Build number seven times; Settings, System, Developer options, USB debugging on; plug the phone into alien-blue and allow "USB debugging" (tick "Always allow"). `adb devices` must list the phone with `device` after its serial (not `unauthorized`).
+1. Developer mode, once: Settings, About phone, tap Build number seven times; Settings, System, Developer options, USB debugging on; plug the phone into the build machine and allow "USB debugging" (tick "Always allow"). `adb devices` must list the phone with `device` after its serial (not `unauthorized`).
 2. Install the prebuilt arm64 release (22.2 MB, SHA-256 `06600010dc35770c1d8cc5c82b58dc30979c82b408f0a6b26a8e619bbdf61556`; it was built from 211f951):
    ```sh
    adb install -r ~/dm-android-apk/drummachine-0.0.1-arm64-release.apk
@@ -78,7 +78,7 @@ You need an Android phone (8.0 or newer, 64-bit), a USB cable and alien-blue. No
 - Emulator (x86_64 debug build, headless, 3 Dec 2026, `scripts/android/run-phone.sh`, 33 checks, all passing): `cpal AAudio: Default Device (F32) at 48000 Hz`; + makes two bars; 1/8T from the list; Undo takes it back; 3 bars typed; a long press opens the sheet; a pad renamed by typing; the sheet to full height; pitch added from the list; -3 st typed, 30 held to the range with a message; preserve_length is a switch and a choice is a list; Edit pads adds a pad; a recorded pass shows on the timeline, a tap selects it (the strip says "Editing pass 1") and a second tap clears it, and a long press opens its menu, which mutes it; the clone button over bar 1 makes 4 bars and Undo takes it back; the slide-over in portrait and landscape; the lock; the tablet layouts; and the name and the added pad come back after a force stop. Earlier (2 Dec): a held pad lights, play moves the playhead, a step toggles, a typed tempo, Save and Export mix write files.
 - An arm64 release APK builds.
 
-## Not verified (Michael's, on a real phone)
+## Not verified (m3talsmith's, on a real phone)
 
 - Output latency and glitches on real hardware (the emulator has no audio at all, so nothing here proves sound or timing).
 - Whether Flutter's pointer path is tight enough for playing pads, or a native touch view is needed. The `DrumBackend` seam keeps that change inside `pad_grid.dart`.

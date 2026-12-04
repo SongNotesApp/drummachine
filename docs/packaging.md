@@ -16,7 +16,7 @@ ffmpeg is never bundled (it is optional and only for FLAC, MP3 and Opus export).
 
 Built in an Ubuntu 24.04 container with `scripts/dist-linux-container.sh` (nfpm 2.49.0, sha256 pinned as in Bragi's release workflow, mounted from `NFPM_DIR`), then each of the six packages (`drummachine` and `drummachine-standalone` as deb, rpm and pkg.tar.zst) was installed into a throwaway container with `scripts/package-smoke.sh`: Debian stable, Fedora (latest) and Arch. In each, `drummachine --version` runs, every shared library resolves, the licence is installed, and the desktop entry validates and the icon is installed (standalone: no desktop entry). Also checked: the archives build; `install.sh` installs and removes in a temporary prefix; the release configuration validates.
 
-A finding that matters for releases: a binary built on a host with a newer glibc than the target does not run there. The first packages, built directly on alien-blue (glibc 2.44), failed on Debian stable with `GLIBC_2.43 not found`. Release builds must come from the container (glibc 2.39, so Debian stable, Ubuntu 24.04, current Fedora and Arch work; Debian 12 and Ubuntu 22.04 do not).
+A finding that matters for releases: a binary built on a host with a newer glibc than the target does not run there. The first packages, built directly on the build machine (glibc 2.44), failed on Debian stable with `GLIBC_2.43 not found`. Release builds must come from the container (glibc 2.39, so Debian stable, Ubuntu 24.04, current Fedora and Arch work; Debian 12 and Ubuntu 22.04 do not).
 
 Not verified: aarch64, macOS, Windows or the BSDs; no signing has been done.
 

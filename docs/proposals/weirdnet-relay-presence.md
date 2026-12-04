@@ -1,8 +1,8 @@
 # Proposal: a `[presence]` module in weirdnet-relay
 
-Status: **decided option, proposal only.** Michael decided on 2 Dec 2026 that presence lives in `weirdnet-relay` ("Presence can live with relay").
+Status: **decided option, proposal only.** m3talsmith decided on 2 Dec 2026 that presence lives in `weirdnet-relay` ("Presence can live with relay").
 This document is the change request for the weirdnet owner. Nothing was changed or pushed in any `WeirdBrains` repo, and it stays here as a
-local proposal until Michael says otherwise. Evidence: [Spike E](../spikes/e-presence.md) (prototype on `weirdnet-net` and `weirdnet-service`).
+local proposal until m3talsmith says otherwise. Evidence: [Spike E](../spikes/e-presence.md) (prototype on `weirdnet-net` and `weirdnet-service`).
 Read-only look at the relay for this text: `weirdnet-relay` v0.6.1 (7933474), `weirdnet-net =0.8.2`, `src/relay.rs` wires the names server
 (`node_cfg.names_server = Some(weirdnet_net::names::Names(store.clone()))`) and `src/config.rs` holds the config sections.
 

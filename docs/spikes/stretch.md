@@ -6,7 +6,7 @@ signalsmith-stretch, confirm it).
 
 ## Verdict
 
-- **Objective checks: PASS for signalsmith-stretch as the starting choice, with caveats. Listening: not done, needs Michael.** The plan
+- **Objective checks: PASS for signalsmith-stretch as the starting choice, with caveats. Listening: not done, needs m3talsmith.** The plan
   says to confirm by ear. I cannot listen, so everything below is measured on synthetic drums (generated in code: a kick, a snare,
   a hat, a 440 Hz tone, and a 2 s loop at 120 BPM). The 17 WAV files are there for a listen.
 - **`timestretch` 0.17.0 is a credible alternative and in places better** (bass pitch, steady transients, pure Rust, no C++ build). It is

@@ -1218,7 +1218,7 @@ fn bars_are_typed_or_nudged_held_to_the_range_and_a_longer_loop_repeats_the_patt
 
 #[test]
 fn a_two_bar_loop_at_160_bpm_records_two_bar_passes_and_the_song_export_has_every_trip() {
-    // Michael's case, with the loop set to two bars: each trip is 3 s and becomes one pass; the song export covers them all.
+    // m3talsmith's case, with the loop set to two bars: each trip is 3 s and becomes one pass; the song export covers them all.
     let dir = temp_dir("bars");
     let mut r = rig_with(false, true);
     r.session.set_bpm(160.0).unwrap();

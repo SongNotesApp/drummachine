@@ -1,7 +1,7 @@
 # Theme
 
 The SongNotes look is bright punk on near-black ink: a vivid jade-teal fading into cobalt blue is the brand, hot magenta is the
-accent (recording, danger) and electric yellow is the highlight (lit pads, on steps). Michael picked the palette; these are the
+accent (recording, danger) and electric yellow is the highlight (lit pads, on steps). m3talsmith picked the palette; these are the
 exact tokens.
 
 ## One place

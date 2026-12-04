@@ -1,6 +1,6 @@
 # nfpm config for the `drummachine-standalone` package, used by scripts/dist-linux.sh, which sets DRUMMACHINE_VERSION,
 # DRUMMACHINE_ARCH (amd64 or arm64) and DRUMMACHINE_BUNDLE (the staged archive directory).
-# NOT yet built or installed anywhere: nfpm is not on alien-blue (see docs/packaging.md).
+# NOT yet built or installed anywhere: nfpm is not on the build machine (see docs/packaging.md).
 name: drummachine-standalone
 arch: "${DRUMMACHINE_ARCH}"
 platform: linux
