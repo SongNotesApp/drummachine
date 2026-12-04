@@ -3,6 +3,7 @@
 //! Each key's sound is its instrument's audio through the instrument's chain and then the key's chain, converted to the render
 //! format. Hits become scene events on exact frames (one tick-to-frame conversion each, so nothing drifts), and the scene is mixed.
 
+use crate::backing::Prepared;
 use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
 use crate::model::{ChainStep, Hit, Instrument, KeyId, Param, PassId, PatternKey, Project, StretchQuality, Trigger};
@@ -136,7 +137,7 @@ pub(crate) fn full_chain(project: &Project, inst: &Instrument, key: &PatternKey)
     steps.iter().map(instance).collect()
 }
 
-fn convert(wave: Waveform, spec: &RenderSpec) -> Result<Waveform, CoreError> {
+pub(crate) fn convert(wave: Waveform, spec: &RenderSpec) -> Result<Waveform, CoreError> {
     if spec.channels == 0 || spec.channels > 2 || spec.sample_rate == 0 {
         return Err(invalid("a render is mono or stereo at a sample rate above zero"));
     }
@@ -204,10 +205,22 @@ pub fn render(
 
     let (sounds, sound_of) = key_sounds(project, store, registry, spec)?;
 
-    let events = hit_events(project, &placement.hits, &sound_of, rate);
+    let mut sounds = sounds;
+    let mut events = hit_events(project, &placement.hits, &sound_of, rate);
+    let mut span = tempo.tick_to_frame(placement.span_ticks, rate) as usize;
+    // the backing track, when the project has one and asks for it to be exported (the arrangement and the song only)
+    if let Some(b) = project.backing.as_ref().filter(|b| b.export && b.sounds() && matches!(target, Target::Arrangement | Target::Timeline)) {
+        let prepared = Prepared::load(b, store, spec)?;
+        let offset = b.offset_frames(rate);
+        let skip = (-offset).max(0) as usize;
+        if skip < prepared.whole().frames() {
+            events.push(SceneEvent::new(offset.max(0) as u64, sounds.len() as u32).with_gain(b.gain));
+            sounds.push(prepared.whole().slice_frames(skip, prepared.whole().frames()));
+            span = span.max(prepared.end_frame(b) as usize);
+        }
+    }
 
     let scene = Arc::new(Scene::new(rate, spec.channels, sounds, events, spec.release_frames())?);
-    let span = tempo.tick_to_frame(placement.span_ticks, rate) as usize;
     Ok(match tail {
         Tail::Cut => render_offline(&scene, span),
         Tail::Keep => render_offline(&scene, span.max(scene.end_frame() as usize)),
@@ -330,7 +343,24 @@ pub fn looping_scene_with(
     source: &LoopSource,
     supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
 ) -> Result<LoopingScene, CoreError> {
+    looping_scene_backed(project, spec, source, supply, None)
+}
+
+/// Like [`looping_scene_with`], with the project's backing track (`backing`, already prepared in `spec`'s format) playing in the
+/// arrangement and the song: the loop is as long as the longer of the two, to the whole bar, so the track plays through.
+pub fn looping_scene_backed(
+    project: &Project,
+    spec: &RenderSpec,
+    source: &LoopSource,
+    supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
+    backing: Option<&Prepared>,
+) -> Result<LoopingScene, CoreError> {
     project.validate()?;
+    let backed = project
+        .backing
+        .as_ref()
+        .zip(backing)
+        .filter(|(b, p)| b.sounds() && p.is_for(b, spec) && matches!(source, LoopSource::Timeline | LoopSource::Arrangement));
     let (hits, loop_ticks): (Vec<(Tick, Hit)>, Tick) = match source {
         LoopSource::Loop => {
             let p = placement(project, &Target::Loop { repeats: 1 })?;
@@ -342,14 +372,14 @@ pub fn looping_scene_with(
         }
         LoopSource::Timeline => {
             let p = placement(project, &Target::Timeline)?;
-            if p.span_ticks == 0 {
+            if p.span_ticks == 0 && backed.is_none() {
                 return Err(invalid("the timeline is empty: record a pass first"));
             }
             (p.hits, p.span_ticks)
         }
         LoopSource::Arrangement => {
             let p = placement(project, &Target::Arrangement)?;
-            if p.span_ticks == 0 {
+            if p.span_ticks == 0 && backed.is_none() {
                 return Err(invalid("the arrangement is empty: add a saved loop to it first"));
             }
             (p.hits, p.span_ticks)
@@ -365,9 +395,18 @@ pub fn looping_scene_with(
             (hits.iter().map(|h| (0, *h)).collect(), ticks)
         }
     };
-    let (sounds, sound_of) = key_sounds_with(project, supply)?;
-    let events = hit_events(project, &hits, &sound_of, spec.sample_rate);
+    let (mut sounds, sound_of) = key_sounds_with(project, supply)?;
+    let mut events = hit_events(project, &hits, &sound_of, spec.sample_rate);
+    let loop_ticks = match backed {
+        Some((b, p)) => loop_ticks.max(crate::backing::span_ticks(p, b, project.tempo)),
+        None => loop_ticks,
+    };
     let loop_frames = project.tempo.tick_to_frame(loop_ticks, spec.sample_rate).max(1);
+    if let Some((b, p)) = backed {
+        let (extra_sounds, extra_events) = p.scene_parts(b, sounds.len() as u32, loop_frames);
+        sounds.extend(extra_sounds);
+        events.extend(extra_events);
+    }
     let scene = Scene::new(spec.sample_rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(loop_frames)?;
     Ok(LoopingScene { scene, sound_of, loop_frames, loop_ticks })
 }

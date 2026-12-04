@@ -345,6 +345,9 @@ pub struct Project {
     /// Saved loops lined up on bars (R2b).
     #[serde(default, skip_serializing_if = "crate::bank::Arrangement::is_empty")]
     pub arrangement: crate::bank::Arrangement,
+    /// The backing track that plays under the arrangement and the song (see `backing`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backing: Option<crate::backing::Backing>,
 }
 
 impl Project {
@@ -362,6 +365,7 @@ impl Project {
             quantize: Quantize::default(),
             bank: Vec::new(),
             arrangement: crate::bank::Arrangement::default(),
+            backing: None,
         };
         p.set_pad_count(8).expect("8 pads is within the limit");
         p
@@ -676,6 +680,9 @@ impl Project {
             return Err(CoreError::TooNew { found: self.version, supported: PROJECT_VERSION });
         }
         self.tempo.check()?;
+        if let Some(b) = &self.backing {
+            b.validate()?;
+        }
         if !self.quantize.is_valid() {
             return Err(invalid("the quantize strength must be between 0 and 1"));
         }

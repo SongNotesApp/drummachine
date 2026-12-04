@@ -7,11 +7,12 @@
 //! A pad press is one `Press` command on a lock-free queue: it sounds in the next audio block. A pad's number is its position in the
 //! project's key list, which is how the hotkey module counts too.
 
+use crate::backing::Prepared;
 use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
 use crate::hotkeys::{PadEvent, PadId};
 use crate::model::{KeyId, Project, Trigger};
-use crate::render::{LoopSource, RenderSpec, looping_scene_with};
+use crate::render::{LoopSource, RenderSpec, looping_scene_backed};
 use crate::sounds::SoundBank;
 use crate::time::Tick;
 use std::collections::BTreeMap;
@@ -41,6 +42,8 @@ pub struct Live {
     loop_ticks: Tick,
     /// The loop frames where the scene's hits start, sorted (for a follower's drift corrections).
     event_frames: Vec<u64>,
+    /// The backing track as last prepared, kept while the project still names it (cutting it up is the slow part).
+    backing: Option<Prepared>,
 }
 
 /// Where the loop is, as a press sees it.
@@ -69,6 +72,7 @@ impl Live {
                 loop_frames: 0,
                 loop_ticks: 0,
                 event_frames: Vec::new(),
+                backing: None,
             },
             audio,
         ))
@@ -93,8 +97,9 @@ impl Live {
     /// error nothing changes.
     pub fn set_source(&mut self, project: &Project, store: &dyn ContentStore, registry: &Registry, source: &LoopSource) -> Result<(), CoreError> {
         self.bank.begin();
-        let (bank, spec) = (&self.bank, self.spec);
-        let looped = looping_scene_with(project, &spec, source, &mut |key| bank.sound(project, key, store, registry, &spec))?;
+        self.prepare_backing(project, store)?;
+        let (bank, spec, backing) = (&self.bank, self.spec, self.backing.as_ref());
+        let looped = looping_scene_backed(project, &spec, source, &mut |key| bank.sound(project, key, store, registry, &spec), backing)?;
         let (scene, sound_of) = (looped.scene, looped.sound_of);
         self.loop_frames = looped.loop_frames;
         self.loop_ticks = looped.loop_ticks;
@@ -106,6 +111,24 @@ impl Live {
         self.gate = project.keys.iter().map(|k| (k.id, k.trigger == Trigger::Gate)).collect();
         self.sound_of = sound_of;
         Ok(())
+    }
+
+    /// The project's backing track in the engine's format, read and cut up the first time and kept after that. `None` when it has none.
+    fn prepare_backing(&mut self, project: &Project, store: &dyn ContentStore) -> Result<(), CoreError> {
+        let Some(b) = project.backing.as_ref().filter(|b| store.contains(&b.source)) else {
+            // none, or its audio is not here (a project followed from another machine): the rest plays without it
+            self.backing = None;
+            return Ok(());
+        };
+        if !self.backing.as_ref().is_some_and(|p| p.is_for(b, &self.spec)) {
+            self.backing = Some(Prepared::load(b, store, &self.spec)?);
+        }
+        Ok(())
+    }
+
+    /// How long the backing track is, in frames, once it has been prepared (the first `set_source` with it).
+    pub fn backing_frames(&self) -> Option<u64> {
+        self.backing.as_ref().map(|p| p.frames)
     }
 
     /// How many stretched sounds are still being made in the background (follow-tempo instruments after a tempo change).

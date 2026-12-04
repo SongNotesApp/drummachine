@@ -38,7 +38,7 @@ pub fn from_json(text: &str) -> Result<Project, CoreError> {
 
 /// Every content reference the project uses, once each.
 pub fn referenced_content(project: &Project) -> Vec<ContentRef> {
-    let set: BTreeSet<[u8; 32]> = project.instruments.iter().map(|i| i.source.0).collect();
+    let set: BTreeSet<[u8; 32]> = project.instruments.iter().map(|i| i.source.0).chain(project.backing.iter().map(|b| b.source.0)).collect();
     set.into_iter().map(ContentRef).collect()
 }
 

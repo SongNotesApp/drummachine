@@ -1,6 +1,7 @@
 //! SongNotes drum machine core: everything the app does, with no UI and no platform code.
 //!
 //! * [`model`]: [`Project`], [`Instrument`], [`PatternKey`], the [`Loop`], [`Pass`]es and the [`Timeline`], with their rules.
+//! * [`backing`]: the backing track that plays under the arrangement and the song.
 //! * [`tempo`]: the BPM of a sound with a beat, for imports.
 //! * [`time`]: ticks (960 a beat) and the [`Tempo`] that turns them into frames.
 //! * [`quantize`]: snap to the grid.
@@ -11,6 +12,7 @@
 //! * [`starter`]: the project a new session starts with.
 //! * [`live`]: a project playing through the real-time engine: presses, the transport and scene swaps.
 
+pub mod backing;
 pub mod bank;
 pub mod content;
 pub mod edit;
@@ -29,6 +31,7 @@ pub mod starter;
 pub mod tempo;
 pub mod time;
 
+pub use backing::Backing;
 pub use bank::{Arrangement, Clip, SavedId, SavedLoop};
 pub use content::{ContentRef, ContentStore, DirStore, MemoryStore};
 pub use error::CoreError;
