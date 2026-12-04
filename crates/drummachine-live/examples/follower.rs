@@ -57,8 +57,9 @@ fn main() -> Result<(), String> {
     }
     let f = &h.run.follower;
     println!(
-        "done: corrections {} worst error {} frames last error {} frames clock offset {:?} ns blocks {} skips {}",
+        "done: corrections {} (put off to miss a hit {}) worst error {} frames last error {} frames clock offset {:?} ns blocks {} skips {}",
         f.corrections,
+        f.deferrals,
         f.worst_error,
         f.last_error,
         f.clock().offset(),

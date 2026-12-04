@@ -180,6 +180,30 @@ pub struct Follower {
     /// The largest error measured after the first correct block, frames.
     pub worst_error: u64,
     settled: bool,
+    /// Since when (local ns) a due correction has waited for a stretch of the loop with no hit in it.
+    deferred_since: Option<u64>,
+    /// Corrections put off because the jump would have replayed or skipped a hit.
+    pub deferrals: u64,
+}
+
+/// How long a due correction may wait for a jump with no hit in it, ns.
+pub const MAX_DEFER_NS: u64 = 500_000_000;
+/// Past this many times the tolerance, a correction does not wait.
+pub const MAX_DEFER_ERROR: u64 = 4;
+
+/// Whether a sorted list of loop frames has one in `len` frames from `start`, wrapping at `loop_frames`.
+fn any_in(events: &[u64], start: u64, len: u64, loop_frames: u64) -> bool {
+    let has = |a: u64, b: u64| {
+        let i = events.partition_point(|&e| e < a);
+        events.get(i).is_some_and(|&e| e < b)
+    };
+    if len == 0 || events.is_empty() {
+        return false;
+    }
+    if loop_frames == 0 || start + len <= loop_frames {
+        return has(start, start + len);
+    }
+    has(start, loop_frames) || has(0, (start + len - loop_frames).min(loop_frames))
 }
 
 impl Default for Follower {
@@ -213,6 +237,8 @@ impl Follower {
             last_error: 0,
             worst_error: 0,
             settled: false,
+            deferred_since: None,
+            deferrals: 0,
         }
     }
 
@@ -276,6 +302,14 @@ impl Follower {
 
     /// Decides what to tell the engine now, from its last block's timing.
     pub fn step(&mut self, o: &Observed) -> Option<Action> {
+        self.step_with(o, &[])
+    }
+
+    /// [`Follower::step`] knowing the loop frames where hits start (`events`, sorted). A drift correction is a jump of the
+    /// transport: back, it plays the frames it jumps over again; forward, it skips them. A hit in there would sound twice or not
+    /// at all. So a due correction waits (up to [`MAX_DEFER_NS`], and only while the error is under [`MAX_DEFER_ERROR`] times the
+    /// tolerance) for a block where the jump crosses no hit. Voices already sounding are not touched by a jump either way.
+    pub fn step_with(&mut self, o: &Observed, events: &[u64]) -> Option<Action> {
         let rate = o.sample_rate.max(1);
         let block = u64::from(o.block_frames.max(1));
         let block_ns = (block as i128 * 1_000_000_000 / i128::from(rate)).max(1);
@@ -319,12 +353,28 @@ impl Follower {
             self.worst_error = self.worst_error.max(err.unsigned_abs());
         }
         if err.unsigned_abs() > self.tolerance {
+            let here_next = wrap(i128::from(o.transport_frame) + j * block as i128, o.loop_frames);
+            let target = wrap(expected_next, o.loop_frames);
+            let jump = wrapped_diff(here_next, target, o.loop_frames);
+            // ahead: back to target, replaying [target, here); behind: on to target, skipping [here, target)
+            let (from, len) = if jump > 0 { (target, jump as u64) } else { (here_next, jump.unsigned_abs()) };
+            let urgent = err.unsigned_abs() > self.tolerance * MAX_DEFER_ERROR
+                || self.deferred_since.is_some_and(|t| o.now_ns.saturating_sub(t) >= MAX_DEFER_NS);
+            if !urgent && any_in(events, from, len, o.loop_frames) {
+                if self.deferred_since.is_none() {
+                    self.deferred_since = Some(o.now_ns);
+                    self.deferrals += 1;
+                }
+                return None;
+            }
+            self.deferred_since = None;
             self.corrections += 1;
             self.waiting_since = Some(o.now_ns);
             self.settled = false;
             return Some(Action::Locate(wrap(expected_next, o.loop_frames)));
         }
         self.settled = true;
+        self.deferred_since = None;
         None
     }
 }
@@ -380,6 +430,11 @@ mod tests {
         log: Vec<(f64, u64, bool)>,
         abs: u64,
         follower: Follower,
+        /// Loop frames where hits start; the follower is told them when `aware`.
+        events: Vec<u64>,
+        aware: bool,
+        /// Corrections whose jump replayed or skipped a hit.
+        bad: u64,
     }
 
     impl Sim {
@@ -401,6 +456,9 @@ mod tests {
                 log: vec![],
                 abs: 0,
                 follower: Follower::new(u64::from(block) / 2),
+                events: vec![],
+                aware: false,
+                bad: 0,
             }
         }
         fn block_ns(&self) -> f64 {
@@ -417,6 +475,10 @@ mod tests {
                         }
                         Action::Locate(f) => {
                             let d = wrapped_diff(f, self.transport, self.loop_frames);
+                            let (from, len) = if d < 0 { (f, d.unsigned_abs()) } else { (self.transport, d as u64) };
+                            if any_in(&self.events, from, len, self.loop_frames) {
+                                self.bad += 1;
+                            }
                             self.transport = f;
                             self.abs = (self.abs as i64 + d) as u64;
                         }
@@ -451,7 +513,12 @@ mod tests {
         fn poll(&mut self, t: f64) {
             self.run_until(t);
             let o = self.observed(t);
-            if let Some(a) = self.follower.step(&o) {
+            let events = if self.aware { std::mem::take(&mut self.events) } else { vec![] };
+            let a = self.follower.step_with(&o, &events);
+            if self.aware {
+                self.events = events;
+            }
+            if let Some(a) = a {
                 self.pending.push(a);
             }
         }
@@ -473,9 +540,17 @@ mod tests {
     }
 
     fn run(ppm_a: f64, ppm_b: f64, seconds: f64) -> (Sim, Sim, f64) {
+        run_with(ppm_a, ppm_b, seconds, &[], false)
+    }
+
+    fn run_with(ppm_a: f64, ppm_b: f64, seconds: f64, events: &[u64], aware: bool) -> (Sim, Sim, f64) {
         let master_zero = 5_000_000_000u64;
         let mut a = Sim::new(ppm_a, 256, 123_456_789);
         let mut b = Sim::new(ppm_b, 480, 987_654_321_000);
+        for s in [&mut a, &mut b] {
+            s.events = events.to_vec();
+            s.aware = aware;
+        }
         let delay = |k: u64| 200_000.0 + (k * 7919 % 300_000) as f64; // 0.2–0.5 ms
         let start_true = 0.6e9;
         let mut k = 0u64;
@@ -546,6 +621,48 @@ mod tests {
         // instance: it had to correct.
         assert!(a.follower.corrections >= 1, "{} {}", a.follower.corrections, b.follower.corrections);
         assert!(a.follower.clock().known() && b.follower.clock().known());
+    }
+
+    #[test]
+    fn a_drift_correction_waits_for_a_jump_that_crosses_no_hit() {
+        // a dense loop: a hit every 300 frames (320 in the two-second loop), and a lot of drift
+        let events: Vec<u64> = (0..320).map(|i| i * 300).collect();
+        let (blind_a, blind_b, _) = run_with(200.0, -200.0, 60.0, &events, false);
+        let (a, b, start) = run_with(200.0, -200.0, 60.0, &events, true);
+        eprintln!(
+            "blind: corrections {} {}, over a hit {} {}; aware: corrections {} {}, over a hit {} {}, deferred {} {}",
+            blind_a.follower.corrections,
+            blind_b.follower.corrections,
+            blind_a.bad,
+            blind_b.bad,
+            a.follower.corrections,
+            b.follower.corrections,
+            a.bad,
+            b.bad,
+            a.follower.deferrals,
+            b.follower.deferrals
+        );
+        assert!(blind_a.bad + blind_b.bad > 0, "without the hits known, some corrections land on one");
+        assert!(a.follower.corrections >= 1 && b.follower.corrections >= 1, "they still correct");
+        assert_eq!(a.bad + b.bad, 0, "no correction replays or skips a hit");
+        let mut worst = 0.0f64;
+        let mut t = start + 1e9;
+        while t < 59e9 {
+            worst = worst.max((a.pos_at(t).unwrap() - b.pos_at(t).unwrap()).abs());
+            t += 1e8;
+        }
+        assert!(worst <= 480.0 + 2.0 * 128.0, "they stay together while a correction waits: worst {worst} frames");
+    }
+
+    #[test]
+    fn any_in_wraps_at_the_loop_end() {
+        let ev = [0, 100, 5_000];
+        assert!(any_in(&ev, 50, 60, 6_000));
+        assert!(!any_in(&ev, 101, 4_000, 6_000));
+        assert!(any_in(&ev, 5_900, 200, 6_000), "across the loop start");
+        assert!(!any_in(&ev, 5_001, 998, 6_000));
+        assert!(!any_in(&[], 0, 6_000, 6_000));
+        assert!(!any_in(&ev, 100, 0, 6_000));
     }
 
     #[test]

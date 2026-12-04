@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Fewer artifacts from drift corrections. A follower corrects drift by moving its transport, which plays the frames it jumps back over again or skips the ones it jumps forward over; a hit starting in there sounded twice or not at all. A due correction now waits (up to 500 ms, and only while the error is under 4 times the tolerance) for a block where the jump crosses no hit start. Sounding voices were never cut by a jump. `Follower::step_with(observed, events)`, `Follower::deferrals`, `Live::event_frames`; the headless run and the window pass the scene's hit frames.
+
 - `scripts/virtual/drive-app.sh` works again (53 of 53): its positions moved to `app-coords.sh` and follow the current layout, the header Undo is the general Undo, the export format is picked from its list, and the strip grip is where it is now. Two checks were wrong rather than stale: "most presses measured" (a press is measured only when the window polls within 1.5 blocks of it, so a share is; now at least 3) and "a stretch is seen pending" (the stretch is usually done before the window logs it; now: none left pending, and the stretched sound differs from the original).
 
 - Desktop: the window applies Tempo messages from the session transport (a local master, or the collab session), also while following read only. It is not an undoable change there, since the transport owns the tempo; the status says "Tempo N BPM from the session". `Session::transport_tempo`; `Master::set_tempo` and the master example's `--tempo BPM`.

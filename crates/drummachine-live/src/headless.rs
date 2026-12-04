@@ -82,7 +82,7 @@ impl FollowRun {
             sample_rate: t.sample_rate,
             loop_frames,
         };
-        let a = self.follower.step(&o)?;
+        let a = self.follower.step_with(&o, live.event_frames())?;
         apply(live, a);
         Some(a)
     }

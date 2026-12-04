@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-03: drift corrections that miss the hits
+
+- Looked at first: the engine's `Locate` only moves the scene cursor (`SceneRenderer::locate`); voices keep their own position, so a correction does not click a sustained sound (the P6e note below guessed it would). What a jump does: back, the frames between target and here play again (a hit there sounds twice, a flam); forward, they are skipped (a hit there is lost).
+- `Follower::step_with(o, events)`: when a correction is due it works out the jump window for the block the Locate lands in, and if a hit starts in it the correction waits for a later block, at most `MAX_DEFER_NS` (500 ms) and only while the error is under `MAX_DEFER_ERROR` (4) times the tolerance; then it corrects anyway. `step` is `step_with(o, &[])`. `Live::event_frames` keeps the scene's sorted hit frames from `set_source`; `FollowRun::tick` (the window, collab and the headless instances) passes them. Counted in `Follower::deferrals` and in the follower example's done line.
+- Checked: the simulated two-instance test with a hit every 300 frames and ±200 ppm over 60 s: blind, 2 of 6 corrections land on a hit; aware, none do, both still correct, and they stay within 736 frames of each other; `any_in` wrap test; `run-follow.sh` at ±200 and ±400 ppm still corrects (4 and 2) with the same agreement (max 7.2 ms; the starter is sparse, so nothing waited).
+- Not done: resampling (no jumps at all). That needs a varispeed in weirdnet-audio-engine, which is not changed from this repo.
+
 ## 2026-12-03: drive-app.sh fixed
 
 - 38 of 53 checks were failing on old positions and controls. Positions now live in `scripts/virtual/app-coords.sh` (pad 1, Undo, Key chip, Follow tempo, the tempo field, Export, the format list, the strip grip). Undo expects "Undid the recorded pass" then "Nothing to undo"; the format is picked from the list (`FORMAT_STEP` 26 px per line); the strip is dragged up 70 and down 60 so the grip stays in the window for the double click.

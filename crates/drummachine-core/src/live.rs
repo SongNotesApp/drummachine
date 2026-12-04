@@ -39,6 +39,8 @@ pub struct Live {
     gate: BTreeMap<KeyId, bool>,
     loop_frames: u64,
     loop_ticks: Tick,
+    /// The loop frames where the scene's hits start, sorted (for a follower's drift corrections).
+    event_frames: Vec<u64>,
 }
 
 /// Where the loop is, as a press sees it.
@@ -66,6 +68,7 @@ impl Live {
                 gate: BTreeMap::new(),
                 loop_frames: 0,
                 loop_ticks: 0,
+                event_frames: Vec::new(),
             },
             audio,
         ))
@@ -95,6 +98,9 @@ impl Live {
         let (scene, sound_of) = (looped.scene, looped.sound_of);
         self.loop_frames = looped.loop_frames;
         self.loop_ticks = looped.loop_ticks;
+        let mut frames: Vec<u64> = scene.events().iter().map(|e| e.at).collect();
+        frames.dedup(); // the scene keeps its events in time order
+        self.event_frames = frames;
         self.control.send(Command::SetScene(std::sync::Arc::new(scene))).map_err(|_| invalid("the engine's command queue is full"))?;
         self.pads = project.keys.iter().map(|k| k.id).collect();
         self.gate = project.keys.iter().map(|k| (k.id, k.trigger == Trigger::Gate)).collect();
@@ -212,6 +218,11 @@ impl Live {
 }
 
 impl Live {
+    /// The loop frames where the playing scene's hits start, sorted, as of the last `set_source`.
+    pub fn event_frames(&self) -> &[u64] {
+        &self.event_frames
+    }
+
     /// The loop length in frames and in ticks, as of the last `set_source`.
     pub fn loop_size(&self) -> (u64, Tick) {
         (self.loop_frames, self.loop_ticks)
