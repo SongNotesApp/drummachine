@@ -1,31 +1,40 @@
 # Packaging and releases
 
-Releases use the shared `weirdnet-release` tool, vendored in `scripts/weirdnet-release/` and configured in `release.toml` (pin `helpers = "0.5.1"`). `scripts/weirdnet-release/run validate` checks the configuration. **Nothing has been released**; the project is not at a shareable state yet, so every platform except Linux x86_64 is an `opt_out` with a reason (Android: in progress, P7). Use `run --pre alpha` for a first cut.
+The Linux packages are built from the tagged source with `scripts/dist-linux.sh`, inside an Ubuntu 24.04 container
+(`scripts/dist-linux-container.sh`) so the binary needs no newer glibc than 2.39 and runs on current Debian, Ubuntu, Fedora and Arch.
+A binary built on a distribution with a newer glibc does not run on an older one.
 
-## What exists (Linux x86_64)
+```sh
+export CARGO_TARGET_DIR=/path/to/scratch       # outside the checkout
+export NFPM_DIR=/path/to/dir-with-nfpm          # nfpm 2.49.0, verified against its published sha256
+scripts/dist-linux-container.sh                 # archives (tar.gz, zip), deb, rpm and Arch packages into dist/
+scripts/package-smoke.sh                        # installs each package in a throwaway container and runs it
+scripts/sign-dist.sh                            # a detached gpg signature (.sig) for every package and archive
+```
 
-`scripts/dist-linux.sh` (set `CARGO_TARGET_DIR` to a scratch directory first) builds the release binary with build paths remapped and writes into `dist/`:
+Packages: `drummachine` (desktop entry and icons) and `drummachine-standalone` (the binary only), as deb, rpm and Arch `pkg.tar.zst`, plus
+`drummachine-VERSION-x86_64-unknown-linux-gnu.tar.gz` and `.zip` (with a user-level `install.sh`). nfpm configs are in `packaging/nfpm/`.
+Every binary is smoke-tested with `--version` in each package. Build paths are remapped, so no build-machine path ends up in the binary.
 
-- `drummachine-VER-x86_64-unknown-linux-gnu.tar.gz` and `.zip`: `bin/drummachine`, `install.sh`, desktop entry, icons, LICENSE, README.
-- `install.sh [PREFIX]` installs for the current user into `~/.local` (no root); `install.sh --uninstall` removes it.
-- With `nfpm` on PATH (2.49.0 is what was tested), also `deb`, `rpm` and Arch `pkg.tar.zst` for `drummachine` (desktop entry and icons) and `drummachine-standalone` (binary only), from `packaging/nfpm/`. They depend on the GPUI and audio libraries and recommend `ffmpeg`.
+## Android
 
-ffmpeg is never bundled (it is optional and only for FLAC, MP3 and Opus export).
+`scripts/dist-android.sh` builds one apk per ABI (arm64-v8a, x86_64) and the aab for Google Play into `dist/`. It signs with the release
+key when `SONGNOTES_ANDROID_KEYSTORE`, `SONGNOTES_ANDROID_KEYSTORE_PASSWORD`, `SONGNOTES_ANDROID_KEY_ALIAS` and
+`SONGNOTES_ANDROID_KEY_PASSWORD` are set (or `app/android/key.properties` exists; both are git-ignored); otherwise the files are named
+`-debug-signed` and only good for local installs. See [android.md](android.md) for the build and the phone check.
 
-## Verified, and not
+## Release
 
-Built in an Ubuntu 24.04 container with `scripts/dist-linux-container.sh` (nfpm 2.49.0, sha256 pinned as in Bragi's release workflow, mounted from `NFPM_DIR`), then each of the six packages (`drummachine` and `drummachine-standalone` as deb, rpm and pkg.tar.zst) was installed into a throwaway container with `scripts/package-smoke.sh`: Debian stable, Fedora (latest) and Arch. In each, `drummachine --version` runs, every shared library resolves, the licence is installed, and the desktop entry validates and the icon is installed (standalone: no desktop entry). Also checked: the archives build; `install.sh` installs and removes in a temporary prefix; the release configuration validates.
+```sh
+scripts/weirdnet-release/run --dry-run "Title of the release"   # then without --dry-run
+# build, smoke-test and sign dist/ from the tag (above), then:
+scripts/weirdnet-release/run github VERSION                     # GitHub release with SHA256SUMS
+scripts/weirdnet-release/run assets VERSION                     # every platform file is on the release
+scripts/post-release.sh VERSION                                 # Arch recipe and packaging/nix/release.json
+scripts/weirdnet-release/run taur VERSION --dry-run             # then without --dry-run
+```
 
-A finding that matters for releases: a binary built on a host with a newer glibc than the target does not run there. The first packages, built directly on the build machine (glibc 2.44), failed on Debian stable with `GLIBC_2.43 not found`. Release builds must come from the container (glibc 2.39, so Debian stable, Ubuntu 24.04, current Fedora and Arch work; Debian 12 and Ubuntu 22.04 do not).
-
-Not verified: aarch64, macOS, Windows or the BSDs; no signing has been done.
-
-## Still to do before a release
-
-- An arm64 Linux build (needs an arm64 runner), the Nix flake (`packaging/nix`), an Arch recipe for TAUR and the signing step the shared rules ask for (`.sig` per package).
-- CI jobs that build the packages (`scripts/dist-linux-container.sh`) and run `scripts/package-smoke.sh` (the rules ask for install smoke tests; the scripts exist and pass locally, but no CI job runs them yet).
-- Launcher icon: `branding/icon.svg` is this app's plate (ink rounded square, logo F's smooth ring, a 2x2 pad grid). `scripts/dist-linux.sh` installs it and renders the hicolor PNGs; `scripts/branding/apply-icon.sh` renders the Android legacy plates and the adaptive-icon foreground (`icon-foreground.svg`) plus an ink background. See `branding/README.md`.
-- A website page and store listings are not started.
+The Arch recipe (`packaging/arch/drummachine-bin`) installs the release archive; `flake.nix` and `packaging/nix` do the same for Nix.
 
 ## Dependency review (platform scope)
 

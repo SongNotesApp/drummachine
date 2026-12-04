@@ -1,28 +1,38 @@
 # SongNotes drum machine
 
-A drum machine for [SongNotes](https://github.com/SongNotesApp), by [Weird Brains](https://weirdbrains.com). Rust core, GPUI desktop (Linux) and a
-Flutter app on Android.
+A drum machine for [SongNotes](https://songnotes.weirdbrains.com), by [Weird Brains](https://weirdbrains.com): play pads with the keyboard, record loops and layer passes, edit steps, and export the song. A GPUI desktop app for Linux and a Flutter phone app for Android, over one Rust core.
 
-Status: P7 (the Android app: a Flutter pad UI over the same session, run on an emulator; real-phone checks are still to do) and P8 (FLAC, MP3 and Opus export, a typed tempo, a resizable loop strip and verified Linux packages), on top of P5: live engine, desktop app with recording, passes, timeline, steps, sounds, plugins, follow tempo, project files and key rebinding. Nothing is shipped yet.
+Homepage: <https://songnotes.weirdbrains.com>
+
+## Install
+
+Download from the [latest release](https://github.com/SongNotesApp/drummachine/releases/latest). Each release has a `SHA256SUMS` file and a gpg signature (`.sig`) next to each package, made with the Weird Brains package key `E05FF9A93D096A3B2EC58E59EBB13A175E6D2B42`: `gpg --verify FILE.sig FILE`.
+
+- **Debian, Ubuntu:** `sudo apt install ./drummachine_VERSION-1_amd64.deb`
+- **Fedora, Red Hat:** `sudo dnf install ./drummachine-VERSION-1.x86_64.rpm`
+- **Arch:** `drummachine-bin` from [TAUR](https://pkg.taur.weirdbrains.com): `yay --aururl https://pkg.taur.weirdbrains.com --aurrpcurl 'https://pkg.taur.weirdbrains.com/rpc?' -S drummachine-bin`, or `sudo pacman -U drummachine-VERSION-1-x86_64.pkg.tar.zst`
+- **Nix:** `nix run github:SongNotesApp/drummachine`
+- **Any Linux, no root:** unpack `drummachine-VERSION-x86_64-unknown-linux-gnu.tar.gz` and run `./install.sh` (installs under `~/.local`; `./install.sh --uninstall` removes it).
+
+Each Linux package comes in two forms: `drummachine` (with the desktop entry and icons) and `drummachine-standalone` (the binary only). The binary is `drummachine`.
+
+**Android:** download `drummachine-VERSION-android-arm64-v8a.apk` (phones) or `-x86_64.apk` (emulators) from the release and install it (allow installs from your browser or file manager). The apk is signed with the SongNotes release key; each release's `SHA256SUMS` lists its checksum.
 
 ## Layout
 
-- `crates/drummachine-core`: project model, loop and timeline logic, the offline renderer, the live wrapper (`live`), the starter kit and the project file. No UI. See `docs/core-model.md`.
-- `crates/drummachine-session`: the session shared by the shells: live project, hot keys, recording, passes, editing, files and export, with no window or audio device.
-- `crates/drummachine-desktop`: the GPUI desktop shell: a chromeless window with a pad grid, hot keys, mouse pads and a play control. See `docs/desktop.md`.
-- `crates/drummachine-bridge`: the Rust side of the Android app (flutter_rust_bridge): a thin command and snapshot API over the session. See `docs/android.md`.
-- `app/`: the Flutter Android app (pad grid, loop strip, transport).
-- `spikes/`: throwaway spike code, outside the workspace.
-- `docs/spikes/`: spike results.
+- `crates/drummachine-core`: project model, loop and timeline logic, the offline renderer, the starter kit and the project file. No UI. See `docs/core-model.md`.
+- `crates/drummachine-session`: the session shared by both shells: live project, hot keys, recording, passes, editing, files and export.
+- `crates/drummachine-desktop`: the GPUI desktop shell. See `docs/desktop.md`.
+- `crates/drummachine-bridge`: the Rust side of the Android app (flutter_rust_bridge). See `docs/android.md`.
+- `app/`: the Flutter Android app.
+- `scripts/virtual`: GUI checks that run only in a virtual display.
 
-## Run
+## Run from source
 
 ```sh
 cargo run -p drummachine-desktop            # the starter kit
 cargo run -p drummachine-desktop -- --project DIR
 ```
-
-To try it without a live session, `scripts/virtual/run-app.sh OUT_DIR` runs it in a virtual display with a private PipeWire (see `docs/desktop.md`).
 
 ## Build
 
@@ -31,4 +41,6 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Licensed under BSD-3-Clause, see `LICENSE`.
+Packaging and releases: [docs/packaging.md](docs/packaging.md).
+
+Licensed under BSD-3-Clause, copyright Weird Brains LLC. See `LICENSE`.

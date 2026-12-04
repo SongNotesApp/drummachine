@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-04: release packaging for 1.0.0
+
+- Linux packaging: `scripts/dist-linux.sh`, `dist-linux-container.sh`, `package-smoke.sh`, `sign-dist.sh` and `post-release.sh`, nfpm configs and the desktop entry in `packaging/`, the Arch recipe in `packaging/arch`. Android: release signing in `app/android` (key from `SONGNOTES_ANDROID_*`, never in git) and `scripts/dist-android.sh`.
+- `release.toml` has the platform matrix, GitHub files and TAUR package; the homepage is https://songnotes.weirdbrains.com everywhere; README and `docs/packaging.md` rewritten for users; host names, scratch paths and personal names removed from docs.
+- Checked: fmt, clippy `-D warnings`, workspace tests, `run validate`.
+
 ## 2026-12-04: streaming moved to weirdnet-streaming
 
 - `drummachine-live` no longer holds `align`, `along`, `bus`, `clocked`, `follow`, `listen` and `stage`; they are in weirdnet-streaming 0.1.0 (`follow` is its `transport`) and `lib.rs` re-exports them under the old names, so the window and the tests are unchanged apart from imports. `rtrb` left with `bus`. weirdnet-audio-record is 0.3 (uses the same stream types).

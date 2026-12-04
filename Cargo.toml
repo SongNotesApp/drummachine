@@ -18,6 +18,7 @@ rust-version = "1.99"
 license = "BSD-3-Clause"
 authors = ["Weird Brains LLC"]
 repository = "https://github.com/SongNotesApp/drummachine"
+homepage = "https://songnotes.weirdbrains.com"
 publish = false
 
 [workspace.dependencies]

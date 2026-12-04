@@ -1,6 +1,5 @@
 # nfpm config for the `drummachine-standalone` package, used by scripts/dist-linux.sh, which sets DRUMMACHINE_VERSION,
 # DRUMMACHINE_ARCH (amd64 or arm64) and DRUMMACHINE_BUNDLE (the staged archive directory).
-# NOT yet built or installed anywhere: nfpm is not on the build machine (see docs/packaging.md).
 name: drummachine-standalone
 arch: "${DRUMMACHINE_ARCH}"
 platform: linux
@@ -11,7 +10,7 @@ section: sound
 priority: optional
 maintainer: "Weird Brains LLC <m3talsmith@gmail.com>"
 vendor: "Weird Brains LLC"
-homepage: https://github.com/SongNotesApp/drummachine
+homepage: https://songnotes.weirdbrains.com
 license: BSD-3-Clause
 description: "Play, record and layer drum patterns with the keyboard. The binary only, without the desktop entry and icon."
 conflicts: [drummachine, drummachine-bin]

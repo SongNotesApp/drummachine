@@ -1,5 +1,4 @@
 # SongNotes drum machine release config for weirdnet-release (scripts/weirdnet-release/run). docs/packaging.md has the flow.
-# Nothing has been released yet: the project is pre-shareable (M1). Use `--pre alpha` until then.
 #
 # CARGO_TARGET_DIR is not set here (no host paths in a public repo): export it to a scratch directory outside the
 # checkout before running the release.
@@ -8,14 +7,22 @@ project = "drummachine"
 require_message = true
 tag_message = "{tag}: {title}"
 next = [
-  "scripts/dist-linux-container.sh (Ubuntu 24.04 container, so the binary runs on current distributions; NFPM_DIR holds nfpm), scripts/package-smoke.sh, upload dist/ to the release",
-  "scripts/weirdnet-release/run github {version}, then scripts/weirdnet-release/run assets {version}",
+  "scripts/dist-linux-container.sh (Ubuntu 24.04 container; NFPM_DIR holds nfpm), scripts/package-smoke.sh, scripts/sign-dist.sh",
+  "scripts/dist-android.sh (release key from the SONGNOTES_ANDROID_* variables)",
+  "scripts/weirdnet-release/run github {version}, then sign SHA256SUMS (docs/packaging.md) and run scripts/weirdnet-release/run assets {version}",
+  "scripts/post-release.sh {version}: fills the Arch recipe and packaging/nix/release.json from SHA256SUMS; commit, then scripts/weirdnet-release/run taur {version} --dry-run, then without --dry-run",
 ]
 
 [[files]]
 kind = "cargo-workspace"
 path = "Cargo.toml"
 primary = true
+
+
+[[files]]
+kind = "pubspec"                # versionName follows the release; the +N build (versionCode) grows by one each release
+paths = ["app/pubspec.yaml"]
+build = "increment"
 
 [[files]]
 kind = "cargo-lock"
@@ -33,7 +40,15 @@ commands = [
 ]
 
 [crates]
-publish = []                    # drummachine-core and drummachine-desktop are publish = false (app crates)
+publish = []                    # app crates are publish = false
+
+[taur]
+org = "WeirdBrains"
+
+[[taur.packages]]
+name = "drummachine-bin"
+dir = "packaging/arch/drummachine-bin"
+source_contains = "v{version}"
 
 [github]
 files = [
@@ -41,39 +56,48 @@ files = [
   "dist/drummachine_{debver}-1_amd64.deb", "dist/drummachine-standalone_{debver}-1_amd64.deb",
   "dist/drummachine-{debver}-1.x86_64.rpm", "dist/drummachine-standalone-{debver}-1.x86_64.rpm",
   "dist/drummachine-{pkgver}-1-x86_64.pkg.tar.zst", "dist/drummachine-standalone-{pkgver}-1-x86_64.pkg.tar.zst",
+  "dist/drummachine-{version}-android-*.apk",
+  "dist/*.sig",
 ]
 sums = "SHA256SUMS"
+
+# BSDs: the desktop shell is GPUI, which does not build on FreeBSD or OpenBSD (and the phone app is Flutter, which has no BSD embedder).
 
 [[platforms]]
 os = "linux"
 arch = ["x86_64"]
-arch_note = "aarch64 Linux is not built yet: no arm64 builder (the build machine is x86_64); no Nix flake or Arch recipe yet either"
-formats = ["tar.gz", "zip", "deb", "rpm", "pkg.tar.zst"]
-channels = ["github"]
+arch_note = "aarch64 Linux is not built: the release builds run on an x86_64 machine and no arm64 runner is set up"
+formats = ["tar.gz", "zip", "deb", "rpm", "pkg.tar.zst", "nix"]
+channels = ["github", "taur", "nix"]
 assets = ["drummachine-{version}-x86_64-unknown-linux-gnu.tar.gz", "drummachine-{version}-x86_64-unknown-linux-gnu.zip",
-          "drummachine_*_amd64.deb", "drummachine-standalone_*_amd64.deb", "drummachine-*.x86_64.rpm",
-          "drummachine-standalone-*.x86_64.rpm", "drummachine-*-x86_64.pkg.tar.zst", "drummachine-standalone-*-x86_64.pkg.tar.zst", "SHA256SUMS"]
+          "drummachine_*_amd64.deb", "drummachine-standalone_*_amd64.deb", "drummachine-*.x86_64.rpm", "drummachine-standalone-*.x86_64.rpm",
+          "drummachine-*-x86_64.pkg.tar.zst", "drummachine-standalone-*-x86_64.pkg.tar.zst", "SHA256SUMS"]
 
 [[platforms]]
 os = "android"
-opt_out = "the app runs on an emulator (docs/android.md) but is not checked on a real phone and has no signing or store setup yet"
+arch = ["aarch64", "x86_64"]
+arch_note = "armeabi-v7a is not built"
+formats = ["apk", "aab"]
+channels = ["github", "apk-sideload"]
+assets = ["drummachine-{version}-android-arm64-v8a.apk", "drummachine-{version}-android-x86_64.apk"]
 
 [[platforms]]
 os = "macos"
-opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
+opt_out = "no macOS build is set up for this release (Linux and Android only)"
 
 [[platforms]]
 os = "windows"
-opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
+opt_out = "no Windows build is set up for this release (Linux and Android only)"
 
 [[platforms]]
 os = "ios"
-opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
+opt_out = "no iOS build is set up for this release (Linux and Android only)"
 
 [[platforms]]
 os = "freebsd"
-opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
+opt_out = "not built: the GPUI desktop shell does not build on the BSDs"
 
 [[platforms]]
 os = "openbsd"
-opt_out = "not until the project reaches a shareable state (m3talsmith, 2 Dec 2026)"
+opt_out = "not built: the GPUI desktop shell does not build on the BSDs"
+

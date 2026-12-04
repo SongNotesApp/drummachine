@@ -4,3 +4,6 @@
 *.part
 /dist
 /build
+/app/android/key.properties
+*.jks
+*.keystore
