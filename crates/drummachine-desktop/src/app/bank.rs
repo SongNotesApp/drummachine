@@ -14,7 +14,7 @@ impl DrumMachine {
     pub(super) fn bank_panel(&self, cx: &mut Context<Self>) -> Div {
         let s = &self.session;
         let recording = matches!(s.rec_state(), RecState::Recording | RecState::Finishing);
-        let mut list = div().id("bank-list").flex().flex_col().gap(px(3.0)).overflow_y_scroll().flex_1().min_h_0();
+        let mut list = div().id("bank-list-items").flex().flex_col().gap(px(3.0)).w_full();
         let drag = self.bank_drag;
         for (n, saved) in s.bank().iter().enumerate() {
             let id = saved.id;
@@ -150,12 +150,16 @@ impl DrumMachine {
                 ),
             )
             .children((!hint.is_empty()).then(|| div().text_xs().text_color(rgb(DIM)).child(hint)))
-            .child(list)
+            .child(div().id("bank-list").flex_1().min_h_0().child(self.scroll_y("bank-scroll", super::scroll::ScrollPane::Bank, cx, list)))
     }
+
+    /// Narrowest a bar may be, so a clip stays readable and grabable (the lane scrolls; it is never fitted to the window).
+    pub(super) const ARRANGEMENT_BAR_MIN: f32 = 32.0;
+    const ARRANGEMENT_BAR_DEFAULT: f32 = 48.0;
 
     /// Pixels per arrangement bar at the current zoom (the lane scrolls; it is not squeezed to the window).
     pub(super) fn arrangement_bar_px(&self) -> f32 {
-        (48.0 * self.arrangement_zoom).clamp(4.0, 160.0)
+        (Self::ARRANGEMENT_BAR_DEFAULT * self.arrangement_zoom).clamp(Self::ARRANGEMENT_BAR_MIN, 160.0)
     }
 
     /// The arrangement: saved loops lined up on bars. Drag a clip to move it; click one for its nudge and remove buttons.
@@ -292,7 +296,7 @@ impl DrumMachine {
             .gap_1()
             .child(
                 self.button("arrangement-zoom-out", "−", false, BUTTON_ON, cx, |t, _| {
-                    t.arrangement_zoom = (t.arrangement_zoom / 1.25).max(0.1);
+                    t.arrangement_zoom = (t.arrangement_zoom / 1.25).max(Self::ARRANGEMENT_BAR_MIN / Self::ARRANGEMENT_BAR_DEFAULT);
                 })
                 .text_xs()
                 .py(px(0.0)),
@@ -304,14 +308,13 @@ impl DrumMachine {
                 .text_xs()
                 .py(px(0.0)),
             );
-        let scroll = div().id("arrangement-scroll").w_full().overflow_x_scroll().child(
-            div()
-                .flex()
-                .flex_col()
-                .w(px(width))
-                .child(self.seekable_ruler(SeekLane::Arrangement, self.arrangement_ruler(total, bar_px), cx))
-                .child(lane),
-        );
+        let lane_body = div()
+            .flex()
+            .flex_col()
+            .w(px(width))
+            .child(self.seekable_ruler(SeekLane::Arrangement, self.arrangement_ruler(total, bar_px), cx))
+            .child(lane);
+        let scroll = self.scroll_x("arrangement-scroll", super::scroll::ScrollPane::Arrangement, cx, lane_body);
         let clear = self
             .button("arrangement-clear", "Clear", false, BUTTON_ON, cx, |t, _| t.confirm = Some(super::Confirm::ClearArrangement))
             .text_xs()

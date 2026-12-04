@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:drummachine_app/theme/theme.dart';
+import 'package:drummachine_app/ui/scroll.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:drummachine_app/backend.dart';
@@ -71,82 +72,93 @@ class BankPage extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: kTextDim),
                     ),
                   )
-                : ReorderableListView(
-                    key: const Key('bank-list'),
-                    buildDefaultDragHandles: true,
-                    onReorder: (oldIndex, newIndex) {
-                      if (newIndex > oldIndex) newIndex -= 1;
-                      onMove(bank[oldIndex].id, newIndex);
-                    },
-                    children: [
-                      for (final s in bank)
-                        SizedBox(
-                          key: ValueKey(s.id),
-                          height: 36,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  key: Key('saved-${s.id}'),
-                                  onTap: () => onTap(s.id),
-                                  child: Container(
-                                    alignment: Alignment.centerLeft,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    margin: const EdgeInsets.symmetric(
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: recording ? kRecSurface : kSurface,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Tooltip(
-                                      message: s.name,
-                                      child: Text(
-                                        '${s.name} · ${s.bars} bar${s.bars == 1 ? '' : 's'}',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 13),
+                : ThemedScroll(
+                    builder: (scroll) => ReorderableListView(
+                      key: const Key('bank-list'),
+                      scrollController: scroll,
+                      buildDefaultDragHandles: true,
+                      onReorder: (oldIndex, newIndex) {
+                        if (newIndex > oldIndex) newIndex -= 1;
+                        onMove(bank[oldIndex].id, newIndex);
+                      },
+                      children: [
+                        for (final s in bank)
+                          SizedBox(
+                            key: ValueKey(s.id),
+                            height: 36,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    key: Key('saved-${s.id}'),
+                                    onTap: () => onTap(s.id),
+                                    child: Container(
+                                      alignment: Alignment.centerLeft,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      margin: const EdgeInsets.symmetric(
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: recording
+                                            ? kRecSurface
+                                            : kSurface,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Tooltip(
+                                        message: s.name,
+                                        child: Text(
+                                          '${s.name} · ${s.bars} bar${s.bars == 1 ? '' : 's'}',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              IconButton(
-                                key: Key('saved-rename-${s.id}'),
-                                tooltip: 'Rename',
-                                onPressed: () async {
-                                  final t = await askValue(
-                                    context,
-                                    key: 'saved-name',
-                                    title: 'Loop name',
-                                    initial: s.name,
-                                    helper: '1 to 32 characters',
-                                    text: true,
-                                  );
-                                  if (t != null) onRename(s.id, t);
-                                },
-                                icon: const Icon(Icons.edit_outlined, size: 20),
-                              ),
-                              IconButton(
-                                key: Key('saved-arrange-${s.id}'),
-                                tooltip: 'Add to the end of the arrangement',
-                                onPressed: () => onArrange(s.id),
-                                icon: const Icon(Icons.playlist_add, size: 20),
-                              ),
-                              IconButton(
-                                key: Key('saved-delete-${s.id}'),
-                                tooltip: 'Remove from the bank (Undo brings it back)',
-                                onPressed: () => onDelete(s.id),
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 20,
+                                IconButton(
+                                  key: Key('saved-rename-${s.id}'),
+                                  tooltip: 'Rename',
+                                  onPressed: () async {
+                                    final t = await askValue(
+                                      context,
+                                      key: 'saved-name',
+                                      title: 'Loop name',
+                                      initial: s.name,
+                                      helper: '1 to 32 characters',
+                                      text: true,
+                                    );
+                                    if (t != null) onRename(s.id, t);
+                                  },
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                IconButton(
+                                  key: Key('saved-arrange-${s.id}'),
+                                  tooltip: 'Add to the end of the arrangement',
+                                  onPressed: () => onArrange(s.id),
+                                  icon: const Icon(
+                                    Icons.playlist_add,
+                                    size: 20,
+                                  ),
+                                ),
+                                IconButton(
+                                  key: Key('saved-delete-${s.id}'),
+                                  tooltip: 'Remove from the bank (Undo brings it back)',
+                                  onPressed: () => onDelete(s.id),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 20,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
           ),
         ],
@@ -186,6 +198,38 @@ class _ArrangementLaneState extends State<ArrangementLane> {
   /// How far a drag would extend the lane (the landing bar plus the clip's length); null when no drag is in progress.
   int? _dragEnd;
   int? _selected;
+  final _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant ArrangementLane old) {
+    super.didUpdateWidget(old);
+    if (widget.playheadBeats >= 0 &&
+        widget.playheadBeats != old.playheadBeats) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _followPlayhead());
+    }
+  }
+
+  void _followPlayhead() {
+    if (!_scroll.hasClients) return;
+    const perBar = 44.0;
+    final x = (widget.playheadBeats / 4) * perBar;
+    final pos = _scroll.position;
+    final left = pos.pixels;
+    final right = left + pos.viewportDimension;
+    const margin = 24.0;
+    if (x >= left + margin && x <= right - margin) return;
+    final target = (x - pos.viewportDimension * 0.35).clamp(
+      0.0,
+      pos.maxScrollExtent,
+    );
+    _scroll.jumpTo(target);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -211,83 +255,89 @@ class _ArrangementLaneState extends State<ArrangementLane> {
                   widget.onSeek((local.dx / perBar) * 4, toBar: toBar);
                 }
 
-                return SingleChildScrollView(
-                  key: const Key('arrangement-scroll'),
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                    width: width,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Positioned.fill(
-                          child: GestureDetector(
-                            key: const Key('arrangement-ruler'),
-                            behavior: HitTestBehavior.opaque,
-                            onTapDown: (e) => seekAt(e.localPosition),
-                            onHorizontalDragUpdate: (e) =>
-                                seekAt(e.localPosition),
-                            child: Align(
-                              alignment: Alignment.topLeft,
-                              child: SizedBox(
-                                height: 16,
-                                width: width,
-                                child: Row(
-                                  children: [
-                                    for (var b = 0; b < extent; b++)
-                                      SizedBox(
-                                        width: perBar,
-                                        child: Text(
-                                          b % (extent > 64 ? 4 : 1) == 0
-                                              ? '${b + 1}'
-                                              : '',
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            color: kTextDim,
+                return ThemedScroll(
+                  controller: _scroll,
+                  axis: Axis.horizontal,
+                  builder: (c) => SingleChildScrollView(
+                    key: const Key('arrangement-scroll'),
+                    controller: c,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: width,
+                      child: Stack(
+                        clipBehavior: Clip.hardEdge,
+                        children: [
+                          Positioned.fill(
+                            child: GestureDetector(
+                              key: const Key('arrangement-ruler'),
+                              behavior: HitTestBehavior.opaque,
+                              onTapDown: (e) => seekAt(e.localPosition),
+                              onHorizontalDragUpdate: (e) =>
+                                  seekAt(e.localPosition),
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: SizedBox(
+                                  height: 16,
+                                  width: width,
+                                  child: Row(
+                                    children: [
+                                      for (var b = 0; b < extent; b++)
+                                        SizedBox(
+                                          width: perBar,
+                                          child: Text(
+                                            b % (extent > 64 ? 4 : 1) == 0
+                                                ? '${b + 1}'
+                                                : '',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: kTextDim,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        for (final c in clips)
-                          Positioned(
-                            left: c.bar * perBar,
-                            width: c.bars * perBar - 3,
-                            top: 0,
-                            bottom: 0,
-                            child: _Clip(
-                              clip: c,
-                              perBar: perBar,
-                              selected: _selected == c.index,
-                              onTap: () => setState(() => _selected = c.index),
-                              onMove: (by) => widget.onNudge(c.index, by),
-                              onPreview: (end) =>
-                                  setState(() => _dragEnd = end),
-                            ),
-                          ),
-                        if (widget.playheadBeats >= 0)
-                          Positioned(
-                            left: (widget.playheadBeats / 4) * perBar - 5,
-                            top: 0,
-                            bottom: 0,
-                            width: 10,
-                            child: GestureDetector(
-                              key: const Key('arrangement-playhead'),
-                              behavior: HitTestBehavior.translucent,
-                              onHorizontalDragUpdate: (e) => widget.onSeek(
-                                widget.playheadBeats +
-                                    (e.delta.dx / perBar) * 4,
-                              ),
-                              child: Align(
-                                alignment: Alignment.center,
-                                child: Container(width: 2, color: kJade),
+                          for (final c in clips)
+                            Positioned(
+                              left: c.bar * perBar,
+                              width: c.bars * perBar - 3,
+                              top: 0,
+                              bottom: 0,
+                              child: _Clip(
+                                clip: c,
+                                perBar: perBar,
+                                selected: _selected == c.index,
+                                onTap: () =>
+                                    setState(() => _selected = c.index),
+                                onMove: (by) => widget.onNudge(c.index, by),
+                                onPreview: (end) =>
+                                    setState(() => _dragEnd = end),
                               ),
                             ),
-                          ),
-                      ],
+                          if (widget.playheadBeats >= 0)
+                            Positioned(
+                              left: (widget.playheadBeats / 4) * perBar - 5,
+                              top: 0,
+                              bottom: 0,
+                              width: 10,
+                              child: GestureDetector(
+                                key: const Key('arrangement-playhead'),
+                                behavior: HitTestBehavior.translucent,
+                                onHorizontalDragUpdate: (e) => widget.onSeek(
+                                  widget.playheadBeats +
+                                      (e.delta.dx / perBar) * 4,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.center,
+                                  child: Container(width: 2, color: kJade),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 );

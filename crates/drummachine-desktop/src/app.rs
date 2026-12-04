@@ -13,8 +13,8 @@ use drummachine_desktop::session::{Command, Field, RecState, Session, View, numb
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
     App, Bounds, Context, CursorStyle, Div, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, SharedString, Stateful, Styled,
-    Window, anchored, canvas, deferred, div, img, point, prelude::*, px, relative, rgb, size,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, ScrollHandle, SharedString,
+    Stateful, Styled, Window, anchored, canvas, deferred, div, img, point, prelude::*, px, relative, rgb, size,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -22,6 +22,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 mod bank;
+mod scroll;
 
 /// The logo slot (`branding/icon.svg` at the repo root), drawn at the start of the title bar. See `branding/README.md`.
 fn logo() -> Arc<Image> {
@@ -142,6 +143,13 @@ pub struct DrumMachine {
     arrangement_seek_bounds: Bounds<gpui::Pixels>,
     loop_seek_bounds: Bounds<gpui::Pixels>,
     song_seek_bounds: Bounds<gpui::Pixels>,
+    arrangement_scroll: ScrollHandle,
+    loop_rows_scroll: ScrollHandle,
+    bank_scroll: ScrollHandle,
+    pads_scroll: ScrollHandle,
+    body_scroll: ScrollHandle,
+    scroll_drag: Option<scroll::ScrollDrag>,
+    overflow_sig: u8,
     /// The output watch's warning cell (muted, zero volume or a changed default output), when the device is watched.
     pub(crate) output_watch: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
     /// The warning shown in the title bar, and one dismissed (hidden until the warning changes).
@@ -192,6 +200,13 @@ impl DrumMachine {
             arrangement_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
             loop_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
             song_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
+            arrangement_scroll: ScrollHandle::new(),
+            loop_rows_scroll: ScrollHandle::new(),
+            bank_scroll: ScrollHandle::new(),
+            pads_scroll: ScrollHandle::new(),
+            body_scroll: ScrollHandle::new(),
+            scroll_drag: None,
+            overflow_sig: 0,
             output_watch: None,
             output_warning: None,
             dismissed_warning: None,
@@ -231,6 +246,12 @@ impl DrumMachine {
                         }
                         // The playhead is redrawn about thirty times a second while the loop plays; other changes at once.
                         if this.session.poll() || (n.is_multiple_of(8) && this.session.is_playing()) {
+                            this.follow_arrangement_playhead();
+                            cx.notify();
+                        }
+                        let sig = this.overflow_sig();
+                        if sig != this.overflow_sig {
+                            this.overflow_sig = sig;
                             cx.notify();
                         }
                         this.collab.post_transport(&this.session);
@@ -1059,7 +1080,7 @@ impl DrumMachine {
         self.session.seek_beats_snapped(f64::from(t) * beats, to_bar);
     }
 
-    fn loop_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn loop_strip(&self, cx: &mut Context<Self>, fill: Option<f32>) -> impl IntoElement {
         let s = &self.session;
         let loop_ = &s.project().loop_;
         // with a pass selected the strip shows its hits over its own length and a click toggles a hit in the pass; else the step loop
@@ -1137,7 +1158,9 @@ impl DrumMachine {
                 .text_xs(),
             );
         let playhead = (selected.is_some() || s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
-        let mut rows = div().id("loop-rows").flex().flex_col().gap(px(2.0)).overflow_y_scroll().flex_none().h(px(self.session.loop_strip_height()));
+        let strip_h = self.session.loop_strip_height();
+        let rows_content_h = (s.pad_count() as f32 * drummachine_desktop::layout::STRIP_ROW_PITCH - 2.0).max(1.0);
+        let mut rows = div().id("loop-rows-list").flex().flex_col().gap(px(2.0)).w_full().h(px(rows_content_h)).flex_none();
         for i in 0..s.pad_count() {
             let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
             for step in 0..steps {
@@ -1193,7 +1216,13 @@ impl DrumMachine {
         if selected.is_none() && beats.is_multiple_of(u32::from(drummachine_core::BEATS_PER_BAR)) {
             body = body.child(self.clone_row(beats / u32::from(drummachine_core::BEATS_PER_BAR), cx));
         }
-        body = body.child(rows);
+        let rows_box = if let Some(h) = fill {
+            let rows_h = (h - 96.0).max(48.0);
+            div().id("loop-rows").w_full().h(px(rows_h)).flex_none()
+        } else {
+            div().id("loop-rows").w_full().h(px(strip_h)).flex_none()
+        };
+        body = body.child(rows_box.child(self.scroll_y("loop-rows-scroll", scroll::ScrollPane::LoopRows, cx, rows)));
         if let Some(f) = playhead {
             // The playhead line sits over the cells, to the right of the label column.
             body = body.child(
@@ -1204,7 +1233,9 @@ impl DrumMachine {
                 )),
             );
         }
-        div().flex_none().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL)).child(steps_row).child(body).child(self.strip_handle(cx))
+        let mut strip = div().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL));
+        strip = if let Some(h) = fill { strip.h(px(h)).max_h(px(h)).w_full().flex_none().overflow_hidden() } else { strip.flex_none() };
+        strip.child(steps_row).child(body).child(self.strip_handle(cx))
     }
 
     /// A clone button over each bar of the loop strip: it copies that bar into a new bar right after it (Bars grows by one, up to
@@ -1699,7 +1730,7 @@ impl Focusable for DrumMachine {
 
 impl Render for DrumMachine {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut columns = div().id("columns").flex().flex_row().gap_2().overflow_x_scroll().flex_none();
+        let mut columns = div().id("columns-row").flex().flex_row().gap_2();
         for i in 0..self.session.pad_count() {
             columns = columns.child(self.column(i, cx));
         }
@@ -1777,6 +1808,7 @@ impl Render for DrumMachine {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.scroll_drag = None;
                     if this.strip_drag.take().is_some() {
                         this.session.finish_loop_strip_resize();
                     }
@@ -1795,6 +1827,10 @@ impl Render for DrumMachine {
             )
             // On the root, not the bar: a fast drag leaves the bar before the first motion event arrives.
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                if this.drag_scroll(ev) {
+                    cx.notify();
+                    return;
+                }
                 if let Some((y0, h0)) = this.strip_drag {
                     if ev.pressed_button == Some(MouseButton::Left) {
                         this.session.set_loop_strip_height(h0 + f32::from(ev.position.y) - y0);
@@ -1843,16 +1879,46 @@ impl Render for DrumMachine {
             .child(self.title_bar(cx))
             .child(self.header(cx))
             .children(self.confirm_bar(cx))
-            .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() })
-            .child(div().flex_none().px_3().flex().flex_row().gap_2().child(div().flex_1().min_w_0().child(columns)).child(self.bank_panel(cx)))
-            .children(self.conflict_bar(cx))
-            .children(self.panel_view(cx))
-            .child(self.loop_strip(cx))
-            .child(div().flex_none().px_3().pb_2().text_sm().text_color(rgb(DIM)).child(if message.is_empty() {
-                self.status.to_string()
-            } else {
-                format!("{message}   ·   {}", self.status)
-            }));
+            .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() });
+        let pads = self.scroll_x("pads-scroll", scroll::ScrollPane::Pads, cx, columns);
+        let bank = self.bank_panel(cx);
+        let pads_row = div().px_3().flex().flex_row().gap_2().child(div().flex_1().min_w_0().child(pads)).child(bank);
+        let status = div().flex_none().px_3().pb_2().text_sm().text_color(rgb(DIM)).child(if message.is_empty() {
+            self.status.to_string()
+        } else {
+            format!("{message}   ·   {}", self.status)
+        });
+        // Keep the default 1100x830 layout (and drive-app coordinates) unchanged: only when the
+        // window is short do pads and the loop strip share the remaining height so the strip
+        // stays on screen and its rows scroll.
+        let compact = f32::from(window.bounds().size.height) < 700.0;
+        if compact {
+            let mid = div().flex_1().min_h(px(80.0)).min_h_0().overflow_hidden().child(self.scroll_y(
+                "body-scroll",
+                scroll::ScrollPane::Body,
+                cx,
+                pads_row,
+            ));
+            // A firm height so the strip cannot be squeezed off the screen; the rows scroll inside it.
+            root = root.child(
+                div()
+                    .id("lower-body")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(mid)
+                    .children(self.conflict_bar(cx))
+                    .children(self.panel_view(cx))
+                    .child(self.loop_strip(cx, Some(160.0))),
+            );
+        } else {
+            root = root.child(pads_row.flex_none()).children(self.conflict_bar(cx)).children(self.panel_view(cx)).child(self.loop_strip(cx, None));
+        }
+        root = root.child(status);
         if !window.is_maximized() {
             for e in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right, Edge::TopLeft, Edge::TopRight, Edge::BottomLeft, Edge::BottomRight] {
                 root = root.child(self.edge(e, cx));

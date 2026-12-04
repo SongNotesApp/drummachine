@@ -36,14 +36,37 @@ ThemeData songNotesTheme() {
     scaffoldBackgroundColor: kInk,
     canvasColor: kInk,
     dividerColor: kLine,
-    appBarTheme: const AppBarTheme(backgroundColor: kBar, foregroundColor: kText),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: kBar,
+      foregroundColor: kText,
+    ),
     bottomSheetTheme: const BottomSheetThemeData(backgroundColor: kPanel),
     dialogTheme: const DialogThemeData(backgroundColor: kPanel),
-    chipTheme: const ChipThemeData(backgroundColor: kSurface, selectedColor: kCobalt, labelStyle: TextStyle(color: kText), side: BorderSide(color: kLine)),
+    chipTheme: const ChipThemeData(
+      backgroundColor: kSurface,
+      selectedColor: kCobalt,
+      labelStyle: TextStyle(color: kText),
+      side: BorderSide(color: kLine),
+    ),
     inputDecorationTheme: const InputDecorationTheme(
       enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kRule)),
-      focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kJade, width: kOutline)),
+      focusedBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: kJade, width: kOutline),
+      ),
     ),
-    snackBarTheme: const SnackBarThemeData(backgroundColor: kSurfaceHi, contentTextStyle: TextStyle(color: kText)),
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: kSurfaceHi,
+      contentTextStyle: TextStyle(color: kText),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbVisibility: const WidgetStatePropertyAll(true),
+      trackVisibility: const WidgetStatePropertyAll(true),
+      thickness: const WidgetStatePropertyAll(8),
+      radius: const Radius.circular(4),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.dragged) ? kJade : kRule,
+      ),
+      trackColor: WidgetStatePropertyAll(kLine.withValues(alpha: 0.55)),
+    ),
   );
 }
