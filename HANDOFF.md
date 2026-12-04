@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-04: per-app launcher icon (drum machine)
+
+- `branding/icon.svg` is this app's icon (ink rounded square, logo F's smooth jade `#00C8A0` to cobalt `#0A5FD0` ring with a magenta `#FF1070` inner stripe, a 2x2 pad grid in magenta and yellow `#FFE600`). `logo-white.svg` / `logo-black.svg` keep the shared note-in-the-ring mark, now drawn with the same F ring.
+- Android: `scripts/branding/apply-icon.sh` writes `mipmap-*/ic_launcher.png` from the plate, `mipmap-*/ic_launcher_foreground.png` from `icon-foreground.svg` (108 dp, safe-zone scaled), `values/ic_launcher_background.xml` (ink `#0A0D14`), and `mipmap-anydpi-v26/ic_launcher.xml` plus `ic_launcher_round.xml`. The manifest has `android:roundIcon`.
+- Linux: `scripts/dist-linux.sh` already installs `branding/icon.svg` and renders 48/128/256 from it.
+- The title bar already embeds `branding/icon.svg`. `scripts/theme/sync.sh` does not touch branding: each repo keeps its own icon.
+
 ## 2026-12-03: the SongNotes theme and the logo slot (drum machine)
 
 - Tokens: `crates/songnotes-theme` (no dependencies) is the one place: palette (jade `#00C8A0`, cobalt `#0A5FD0`, teal-blue `#0594B8` between them, magenta `#FF1070`, yellow `#FFE600`), ink surfaces, text, roles (`LIT`, `ACCENT_ON`, `REC`, `PLAYHEAD`, `CLIP`, `WARN`, …), radii, spacing, text sizes. `text_on(fill)` picks ink or white. Tests check WCAG 2: text 4.5:1 on every surface it sits on, controls 3:1 against their neighbours; white on magenta is only 3.8:1, so magenta, yellow and jade fills carry ink text, and magenta is text only on the background, bar, panels and fields. Table in `docs/theme.md`.

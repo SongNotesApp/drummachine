@@ -75,4 +75,4 @@ YELLOW          1.27    1.62   15.34    1.70    2.98    1.00
 
 ## Logo slot
 
-`branding/icon.svg`; see `branding/README.md`.
+Each SongNotes app has its own `branding/icon.svg`: a near-black ink rounded square, logo F's smooth jade-to-cobalt loop ring with a magenta stripe, and a centre glyph for that app (this one is a 2x2 pad grid in magenta and yellow). `icon-foreground.svg` is the same ring and glyph on a transparent field, scaled into the Android adaptive-icon safe zone, with an ink background layer. The shared brand mark (a note in the ring) is `logo-white.svg` and `logo-black.svg`. The theme sync script does not copy icons. See `branding/README.md`.
