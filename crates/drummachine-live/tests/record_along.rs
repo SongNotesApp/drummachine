@@ -3,9 +3,9 @@
 use drummachine_live::align::{Mode, Source};
 use drummachine_live::consent::{Refusal, may_record};
 use drummachine_live::stage::{Grid, LoopMarker, StageKind, StageStreamMeta, frame_meta, marker_of, take_stream};
-use weirdnet_audio_stream::{Frame, FrameSource};
 use weirdnet_songnotes::perm::*;
 use weirdnet_songnotes::*;
+use weirdnet_streaming::{Frame, FrameSource};
 
 const T: i64 = 1_800_000_000_000;
 

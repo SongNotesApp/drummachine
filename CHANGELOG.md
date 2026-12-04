@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+- Streaming now comes from the published [weirdnet-streaming](https://crates.io/crates/weirdnet-streaming) 0.1: the follow-transport (`follow`), stage metadata, aligner, audio-thread bus, listen-along, record-along and manual-clock sink moved out of `drummachine-live` (which re-exports them under the same names), and `weirdnet-audio-record` is 0.3.
+
 - The pass timeline and the arrangement lane sit at the top of the main layout, above the pads, the loop strip and the loop bank, on the desktop and the phone. Behaviour is unchanged: Timeline and Arrangement still share the same slot on the desktop, the phone always shows both lanes, and a selected pass still plays alone and is edited on the strip. The phone keeps pads at least 72 dp on the short side by shrinking the top lanes only when the remaining height is tight. Virtual-display and emulator drivers follow the new positions.
 
 - Per-app launcher icon. `branding/icon.svg` is this app's plate: near-black ink, logo F's smooth jade-to-cobalt loop ring with a magenta stripe (not the concept's two arrows), and a 2x2 pad grid in magenta and yellow in the centre. `icon-foreground.svg` is the ring and glyph on a transparent field, scaled into the Android adaptive-icon safe zone; `scripts/branding/apply-icon.sh` renders the legacy plates and the adaptive foreground plus an ink background at every density. Linux packaging still installs `icon.svg` and renders the hicolor sizes from it. The title bar draws `icon.svg`. The shared brand mark stays in `logo-white.svg` and `logo-black.svg`. The theme sync script does not copy icons.

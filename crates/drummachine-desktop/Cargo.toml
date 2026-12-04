@@ -17,7 +17,7 @@ drummachine-core.workspace = true
 drummachine-session.workspace = true
 drummachine-live.workspace = true
 weirdnet-songnotes.workspace = true
-weirdnet-audio-stream.workspace = true
+weirdnet-streaming.workspace = true
 weirdnet-audio-engine = { workspace = true, features = ["cpal", "pipewire"] }
 weirdnet-audio-plugin.workspace = true
 gpui.workspace = true

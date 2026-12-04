@@ -420,7 +420,7 @@ impl Collab {
             self.say("listen off");
             return Ok("Stopped listening".into());
         }
-        net.listen_on(drummachine_live::listen::MASTER, weirdnet_audio_stream::Start::Live)?;
+        net.listen_on(drummachine_live::listen::MASTER, weirdnet_streaming::Start::Live)?;
         self.say("listen on");
         Ok("Listening to the host".into())
     }

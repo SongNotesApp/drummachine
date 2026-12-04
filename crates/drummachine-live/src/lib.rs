@@ -9,20 +9,17 @@
 //! needs while it follows.
 #![forbid(unsafe_code)]
 
-pub mod align;
-pub mod along;
-pub mod bus;
-pub mod clocked;
 pub mod collab;
 pub mod consent;
-pub mod follow;
 pub mod headless;
 pub mod identity;
 pub mod instance;
-pub mod listen;
 pub mod master;
-pub mod stage;
 pub mod suite;
+
+/// Streaming lives in [`weirdnet_streaming`]; these are its modules under the names this crate has always used.
+pub use weirdnet_streaming::transport as follow;
+pub use weirdnet_streaming::{align, along, bus, clocked, listen, stage};
 
 use bus::Ends;
 use drummachine_core::Project;
@@ -34,13 +31,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use weirdnet_audio_stream::{Hub, Publisher, StreamId, StreamInfo, SubscribeOptions};
 use weirdnet_net::{DiscoveryMode, Handler, Keypair, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::net::{NetDialer, Server};
 use weirdnet_service::{Access, Admitted, Client, ProtocolId, Service, ServiceError, SessionOptions};
 use weirdnet_songnotes::live::service::{LiveService, authorizer, call, now_ms};
 use weirdnet_songnotes::live::{Live, LiveEvent, LivePerson, PULL_MS};
 use weirdnet_songnotes::{JoinLink, UserId};
+use weirdnet_streaming::{Hub, Publisher, StreamId, StreamInfo, SubscribeOptions};
 
 /// The app name members report.
 pub const APP: &str = "drummachine";
@@ -225,7 +222,7 @@ pub struct LiveNet {
     trust: Trust,
     ready: Arc<Mutex<Option<follow::Transport>>>,
     out_stop: Option<Arc<AtomicBool>>,
-    _streams: weirdnet_audio_stream::net::Server,
+    _streams: weirdnet_streaming::net::Server,
     _server: Server,
 }
 
@@ -279,7 +276,7 @@ impl LiveNet {
                 Err("not-member".to_string())
             }
         };
-        let streams = weirdnet_audio_stream::net::serve(&node, hub.clone(), Arc::new(auth)).map_err(|e| e.to_string())?;
+        let streams = weirdnet_streaming::net::serve(&node, hub.clone(), Arc::new(auth)).map_err(|e| e.to_string())?;
         let dialer = Arc::new(NetDialer::new(node.clone()));
         let client = Client::new(dialer.clone());
         drop(_guard);
@@ -592,7 +589,7 @@ impl LiveNet {
     }
 
     /// Who listens now, as the publisher sees them (queue depth, drops).
-    pub fn listeners(&self) -> Vec<weirdnet_audio_stream::ListenerInfo> {
+    pub fn listeners(&self) -> Vec<weirdnet_streaming::ListenerInfo> {
         if !self.streaming() {
             return vec![];
         }
@@ -600,7 +597,7 @@ impl LiveNet {
     }
 
     /// As member: hear the host's master out (or its take from `start`, with [`listen::TAKE`]).
-    pub fn listen_on(&mut self, stream: &str, start: weirdnet_audio_stream::Start) -> Result<(), String> {
+    pub fn listen_on(&mut self, stream: &str, start: weirdnet_streaming::Start) -> Result<(), String> {
         let ends = self.ends.clone().ok_or("no audio output")?;
         let host = lock(&self.live).host_id().cloned().ok_or("not in a session")?;
         if self.is_host() {
@@ -616,7 +613,7 @@ impl LiveNet {
         let sub = self
             .rt
             .block_on(async move {
-                tokio::time::timeout(Duration::from_secs(5), weirdnet_audio_stream::net::Subscriber::connect(&node, peer, &addrs, &id, opts)).await
+                tokio::time::timeout(Duration::from_secs(5), weirdnet_streaming::net::Subscriber::connect(&node, peer, &addrs, &id, opts)).await
             })
             .map_err(|_| "no answer from the host".to_string())?
             .map_err(|e| e.to_string())?;
@@ -717,8 +714,8 @@ impl LiveNet {
         let addrs: Vec<weirdnet_net::Multiaddr> = lock(&self.live).addrs_of(user).iter().filter_map(|a| a.parse().ok()).collect();
         let peer: PeerId = user.as_str().parse().map_err(|_| "bad id")?;
         let (id, start) = match mode {
-            align::Mode::Recorded => (along::DRY_TAKE, weirdnet_audio_stream::Start::FromStart),
-            _ => (along::DRY, weirdnet_audio_stream::Start::Live),
+            align::Mode::Recorded => (along::DRY_TAKE, weirdnet_streaming::Start::FromStart),
+            _ => (along::DRY, weirdnet_streaming::Start::Live),
         };
         let node = self.node.clone();
         let sid = StreamId::new(id);
@@ -726,7 +723,7 @@ impl LiveNet {
         let sub = self
             .rt
             .block_on(async move {
-                tokio::time::timeout(Duration::from_secs(5), weirdnet_audio_stream::net::Subscriber::connect(&node, peer, &addrs, &sid, opts)).await
+                tokio::time::timeout(Duration::from_secs(5), weirdnet_streaming::net::Subscriber::connect(&node, peer, &addrs, &sid, opts)).await
             })
             .map_err(|_| "no answer".to_string())?
             .map_err(|e| e.to_string())?;

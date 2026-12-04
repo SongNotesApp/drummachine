@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use weirdnet_audio_record::{LatencyQuality, LatencyRecord, SourceKind, Stem, StemRecorder, Take};
-use weirdnet_audio_stream::{StreamEvent, StreamId, SubscribeOptions};
 use weirdnet_net::{Keypair, Multiaddr, PeerId};
+use weirdnet_streaming::{StreamEvent, StreamId, SubscribeOptions};
 
 /// How long to run.
 #[derive(Clone, Debug)]
@@ -124,7 +124,7 @@ impl Master {
             let Some(peer) = peer else { return };
             let sub = tokio::time::timeout(
                 Duration::from_secs(5),
-                weirdnet_audio_stream::net::Subscriber::connect(&node, peer, &addrs, &id, SubscribeOptions::default()),
+                weirdnet_streaming::net::Subscriber::connect(&node, peer, &addrs, &id, SubscribeOptions::default()),
             )
             .await;
             let Ok(Ok(mut sub)) = sub else { return };

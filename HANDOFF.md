@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-04: streaming moved to weirdnet-streaming
+
+- `drummachine-live` no longer holds `align`, `along`, `bus`, `clocked`, `follow`, `listen` and `stage`; they are in weirdnet-streaming 0.1.0 (`follow` is its `transport`) and `lib.rs` re-exports them under the old names, so the window and the tests are unchanged apart from imports. `rtrb` left with `bus`. weirdnet-audio-record is 0.3 (uses the same stream types).
+- Checked: fmt, clippy `-D warnings`, workspace tests (30 result lines, no failures); virtual display `run-app.sh` (drive-app.sh): 53 of 53, no panics or audio errors in the app log.
+
 ## 2026-12-04: timeline and arrangement at the top
 
 - Desktop: in `render`, the timeline / arrangement slot moves to just under the header, above the pad columns and the loop bank. Tabs, pass editing, clip dragging and Undo are unchanged.

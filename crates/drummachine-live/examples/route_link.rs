@@ -1,4 +1,4 @@
-//! The drum machine's output routed to another process or machine (SongNotes S2), on weirdnet-audio-stream's remote executor.
+//! The drum machine's output routed to another process or machine (SongNotes S2), on weirdnet-streaming's remote executor.
 //!
 //! The sender plays the starter project into a 48 kHz router (source `dm/out`) and sends that port to any node the graph routes
 //! it to. A sink renders a 44.1 kHz router on a device clock that may drift, receives `dm/out` into a tap (`<name>/in`), prints
@@ -34,10 +34,6 @@ use std::time::{Duration, Instant};
 use weirdnet_audio_engine::router::{RouterControl, router};
 use weirdnet_audio_engine::{EngineOptions, RenderFn, SinkConfig};
 use weirdnet_audio_route::{ConnectOptions, Direction, Executor, Graph, NodeId, PortFormat, PortId, PortInfo};
-use weirdnet_audio_stream::StreamId;
-use weirdnet_audio_stream::clock::monotonic;
-use weirdnet_audio_stream::net::AllowAll;
-use weirdnet_audio_stream::remote::{LinkState, Peers, RemoteExecutor, RemoteOptions};
 use weirdnet_net::{DiscoveryMode, Handler, Keypair, Multiaddr, Node, NodeConfig, PeerId, WEIRDNET};
 use weirdnet_service::Client;
 use weirdnet_service::net::NetDialer;
@@ -46,6 +42,10 @@ use weirdnet_songnotes::service::RE_AUTH_MS;
 use weirdnet_songnotes::stage::PeerGate;
 use weirdnet_songnotes::transport::service::sync;
 use weirdnet_songnotes::transport::{Ready, SYNC_MS, TransportFollower};
+use weirdnet_streaming::StreamId;
+use weirdnet_streaming::clock::monotonic;
+use weirdnet_streaming::net::AllowAll;
+use weirdnet_streaming::remote::{LinkState, Peers, RemoteExecutor, RemoteOptions};
 
 struct H;
 impl Handler<String, String> for H {

@@ -8,10 +8,10 @@ use drummachine_live::{Incoming, LiveNet, NetConfig, sounds_of};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use weirdnet_audio_stream::net::Subscriber;
-use weirdnet_audio_stream::{Start, StreamError, StreamEvent, StreamId, SubscribeOptions};
 use weirdnet_net::Keypair;
 use weirdnet_songnotes::live::LiveEvent;
+use weirdnet_streaming::net::Subscriber;
+use weirdnet_streaming::{Start, StreamError, StreamEvent, StreamId, SubscribeOptions};
 
 const RATE: u32 = 48_000;
 
