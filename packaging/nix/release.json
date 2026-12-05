@@ -1,7 +1,7 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "x86_64-linux": {
-    "url": "https://github.com/SongNotesApp/drummachine/releases/download/v1.1.0/drummachine-1.1.0-x86_64-unknown-linux-gnu.tar.gz",
-    "sha256": "ab386315392b8fec3a7224f10c60fdc30a0472be873c5f303a8a501d9dffa0c3"
+    "url": "https://github.com/SongNotesApp/drummachine/releases/download/v1.2.0/drummachine-1.2.0-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "2c4f5dfd208b83baf9f16de66ad1b270772ac82a623cd6e110a480c9a625ab0f"
   }
 }
