@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-05
+
+### Fixed
+
+- Android: the apk now ships `libc++_shared.so` (the Rust bridge needs it), which fixes the crash at launch of release builds. `scripts/dist-android.sh` checks that every apk holds `libc++_shared.so`, `libdrummachine_bridge.so`, `libflutter.so` and `libapp.so`.
+
 ### Added
 
 - Phone app: Open project…, and Save project… and Export go through the system file picker. A project travels as one `.songnotes` file (a zip of `project.json` and its audio); Open asks first and offers Save first, because the opened file replaces the project. Export mix and a pad's Export sound ask where the WAV goes.
