@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- The backing track plays under the loop strip too (Loop and Newest pass views), in step, from where the playhead was parked in the arrangement; it runs on through the song by default, or repeats one section.
 - Detect BPM in the backing track controls and a BPM button on each pad find the tempo again on demand; replacing the backing track always says what tempo it found, or that it found none.
 - Importing a WAV with a beat (+ Pad from WAV, or a pad's Load) sets the song's tempo to its detected BPM, shown in a notice where the value can be edited, with a button back to the old tempo. An unsure detection is only offered. Nothing is stretched. The tempo field shows decimals.
 - A WAV can be the backing track (Arrangement panel, Backing track…): it plays under the arrangement and the song in step with Play, Stop and the playhead, so you can listen while laying loops out. It has a waveform on the lane's bars, a typed volume, Mute, a start nudge, and is saved with the project. Loading it finds its tempo like any imported WAV. Exports leave it out unless In export is Yes.

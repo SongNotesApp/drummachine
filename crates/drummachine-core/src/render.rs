@@ -355,7 +355,27 @@ pub fn looping_scene_backed(
     supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
     backing: Option<&Prepared>,
 ) -> Result<LoopingScene, CoreError> {
+    looping_scene_full(project, spec, source, supply, backing, None)
+}
+
+/// Like [`looping_scene_backed`], with the track also under the loop strip when `under` says from where (the Loop, Newest pass and
+/// given-hits sources). Running on, the scene holds as many trips around the loop as the rest of the track takes, the loop's hits in
+/// each, so the track plays on without a seam and the hits never drift from it; repeating, the same stretch plays every trip.
+pub fn looping_scene_full(
+    project: &Project,
+    spec: &RenderSpec,
+    source: &LoopSource,
+    supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
+    backing: Option<&Prepared>,
+    under: Option<crate::backing::UnderLoop>,
+) -> Result<LoopingScene, CoreError> {
     project.validate()?;
+    let under = project
+        .backing
+        .as_ref()
+        .zip(backing)
+        .filter(|(b, p)| b.sounds() && p.is_for(b, spec) && matches!(source, LoopSource::Loop | LoopSource::Pass(_) | LoopSource::Hits { .. }))
+        .zip(under);
     let backed = project
         .backing
         .as_ref()
@@ -395,6 +415,15 @@ pub fn looping_scene_backed(
             (hits.iter().map(|h| (0, *h)).collect(), ticks)
         }
     };
+    let (hits, loop_ticks) = match under {
+        Some(((b, p), u)) if !u.repeat && loop_ticks > 0 => {
+            let trip = project.tempo.tick_to_frame(loop_ticks, spec.sample_rate).max(1);
+            let trips = p.end_frame(b).saturating_sub(u.from_frame).div_ceil(trip).clamp(1, crate::backing::MAX_RUN_TRIPS);
+            let all = (0..trips).flat_map(|t| hits.iter().map(move |(at, h)| (at + t * loop_ticks, *h))).collect();
+            (all, loop_ticks * trips)
+        }
+        _ => (hits, loop_ticks),
+    };
     let (mut sounds, sound_of) = key_sounds_with(project, supply)?;
     let mut events = hit_events(project, &hits, &sound_of, spec.sample_rate);
     let loop_ticks = match backed {
@@ -404,6 +433,11 @@ pub fn looping_scene_backed(
     let loop_frames = project.tempo.tick_to_frame(loop_ticks, spec.sample_rate).max(1);
     if let Some((b, p)) = backed {
         let (extra_sounds, extra_events) = p.scene_parts(b, sounds.len() as u32, loop_frames);
+        sounds.extend(extra_sounds);
+        events.extend(extra_events);
+    }
+    if let Some(((b, p), u)) = under {
+        let (extra_sounds, extra_events) = p.scene_parts_from(b, sounds.len() as u32, u.from_frame, loop_frames);
         sounds.extend(extra_sounds);
         events.extend(extra_events);
     }

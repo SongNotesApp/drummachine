@@ -12,7 +12,7 @@ use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
 use crate::hotkeys::{PadEvent, PadId};
 use crate::model::{KeyId, Project, Trigger};
-use crate::render::{LoopSource, RenderSpec, looping_scene_backed};
+use crate::render::{LoopSource, RenderSpec, looping_scene_full};
 use crate::sounds::SoundBank;
 use crate::time::Tick;
 use std::collections::BTreeMap;
@@ -44,6 +44,8 @@ pub struct Live {
     event_frames: Vec<u64>,
     /// The backing track as last prepared, kept while the project still names it (cutting it up is the slow part).
     backing: Option<Prepared>,
+    /// Where the backing track plays from under the loop strip, if it does (see [`Live::set_under_loop`]).
+    under_loop: Option<crate::backing::UnderLoop>,
 }
 
 /// Where the loop is, as a press sees it.
@@ -73,6 +75,7 @@ impl Live {
                 loop_ticks: 0,
                 event_frames: Vec::new(),
                 backing: None,
+                under_loop: None,
             },
             audio,
         ))
@@ -99,7 +102,8 @@ impl Live {
         self.bank.begin();
         self.prepare_backing(project, store)?;
         let (bank, spec, backing) = (&self.bank, self.spec, self.backing.as_ref());
-        let looped = looping_scene_backed(project, &spec, source, &mut |key| bank.sound(project, key, store, registry, &spec), backing)?;
+        let looped =
+            looping_scene_full(project, &spec, source, &mut |key| bank.sound(project, key, store, registry, &spec), backing, self.under_loop)?;
         let (scene, sound_of) = (looped.scene, looped.sound_of);
         self.loop_frames = looped.loop_frames;
         self.loop_ticks = looped.loop_ticks;
@@ -124,6 +128,11 @@ impl Live {
             self.backing = Some(Prepared::load(b, store, &self.spec)?);
         }
         Ok(())
+    }
+
+    /// Puts the backing track under the loop strip from a song position (or takes it away); the next `set_source` builds it.
+    pub fn set_under_loop(&mut self, under: Option<crate::backing::UnderLoop>) {
+        self.under_loop = under;
     }
 
     /// How long the backing track is, in frames, once it has been prepared (the first `set_source` with it).

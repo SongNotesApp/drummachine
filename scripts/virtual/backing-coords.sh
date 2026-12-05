@@ -14,3 +14,7 @@ BACKING_REPLACE="975 268"
 NOTICE_CLOSE="1067 197"     # the tempo notice's close button
 PAD1_BPM="70 662"           # the first pad's BPM button
 BACKING_DETECT_UP="540 216"  # the same with no notice above (the panel moves up)
+RULER_BAR5="215 288"        # bar 5 on the arrangement ruler (with the tempo notice showing)
+VIEW_LOOP="80 99"           # Plays › Loop
+LOOP_BACKING_ON="89 766"     # the loop strip's Backing On/Off
+LOOP_BACKING_REPEAT="145 766" # Runs on / Repeat section

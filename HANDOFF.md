@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-04: the backing track under the loop strip
+
+- Ask: hear the loop strip and the WAV together, in step. In the Loop and Newest pass views the backing track now plays with the loop (Backing **On**, the default when there is a track; volume and mute are the track's). It starts from where the playhead last stood in the Arrangement or Song view (a seek there, or the spot it was playing when you left), shown as "from bar N".
+- Default **Runs on**: the scene holds as many trips around the loop as the rest of the track takes, with the loop's hits in each trip (`looping_scene_full`, `UnderLoop`, at most 2048 trips), so the track plays continuously, the hits sit on the same tick-to-frame map as the track (no drift, the same 50 ms pieces), and at the track's end it starts over from the chosen bar. **Repeat section** plays the same loop-length stretch under every trip. While recording is armed it repeats, so a recorded pass stays one loop long. The loop strip's playhead wraps per loop; the header's bar counter counts trips of the run.
+- Checked: 3 core tests (run-on frame-exact across trips, repeat, trips counted, muted or past the end), 1 session test (start from the arrangement playhead, repeat, armed, off, muted), `drive-loop-backing.sh` (6 of 6) and `drive-backing.sh`.
+
 ## 2026-12-04: Replace finds the tempo again; Detect BPM buttons
 
 - Report: "the bpm analyzer works the first time … it doesn't analyze if you replace and there's no way to force it to". There was no cache or guard: Replace and a pad's Load already ran detection (tests now prove it), but a track whose beat came out under 15% sure said nothing at all, which looks like no analysis.

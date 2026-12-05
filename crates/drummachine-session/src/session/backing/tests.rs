@@ -260,3 +260,36 @@ fn a_track_with_no_beat_says_so_instead_of_nothing() {
     assert_eq!(r.session.bpm(), 100.0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_loop_view_plays_the_track_from_the_arrangement_playhead() {
+    let dir = temp_dir("under-loop");
+    let mut r = rig();
+    // 22.5 s at 128 BPM: 12 bars
+    r.session.load_backing_file(&write(&dir, "Jam 128.wav", &beat_wav(128.0, 48))).unwrap();
+    assert_eq!(r.session.view(), View::Arrangement);
+    r.session.seek_beats(16.0); // bar 5
+    r.session.set_view(View::Loop).unwrap();
+    assert_eq!(r.session.loop_backing_from_beats(), 16.0);
+    let loop_beats = f64::from(r.session.project().loop_.beats);
+    let u = r.session.under_loop().expect("on by default");
+    assert!(!u.repeat, "runs on by default");
+    let rate = f64::from(r.session.live.timing().sample_rate);
+    assert!((u.from_frame as f64 - 16.0 * 60.0 / 128.0 * rate).abs() < 2.0);
+    // the rest of the track is 8 bars: the scene holds that many trips of a one-bar loop
+    assert_eq!(r.session.play_beats(), 32.0_f64.max(loop_beats));
+    r.session.toggle_loop_backing_repeat().unwrap();
+    assert_eq!(r.session.play_beats(), loop_beats, "repeat keeps the loop's length");
+    r.session.toggle_loop_backing_repeat().unwrap();
+    r.session.toggle_arm();
+    assert_eq!(r.session.play_beats(), loop_beats, "armed, a pass stays one loop long");
+    r.session.toggle_arm();
+    assert_eq!(r.session.play_beats(), 32.0);
+    r.session.toggle_loop_backing().unwrap();
+    assert!(r.session.under_loop().is_none());
+    assert_eq!(r.session.play_beats(), loop_beats);
+    r.session.toggle_loop_backing().unwrap();
+    r.session.toggle_backing_mute().unwrap();
+    assert!(r.session.under_loop().is_none(), "muted, it stays out");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

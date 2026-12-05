@@ -1195,7 +1195,10 @@ impl DrumMachine {
                 )
                 .text_xs(),
             );
-        let playhead = (selected.is_some() || s.view() == View::Loop).then(|| s.playhead_beats()).flatten().map(|b| (b / f64::from(beats)) as f32);
+        let playhead = (selected.is_some() || s.view() == View::Loop)
+            .then(|| s.playhead_beats())
+            .flatten()
+            .map(|b| ((b % f64::from(beats)) / f64::from(beats)) as f32);
         let strip_h = self.session.loop_strip_height();
         let rows_content_h = (s.pad_count() as f32 * drummachine_desktop::layout::STRIP_ROW_PITCH - 2.0).max(1.0);
         let mut rows = div().id("loop-rows-list").flex().flex_col().gap(px(2.0)).w_full().h(px(rows_content_h)).flex_none();
@@ -1273,7 +1276,7 @@ impl DrumMachine {
         }
         let mut strip = div().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL));
         strip = if let Some(h) = fill { strip.h(px(h)).max_h(px(h)).w_full().flex_none().overflow_hidden() } else { strip.flex_none() };
-        strip.child(steps_row).child(body).child(self.strip_handle(cx))
+        strip.child(steps_row).children(self.loop_backing_row(cx)).child(body).child(self.strip_handle(cx))
     }
 
     /// A clone button over each bar of the loop strip: it copies that bar into a new bar right after it (Bars grows by one, up to

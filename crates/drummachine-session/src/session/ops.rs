@@ -396,6 +396,7 @@ impl Session {
             self.message = Some(e.to_string());
             return Err(e);
         }
+        self.note_song_beat(None);
         let old = self.view;
         // picking what plays leaves a selected pass
         self.selected = None;

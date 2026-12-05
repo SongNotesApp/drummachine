@@ -157,3 +157,53 @@ fn a_bad_volume_or_start_is_refused() {
         assert!(p.validate().is_err());
     }
 }
+
+fn under_scene(p: &Project, store: &MemoryStore, source: &LoopSource, from_frame: u64, repeat: bool) -> drummachine_core::render::LoopingScene {
+    let prepared = Prepared::load(p.backing.as_ref().unwrap(), store, &SPEC).unwrap();
+    let under = drummachine_core::backing::UnderLoop { from_frame, repeat };
+    drummachine_core::render::looping_scene_full(p, &SPEC, source, &mut |_| Ok(None), Some(&prepared), Some(under)).unwrap()
+}
+
+#[test]
+fn under_the_loop_the_track_runs_on_from_the_playhead_without_a_seam() {
+    // a one-bar loop at 120 BPM is 96 000 frames; 5 s of track from 1 s in leaves 4 s: two trips
+    let (mut p, store) = project_with(|_| {}, 240_000);
+    p.set_loop_bars(1).unwrap();
+    let pattern_ticks = p.loop_.ticks();
+    let looped = under_scene(&p, &store, &LoopSource::Loop, 48_000, false);
+    assert_eq!((looped.loop_frames, looped.loop_ticks), (192_000, 2 * pattern_ticks), "the scene holds both trips");
+    let heard = left(&render_offline(&Arc::new(looped.scene), 192_000));
+    for i in [0usize, 1, 95_999, 96_000, 96_001, 191_999] {
+        assert_eq!(heard[i], expected(i as i64 + 48_000), "frame {i}: the track goes on across the loop's end");
+    }
+    assert!(heard.iter().zip(48_000..).all(|(h, i)| *h == expected(i)), "every frame once, no drift between trips");
+}
+
+#[test]
+fn under_the_loop_repeat_plays_the_same_stretch_every_trip() {
+    let (mut p, store) = project_with(|_| {}, 240_000);
+    p.set_loop_bars(1).unwrap();
+    let looped = under_scene(&p, &store, &LoopSource::Loop, 48_000, true);
+    assert_eq!(looped.loop_frames, 96_000, "the loop keeps its length");
+    let heard = left(&render_offline(&Arc::new(looped.scene), 96_000 * 2));
+    for i in [0usize, 50_000, 95_999] {
+        assert_eq!(heard[i], expected(i as i64 + 48_000));
+        assert_eq!(heard[i + 96_000], expected(i as i64 + 48_000), "trip two hears the same frame");
+    }
+}
+
+#[test]
+fn the_loop_strip_hits_repeat_in_every_trip_of_a_run() {
+    let (mut p, store) = project_with(|_| {}, 240_000);
+    p.set_loop_bars(1).unwrap();
+    p.keys[0].instrument = None;
+    p.toggle_step(p.keys[0].id, 0).unwrap();
+    let source = LoopSource::Hits { hits: p.loop_.hits.clone(), loop_beats: p.loop_.beats };
+    let run = under_scene(&p, &store, &source, 0, false);
+    assert_eq!(run.loop_frames, 288_000, "5 s from the start: three one-bar trips");
+    // muted or past the end: just the loop
+    let (mut p2, store2) = project_with(|b| b.muted = true, 240_000);
+    p2.set_loop_bars(1).unwrap();
+    assert_eq!(under_scene(&p2, &store2, &LoopSource::Loop, 0, false).loop_frames, 96_000);
+    assert_eq!(under_scene(&p, &store, &LoopSource::Loop, 1_000_000, false).loop_frames, 96_000, "after the track: one trip");
+}

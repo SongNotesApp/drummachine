@@ -14,6 +14,7 @@ mod recording;
 mod selection;
 mod tempo_import;
 mod typing;
+mod under_loop;
 pub use tempo_import::TempoNotice;
 pub use typing::{Field, MAX_LATENCY_MS, number_text};
 
@@ -119,6 +120,10 @@ pub struct Session {
     tempo_notice: Option<TempoNotice>,
     /// The last tempo detection found: the file and the BPM.
     last_found: Option<(String, f64)>,
+    /// The backing track under the loop strip: on, repeating, and the song beat it starts from (see `under_loop`).
+    loop_backing: bool,
+    loop_backing_repeat: bool,
+    song_beat: f64,
     /// The backing track's length and waveform, kept while its audio is the same (see `backing`).
     backing_cache: std::cell::RefCell<Option<(drummachine_core::ContentRef, std::rc::Rc<BackingInfo>)>>,
 }
@@ -175,6 +180,9 @@ impl Session {
             history: Vec::new(),
             tempo_notice: None,
             last_found: None,
+            loop_backing: true,
+            loop_backing_repeat: false,
+            song_beat: 0.0,
             backing_cache: std::cell::RefCell::new(None),
         }
     }
@@ -344,6 +352,8 @@ impl Session {
         }
         let source = self.source();
         self.last_frame = None;
+        let under = self.under_loop();
+        self.live.set_under_loop(under);
         self.live.set_source(&self.project, self.store.as_ref(), &self.registry, &source)
     }
 
@@ -600,6 +610,7 @@ impl Session {
                 beats = (max - unit).max(0.0);
             }
         }
+        self.note_song_beat(Some(beats));
         if self.external {
             self.locate_request = Some(beats);
             return;

@@ -126,6 +126,55 @@ impl DrumMachine {
         )
     }
 
+    /// Under the loop strip, when there is a backing track: whether it plays with the loop, runs on or repeats, and from where.
+    pub(super) fn loop_backing_row(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let b = self.session.backing()?;
+        let (on, repeat) = (self.session.loop_backing(), self.session.loop_backing_repeats());
+        let bar = (self.session.loop_backing_from_beats() / 4.0).floor() + 1.0;
+        let note = if b.muted {
+            "the track is muted (Mute on the arrangement panel)".to_string()
+        } else if on {
+            format!("{} from bar {} of the song: park the playhead in the Arrangement view to pick the part", b.name, number_text(bar))
+        } else {
+            format!("{} stays quiet in the Loop view", b.name)
+        };
+        Some(
+            div()
+                .id("loop-backing-row")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .mb_1()
+                .text_xs()
+                .child(div().text_color(rgb(DIM)).child("Backing"))
+                .child(
+                    self.button("loop-backing", if on { "On" } else { "Off" }, on, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.toggle_loop_backing();
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| cx.new(|_| Tip("Play the backing track with the loop strip, in step".into())).into()),
+                )
+                .child(
+                    self.button("loop-backing-repeat", if repeat { "Repeat section" } else { "Runs on" }, repeat, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.toggle_loop_backing_repeat();
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| {
+                        cx.new(|_| {
+                            Tip("Runs on: the track carries on under each trip around the loop. Repeat section: the same bars every trip".into())
+                        })
+                        .into()
+                    }),
+                )
+                .child(div().text_color(rgb(DIM)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(note)),
+        )
+    }
+
     /// The track's waveform on the lane's bars: where it starts is its start nudge; it ends where the audio does. A click on it
     /// moves the playhead there.
     pub(super) fn backing_wave(&self, width: f32, bar_px: f32, cx: &mut Context<Self>) -> Option<Stateful<Div>> {

@@ -79,6 +79,19 @@ impl Backing {
     }
 }
 
+/// The track under the loop strip (the Loop and Newest pass views): where in the song it starts, and whether it runs on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnderLoop {
+    /// The song frame (against the start of the transport, as in the arrangement) heard at the loop's start.
+    pub from_frame: u64,
+    /// Repeat the same stretch of the track under every trip around the loop; else it runs on, a new stretch each trip, until it ends
+    /// (then from `from_frame` again).
+    pub repeat: bool,
+}
+
+/// The most trips around the loop one run of the track spans (a longer run starts over sooner).
+pub const MAX_RUN_TRIPS: u64 = 2048;
+
 /// The track in the render format, cut into pieces, ready to go into a scene.
 #[derive(Debug, Clone)]
 pub struct Prepared {
@@ -119,12 +132,17 @@ impl Prepared {
     /// The sounds and events that play the track in a scene, within `loop_frames` frames. The sound numbers start at `first_sound`: append
     /// the sounds to the scene's after the keys'. Nothing when the track is muted.
     pub fn scene_parts(&self, backing: &Backing, first_sound: u32, loop_frames: u64) -> (Vec<Waveform>, Vec<SceneEvent>) {
+        self.scene_parts_from(backing, first_sound, 0, loop_frames)
+    }
+
+    /// Like [`Prepared::scene_parts`], with song frame `from` at the scene's start (what plays under the loop strip).
+    pub fn scene_parts_from(&self, backing: &Backing, first_sound: u32, from: u64, loop_frames: u64) -> (Vec<Waveform>, Vec<SceneEvent>) {
         let (mut sounds, mut events) = (Vec::new(), Vec::new());
         if !backing.sounds() {
             return (sounds, events);
         }
         let size = chunk_frames(self.rate) as i64;
-        let offset = backing.offset_frames(self.rate);
+        let offset = backing.offset_frames(self.rate) - from as i64;
         let last = loop_frames as i64;
         for (i, chunk) in self.chunks.iter().enumerate() {
             let (start, end) = (i as i64 * size + offset, (i as i64 + 1) * size + offset);

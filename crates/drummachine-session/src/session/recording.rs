@@ -75,6 +75,11 @@ impl Session {
             return;
         }
         self.armed = !self.armed;
+        // a run of the backing track under the loop would make the loop as long as the run: armed, it repeats instead
+        if self.under_loop().is_some() && !self.loop_backing_repeat {
+            let r = self.resync();
+            self.note(r);
+        }
         if self.armed && self.playing && self.at_start && self.rec.is_none() {
             self.start_recording();
         }
