@@ -1,0 +1,6 @@
+# raw file name (without .png)|marketing headline (one or two short lines, `\n` breaks a line)
+01-pads-and-loop|Tap pads.\nBuild the loop.
+02-recorded-passes|Record every pass
+03-pass-selected|Edit any pass,\nstep by step
+04-pad-sheet|Shape every sound\nwith plugins
+05-bank-and-arrangement|Arrange loops\ninto a song

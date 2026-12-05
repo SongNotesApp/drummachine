@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-05: store screenshots, and the iOS fixes they needed
+
+- `scripts/store-shots/` (see its README): Play phone, 7-inch and 10-inch sets from the headless emulator, App Store 6.9-inch iPhone and 13-inch iPad sets from the iOS Simulator, captioned versions, feature graphic and icon, in fastlane's layout. Raw captures are in `store-shots/raw/`.
+- The iOS Simulator build failed in `signalsmith-stretch`'s build script (bindgen gives clang `arm64-apple-ios-sim`, which clang rejects). `rust_lib_drummachine.podspec` now sets `BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim=--target=arm64-apple-ios-simulator` for the Rust build phase (only that target sees it).
+- The iOS app stopped at start: frb's default loader looks for `drummachine_bridge.framework`, but the Rust library is linked into the app (-force_load). `main.dart` now loads it from the process on iOS (`ExternalLibrary.process`). Builds made before this commit crash on launch on iOS: rebuild them before TestFlight.
+
 ## 2026-12-04: the iOS app
 
 - `app/ios` (Flutter 3.50), bundle id com.weirdbrains.songnotes.drummachine (app.songnotes.* is held by a free personal team), team VN3DD67MWN with automatic signing. `app/rust_builder/ios` builds the bridge crate with cargokit as a static library (frameworks AudioToolbox, AVFoundation, CoreAudio, Security, SystemConfiguration and libc++).
