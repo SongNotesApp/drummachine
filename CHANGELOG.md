@@ -4,9 +4,28 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-05
+
 ### Added
 
+- Loop range on the arrangement and the song: drag on the loop bar over the ruler, drag its ends, press L or click it to toggle, or type the ends (`2`, `2.3`, `2 + 9/16`). It loops seamlessly, the backing track included, and on the arrangement it snaps to the arrangement division, so ends can fall on a fraction of a bar.
+- Rewind: the ⏮ button and Home go to the loop start when the loop is on, otherwise to bar 1.
+- Loop strip Clear (with a confirm, one Undo) empties the step loop's hits and leaves the song, bank and arrangement alone.
+- Loop strip Compare: show another bank loop over the strip as a ghost, or as its own read-only strip, to compare notation.
+- Clip-edge repeat: drag a clip's right or left edge to add whole-length repeats as separate clips, one Undo per drag.
+- A fractional-bar arrangement grid: Steps per bar (Bar, 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T) saved per project, a sub-bar grid, and clips that start and snap on a fraction of a bar. Older projects open unchanged, and files stay readable by older builds.
+- Lane zoom on the arrangement and the song: − and +, or Ctrl/Cmd+wheel over a lane, saved per project.
 - An iOS build of the phone app (com.weirdbrains.songnotes.drummachine), built on a Mac with `scripts/dist-ios.sh` and shipped through App Store Connect and TestFlight rather than as a GitHub download.
+- Store screenshots for Google Play and the App Store in fastlane layout, with captioned versions, the feature graphic and the icon.
+
+### Changed
+
+- macOS builds are signed with a Developer ID and notarized by Apple, so they open without the Gatekeeper workaround. `scripts/dist-macos.sh` signs through `scripts/macos-sign.sh` when `MACOS_SIGN_IDENTITY` is set and notarizes when `NOTARY_PROFILE` is set (see docs/packaging.md).
+
+### Fixed
+
+- Edit fields have a real caret: Left and Right move it (Ctrl or Cmd by word), Home, End, Delete and Backspace edit at it, a click places it, Shift selects, Ctrl or Cmd+A selects all, and copy, cut and paste work.
+- iOS: the app no longer crashes at launch (the Rust library is loaded from the app itself, not from a framework that does not exist).
 
 ## [1.1.0] - 2026-12-04
 
