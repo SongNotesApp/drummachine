@@ -34,6 +34,8 @@ contents:
   - src: "${DRUMMACHINE_BUNDLE}/share/icons/hicolor"
     dst: /usr/share/icons/hicolor
     type: tree
+  - src: "${DRUMMACHINE_BUNDLE}/share/mime/packages/drummachine.xml"
+    dst: /usr/share/mime/packages/drummachine.xml
   - src: "${DRUMMACHINE_BUNDLE}/LICENSE"
     dst: /usr/share/licenses/drummachine/LICENSE
   - src: "${DRUMMACHINE_BUNDLE}/README.md"

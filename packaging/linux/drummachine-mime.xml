@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A SongNotes drum machine project as one file (a zip of project.json and its audio), as the phone app saves it. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-songnotes">
+    <comment>SongNotes drum machine project</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.songnotes"/>
+    <icon name="drummachine"/>
+  </mime-type>
+</mime-info>

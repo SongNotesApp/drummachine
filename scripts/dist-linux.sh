@@ -27,6 +27,7 @@ b="$stage/$name"
 install -Dm755 "$target_dir/release/drummachine-desktop" "$b/bin/drummachine"
 install -Dm755 packaging/linux/install.sh "$b/install.sh"
 install -Dm644 packaging/linux/drummachine.desktop "$b/share/applications/drummachine.desktop"
+install -Dm644 packaging/linux/drummachine-mime.xml "$b/share/mime/packages/drummachine.xml"
 install -Dm644 branding/icon.svg "$b/share/icons/hicolor/scalable/apps/drummachine.svg"
 if command -v rsvg-convert >/dev/null; then
   for s in 48 128 256; do

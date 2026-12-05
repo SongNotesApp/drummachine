@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-05: the desktop opens and writes .songnotes files
+
+- Ask: open the phone's `.songnotes` files on the desktop, and write them, so a project moves both ways ("Yes please").
+- Open (Ctrl+O) is now a file dialog (GPUI's portal dialog picks files or folders, not both, and takes no filter): a `.songnotes` file opens into `bundle::folder_beside` (a new folder named after the file beside it, `Beat 2/` and on when taken; nothing existing is touched) through `Session::open_bundle`, with the same checks, and Save writes there; a `project.json` opens its folder; anything else is refused with a message. A **More ▾** menu after the format chip (kept to one header row so the drivers' coordinates hold) has Open folder (Ctrl+Shift+O, the old folder dialog) and Save .songnotes (Ctrl+Shift+E, `Session::save_bundle`, adds the extension, a copy: folder and unsaved state stay). Menu items queue a command (`queued`) that runs right after the pick, since dialogs need the context. Open and Open folder both ask over unsaved changes.
+- `drummachine FILE.songnotes` unpacks beside the file and opens it; `drummachine DIR` opens a folder. Linux packaging: `packaging/linux/drummachine-mime.xml` (`application/x-songnotes`, `*.songnotes`) in the archive, deb/rpm (nfpm) and Arch (`share/` is copied whole); the desktop entry has `Exec=drummachine %f` and the MIME type; `install.sh` runs update-mime-database and update-desktop-database when present. The Nix package copies only `share/applications` and `share/icons`; add `share/mime` there once a release carries it.
+- Checked: `bundle` tests (free folder names, the extension in any case, atomic write), a session test taking a project with a backing track, arrangement and arrangement loop range phone → `.songnotes` → desktop folder → edited → `.songnotes` → phone, the shortcut test, and `drive-files.sh` 12/12 (adds More › Save .songnotes, Ctrl+Shift+E, Open of the file into `Phone/`, and a start with its path into `Phone 2/`).
+
 ## 2026-12-05: file pickers for Save, Export and Open
 
 - Ask: "Both save and export should pop up a file picker for where I want them saved" and "There's no load or open". The desktop already had dialogs for Open, Save and Export; the phone app had none (Save wrote the app's private folder, Export wrote `mix.wav` there, out of reach) and no Open.

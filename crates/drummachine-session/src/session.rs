@@ -63,6 +63,10 @@ pub enum Command {
     Save,
     /// Save under a new folder (Ctrl+Shift+S).
     SaveAs,
+    /// Open a project folder rather than a file (Ctrl+Shift+O).
+    OpenFolder,
+    /// Save a copy as one `.songnotes` file (Ctrl+Shift+E).
+    SaveBundle,
     Open,
     New,
     Export,
@@ -429,8 +433,10 @@ impl Session {
             return match key {
                 "s" if mods.shift => Some(Command::SaveAs),
                 "s" => Some(Command::Save),
+                "o" if mods.shift => Some(Command::OpenFolder),
                 "o" => Some(Command::Open),
                 "n" => Some(Command::New),
+                "e" if mods.shift => Some(Command::SaveBundle),
                 "e" => Some(Command::Export),
                 "r" => {
                     self.toggle_arm();

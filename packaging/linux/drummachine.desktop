@@ -2,8 +2,9 @@
 Type=Application
 Name=SongNotes Drum Machine
 Comment=Play, record and layer drum patterns with the keyboard
-Exec=drummachine
+Exec=drummachine %f
 Icon=drummachine
 Terminal=false
 Categories=AudioVideo;Audio;Music;
 StartupWMClass=drummachine
+MimeType=application/x-songnotes;

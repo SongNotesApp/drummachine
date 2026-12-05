@@ -34,7 +34,8 @@ pub static EXIT: AtomicBool = AtomicBool::new(false);
 /// Master volume at start: a loop and a few pads together stay near full scale (the engine does not limit).
 pub(crate) const MASTER_GAIN: f32 = 0.8;
 
-const USAGE: &str = "usage: drummachine [--project DIR] [--share | --join LINK | --collab PROJECT] [--instance NAME] [--follow]";
+const USAGE: &str =
+    "usage: drummachine [--project DIR | DIR | FILE.songnotes] [--share | --join LINK | --collab PROJECT] [--instance NAME] [--follow]";
 
 enum LiveArg {
     None,
@@ -77,6 +78,22 @@ fn load(args: &[String]) -> Result<Loaded, Box<dyn std::error::Error>> {
         }
         [flag, dir] if flag == "--project" => {
             let dir = PathBuf::from(dir);
+            let (project, store) = file::load(&dir)?;
+            Ok((project, Box::new(store), Some(dir)))
+        }
+        // A file manager opening a .songnotes file (the desktop entry passes %f), or a project folder.
+        [path] if !path.starts_with('-') => {
+            let path = PathBuf::from(path);
+            let dir = if drummachine_core::bundle::is_bundle(&path) {
+                let dir = drummachine_core::bundle::folder_beside(&path);
+                drummachine_core::bundle::unpack(&std::fs::read(&path)?, &dir)?;
+                println!("opened {} into {}", path.display(), dir.display());
+                dir
+            } else if path.file_name().is_some_and(|n| n == file::PROJECT_FILE) {
+                path.parent().map(PathBuf::from).unwrap_or_default()
+            } else {
+                path
+            };
             let (project, store) = file::load(&dir)?;
             Ok((project, Box::new(store), Some(dir)))
         }

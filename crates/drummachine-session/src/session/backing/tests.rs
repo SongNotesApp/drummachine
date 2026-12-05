@@ -218,6 +218,51 @@ fn a_whole_project_made_in_the_session_comes_back_from_save_and_open() {
 }
 
 #[test]
+fn a_project_file_goes_phone_to_desktop_and_back_with_its_backing_track_and_loop_range() {
+    let dir = temp_dir("phone-desktop");
+    // The phone: a backing track, a tempo, a bank, the arrangement and a loop range, saved through the picker as one file.
+    let mut phone = rig();
+    let s = &mut phone.session;
+    let a = s.save_loop("intro").unwrap();
+    s.arrange_saved(a).unwrap();
+    s.load_backing_file(&write(&dir, "Jam.wav", &beat_wav(120.0, 20))).unwrap();
+    assert!(s.apply_typed(Field::Tempo, "121.5"));
+    s.set_backing_gain(0.6).unwrap();
+    s.set_view(View::Arrangement).unwrap();
+    s.set_loop_range(4, 12).unwrap();
+    let made = s.project().clone();
+    let file = dir.join("Beat.songnotes");
+    std::fs::write(&file, s.bundle().unwrap()).unwrap();
+    // The desktop opens it into a folder beside it, works on it, saves the folder and a copy for the phone.
+    let mut desk = rig();
+    let folder = drummachine_core::bundle::folder_beside(&file);
+    desk.session.open_bundle(&std::fs::read(&file).unwrap(), &folder, "Beat.songnotes").unwrap();
+    assert_eq!(desk.session.project(), &made);
+    assert_eq!(desk.session.folder(), Some(dir.join("Beat").as_path()));
+    assert!(desk.session.backing().is_some_and(|b| b.name == "Jam"));
+    let beat = u64::from(drummachine_core::TICKS_PER_BEAT);
+    let range = |s: &Session| {
+        let r = s.project().arrangement_loop;
+        Some((r.start / beat, r.end / beat, r.on))
+    };
+    assert_eq!(range(&desk.session), Some((4, 12, true)));
+    desk.session.set_view(View::Arrangement).unwrap();
+    desk.session.set_loop_range(8, 16).unwrap();
+    desk.session.save().unwrap();
+    let back = desk.session.save_bundle(&dir.join("Beat back")).unwrap();
+    assert_eq!(back, dir.join("Beat back.songnotes"));
+    let edited = desk.session.project().clone();
+    // The phone opens the desktop's copy over its own project.
+    let mut phone2 = rig();
+    phone2.session.open_bundle(&std::fs::read(&back).unwrap(), &dir.join("phone").join("project"), "Beat back.songnotes").unwrap();
+    assert_eq!(phone2.session.project(), &edited);
+    assert_eq!(phone2.session.bpm(), 121.5);
+    assert!(phone2.session.backing().is_some_and(|b| b.name == "Jam" && (b.gain - 0.6).abs() < 1e-6));
+    assert_eq!(range(&phone2.session), Some((8, 16, true)), "the desktop's loop range came back");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn replacing_the_track_looks_for_the_new_tempo() {
     let dir = temp_dir("replace");
     let mut r = rig();

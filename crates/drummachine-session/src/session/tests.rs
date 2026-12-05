@@ -334,6 +334,8 @@ fn shortcuts_arm_and_undo_and_ask_for_dialogs() {
     assert!(r.session.is_armed());
     assert_eq!(r.session.key_down("s", CTRL, false), Some(Command::Save));
     assert_eq!(r.session.key_down("s", Modifiers { shift: true, ..CTRL }, false), Some(Command::SaveAs));
+    assert_eq!(r.session.key_down("o", Modifiers { shift: true, ..CTRL }, false), Some(Command::OpenFolder));
+    assert_eq!(r.session.key_down("e", Modifiers { shift: true, ..CTRL }, false), Some(Command::SaveBundle));
     assert_eq!(r.session.key_down("o", CTRL, false), Some(Command::Open));
     assert_eq!(r.session.key_down("e", CTRL, false), Some(Command::Export));
     r.session.toggle_play();

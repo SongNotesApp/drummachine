@@ -9,7 +9,7 @@ use crate::error::{CoreError, invalid};
 use crate::file::{self, AUDIO_DIR, PROJECT_FILE};
 use crate::model::Project;
 use std::io::{Cursor, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
 /// The file extension of a project bundle.
@@ -73,6 +73,31 @@ pub fn unpack(bytes: &[u8], dir: &Path) -> Result<Project, CoreError> {
     Ok(project)
 }
 
+/// Whether `path` names a project bundle (by its extension, in any case).
+pub fn is_bundle(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+}
+
+/// The project folder a bundle opens into on a desktop: a folder named after the file, beside it (`Beat.songnotes` opens into
+/// `Beat/`), or `Beat 2/`, `Beat 3/` ... when that name is taken, so nothing already there is touched.
+pub fn folder_beside(file: &Path) -> PathBuf {
+    let parent = file.parent().unwrap_or(Path::new("."));
+    let stem = file.file_stem().map_or_else(|| "project".to_string(), |s| s.to_string_lossy().into_owned());
+    let first = parent.join(&stem);
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| parent.join(format!("{stem} {n}"))).find(|p| !p.exists()).expect("some numbered name is free")
+}
+
+/// Writes the bundle `bytes` to `path` through a temporary file beside it, so a failed write never leaves half a file.
+pub fn write(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    let tmp = path.with_extension(format!("{EXTENSION}.tmp"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +154,21 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    #[test]
+    fn a_bundle_opens_into_a_free_folder_named_after_it() {
+        let dir = scratch("beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Beat.SongNotes");
+        assert!(is_bundle(&file) && !is_bundle(&dir.join("project.json")));
+        assert_eq!(folder_beside(&file), dir.join("Beat"));
+        std::fs::create_dir_all(dir.join("Beat")).unwrap();
+        std::fs::create_dir_all(dir.join("Beat 2")).unwrap();
+        assert_eq!(folder_beside(&file), dir.join("Beat 3"));
+        write(&file, b"bytes").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"bytes");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "no temporary file left");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn something_else_is_refused() {
         let dir = scratch("junk");

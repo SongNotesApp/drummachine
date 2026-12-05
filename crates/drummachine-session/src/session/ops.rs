@@ -9,7 +9,7 @@ use drummachine_core::model::{Origin, Param, PassId};
 use drummachine_core::quantize::Grid;
 use drummachine_core::render::{RenderSpec, Tail, Target, render};
 use drummachine_core::{CoreError, ExportFormat, KeyId, RemovedPad, Resnapped, Trigger};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use weirdnet_media::ffmpeg::Exec;
 
 /// A key the user asked for that another pad already has, waiting for the answer.
@@ -569,6 +569,22 @@ impl Session {
     /// The project as the bytes of one project file (`.songnotes`, see [`drummachine_core::bundle`]), for a file picker to write.
     pub fn bundle(&mut self) -> Result<Vec<u8>, CoreError> {
         drummachine_core::bundle::pack(&self.project, self.store.as_ref()).inspect_err(|e| self.message = Some(e.to_string()))
+    }
+
+    /// Writes the project as one `.songnotes` file at `path` (the extension is added when missing), for a phone or another
+    /// computer. The project keeps its own folder and unsaved state; this is a copy.
+    pub fn save_bundle(&mut self, path: &Path) -> Result<PathBuf, CoreError> {
+        let path = if drummachine_core::bundle::is_bundle(path) {
+            path.to_path_buf()
+        } else {
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".{}", drummachine_core::bundle::EXTENSION));
+            PathBuf::from(name)
+        };
+        let bytes = self.bundle()?;
+        drummachine_core::bundle::write(&path, &bytes).inspect_err(|e| self.message = Some(e.to_string()))?;
+        self.message = Some(format!("Saved a copy as {}", path.display()));
+        Ok(path)
     }
 
     /// Opens a project file's bytes: they are checked and opened from a folder beside `dir`, which then replaces `dir` and is opened

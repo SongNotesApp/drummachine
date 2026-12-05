@@ -6,7 +6,7 @@ use drummachine_core::hotkeys::Modifiers;
 use drummachine_core::model::Param;
 use drummachine_core::quantize::Grid;
 use drummachine_core::record::RecordMode;
-use drummachine_core::{ExportFormat, SavedId};
+use drummachine_core::{CoreError, ExportFormat, SavedId};
 use drummachine_desktop::audio::Audio;
 use drummachine_desktop::layout::{bar_of_beat, beat_labels};
 use drummachine_desktop::session::{Command, Field, RecState, Session, View, number_text};
@@ -17,7 +17,7 @@ use gpui::{
     ScrollEvent, ScrollHandle, SharedString, Stateful, Styled, Window, anchored, canvas, deferred, div, img, point, prelude::*, px, relative, rgb,
     size,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -87,6 +87,8 @@ enum Menu {
     Stock,
     /// The loop strip's Compare picker (a bank loop shown for notation only).
     Compare,
+    /// More file commands: Open folder and Save .songnotes.
+    File,
 }
 
 /// An in-window confirm: the current project or a list is about to be thrown away.
@@ -94,6 +96,7 @@ enum Menu {
 enum Confirm {
     New,
     Open,
+    OpenFolder,
     ClearArrangement,
     ClearBank,
     ClearLoop,
@@ -132,6 +135,8 @@ pub struct DrumMachine {
     strip_drag: Option<(f32, f32)>,
     panel: Option<Panel>,
     menu: Option<Menu>,
+    /// A command a menu item asked for that needs a dialog; it runs right after the pick.
+    queued: Option<Command>,
     logged: Option<String>,
     pending_logged: usize,
     collab: Collab,
@@ -205,6 +210,7 @@ impl DrumMachine {
             strip_drag: None,
             panel: None,
             menu: None,
+            queued: None,
             logged: None,
             pending_logged: 0,
             collab,
@@ -386,21 +392,69 @@ impl DrumMachine {
         .detach();
     }
 
-    /// Open: asks first when the project has unsaved changes, then picks a project folder.
+    /// Open: asks first when the project has unsaved changes, then picks a `.songnotes` file (or a project's `project.json`).
     fn open_project(&mut self, cx: &mut Context<Self>) {
         if self.session.is_dirty() {
             self.confirm = Some(Confirm::Open);
+        } else {
+            self.pick_project_file(cx);
+        }
+    }
+
+    /// Open folder: the same, picking a project folder.
+    fn open_project_folder(&mut self, cx: &mut Context<Self>) {
+        if self.session.is_dirty() {
+            self.confirm = Some(Confirm::OpenFolder);
         } else {
             self.pick_project(cx);
         }
     }
 
+    fn pick_project_file(&mut self, cx: &mut Context<Self>) {
+        self.pick_paths(true, "Open a .songnotes file or a project.json", cx, |this, path, _| this.open_path(&path));
+    }
+
     fn pick_project(&mut self, cx: &mut Context<Self>) {
-        self.pick_paths(false, "Open a project folder", cx, |this, path, _| {
-            let r = this.session.open(&path);
+        self.pick_paths(false, "Open a project folder", cx, |this, path, _| this.open_path(&path));
+    }
+
+    /// Opens what was picked: a `.songnotes` file opens into a new folder beside it (`Beat.songnotes` into `Beat/`, or `Beat 2/` when
+    /// that is taken), where later saves go; a `project.json` opens its folder; a folder opens as it is.
+    fn open_path(&mut self, path: &Path) {
+        let r = if drummachine_core::bundle::is_bundle(path) {
+            let folder = drummachine_core::bundle::folder_beside(path);
+            let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let opened = std::fs::read(path).map_err(CoreError::from).and_then(|bytes| self.session.open_bundle(&bytes, &folder, &name));
+            if opened.is_ok() {
+                self.session.set_message(format!("Opened {name} into {}", folder.display()));
+            }
+            opened
+        } else if path.is_dir() {
+            self.session.open(path)
+        } else if path.file_name().is_some_and(|n| n == drummachine_core::file::PROJECT_FILE) {
+            self.session.open(path.parent().unwrap_or(path))
+        } else {
+            Err(CoreError::Invalid(format!(
+                "{} is not a project: pick a .songnotes file or a project.json (Open folder picks a folder)",
+                path.display()
+            )))
+        };
+        self.session.note(r);
+        self.panel = None;
+        self.clip_sel = None;
+    }
+
+    /// Save .songnotes: writes a copy of the project as one file, for the phone app or another computer.
+    fn save_bundle(&mut self, cx: &mut Context<Self>) {
+        let stem = self
+            .session
+            .folder()
+            .and_then(|f| f.file_name())
+            .map_or_else(|| self.session.project().name.clone(), |n| n.to_string_lossy().into_owned());
+        let name = format!("{stem}.{}", drummachine_core::bundle::EXTENSION);
+        self.pick_new_path(&name, cx, |this, path, _| {
+            let r = this.session.save_bundle(&path);
             this.session.note(r);
-            this.panel = None;
-            this.clip_sel = None;
         });
     }
 
@@ -504,6 +558,8 @@ impl DrumMachine {
         match command {
             Command::Save => self.save_project(cx),
             Command::SaveAs => self.save_project_as(cx),
+            Command::OpenFolder => self.open_project_folder(cx),
+            Command::SaveBundle => self.save_bundle(cx),
             Command::Open => self.open_project(cx),
             Command::New => self.ask_new_project(),
             Command::Export => self.export_mix(cx),
@@ -769,6 +825,15 @@ impl DrumMachine {
                 ExportFormat::ALL.iter().map(|f| (f.label().to_string(), *f == self.session.export_format())).collect(),
                 cx,
                 |t, i| t.session.set_export_format(ExportFormat::ALL[i]),
+            )
+            .into_any_element(),
+            self.dropdown(
+                "file-more",
+                Menu::File,
+                "More",
+                vec![("Open folder… (Ctrl+Shift+O)".to_string(), false), ("Save .songnotes… (Ctrl+Shift+E)".to_string(), false)],
+                cx,
+                |t, i| t.queued = Some(if i == 0 { Command::OpenFolder } else { Command::SaveBundle }),
             )
             .into_any_element(),
         ]);
@@ -1548,9 +1613,12 @@ impl DrumMachine {
             let mut list = div().flex().flex_col().min_w(px(72.0)).p_1().gap(px(2.0)).rounded_md().bg(rgb(BAR_BG)).border_1().border_color(rgb(LINE));
             for (i, (label, on)) in options.into_iter().enumerate() {
                 let pick = pick.clone();
-                list = list.child(self.button(("menu-item", i), label, on, BUTTON_ON, cx, move |t, _| {
+                list = list.child(self.button(("menu-item", i), label, on, BUTTON_ON, cx, move |t, cx| {
                     t.menu = None;
                     pick(t, i);
+                    if let Some(c) = t.queued.take() {
+                        t.run(c, cx);
+                    }
                 }));
             }
             d = d.child(deferred(anchored().offset(point(px(0.0), px(26.0))).snap_to_window().child(list)).with_priority(1));
@@ -1618,6 +1686,10 @@ impl DrumMachine {
         }
         let r = match kind {
             Confirm::Open => {
+                self.pick_project_file(cx);
+                return;
+            }
+            Confirm::OpenFolder => {
                 self.pick_project(cx);
                 return;
             }
@@ -1639,6 +1711,7 @@ impl DrumMachine {
         let (title, yes, id) = match kind {
             Confirm::New => ("The project has unsaved changes. Start a new one anyway?", "Start new", "confirm-new"),
             Confirm::Open => ("The project has unsaved changes. Open another anyway?", "Open", "confirm-open"),
+            Confirm::OpenFolder => ("The project has unsaved changes. Open another anyway?", "Open folder", "confirm-open-folder"),
             Confirm::ClearArrangement => {
                 ("Clear every clip from the arrangement? Undo brings them back.", "Clear arrangement", "confirm-clear-arrangement")
             }
