@@ -23,6 +23,9 @@ for _ in $(seq 100); do grep -q "window opened" "$log" && break; sleep 0.2; done
 grep -q "window opened" "$log" || { say "window did not open"; cat "$log"; exit 1; }
 sleep 1
 win=$(xdotool search --pid $pid 2>/dev/null | tail -1)
+# The tempo notice and the backing panel add about 80 px on top (the content runs past 980): give the window room for its natural layout (backing-coords.sh),
+# otherwise the pads and the loop strip give up height and scroll, and the buttons below move up.
+xdotool windowsize "$win" 1100 1100; sleep 1.5
 xdotool windowfocus "$win" 2>/dev/null; sleep 0.3
 shot() { xdotool mousemove --window "$win" 600 5; sleep 0.3; xdotool mousemove --window "$win" 610 8; sleep 1.2; import -window "$win" "$out/$1.png" 2>/dev/null && echo "## screenshot $1.png (virtual display)" >>"$report"; }
 click() { xdotool mousemove --window "$win" "$1" "$2"; sleep 0.15; xdotool click 1; sleep 0.4; }

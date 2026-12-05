@@ -6,10 +6,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- The pad columns scroll sideways when there are more pads than fit (the scrollbar never appeared before), and up and down when a column is taller than the room left.
+- In a short window the pads and the loop strip give up height and scroll instead of running off the bottom; the default window is 1100 by 890 so the status line shows.
 - Plugin settings and other decimal values read back from a saved project exactly (they could come back a hair off).
 
 ### Added
 
+- The loop strip's instrument rows scroll sideways as well as up and down: cells stay at least 10 px wide, the pad names stay fixed on the left and the ruler, clone buttons and playhead move with the cells. Shift+wheel or a sideways swipe scrolls sideways; the themed scrollbars show only when something overflows.
 - The version shows in the app: small after the title on the desktop (with an About tooltip) and at the end of the status line on the phone, with the short commit hash and marks for uncommitted changes and dev builds. `--version` prints the same.
 - The backing track plays under the loop strip too (Loop and Newest pass views), in step, from where the playhead was parked in the arrangement; it runs on through the song by default, or repeats one section.
 - Detect BPM in the backing track controls and a BPM button on each pad find the tempo again on demand; replacing the backing track always says what tempo it found, or that it found none.

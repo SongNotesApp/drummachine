@@ -2,6 +2,14 @@
 
 Running notes, newest first.
 
+## 2026-12-04: the instruments scroll both ways
+
+- Ask: "You should be able to scroll horizontally and vertically on the instruments." Both instrument areas now do, with the themed overlay scrollbars (`scroll_xy` in `app/scroll.rs`, shown per axis only when it overflows; a plain wheel goes sideways when only that axis overflows; Shift+wheel and trackpads sideways).
+- Pad columns (`pads-scroll`): the columns row had no width of its own, so it was squeezed to the pane and sideways scrolling never worked; it now has an explicit min width. Columns also scroll up and down when the pane is short.
+- Loop strip rows (`loop-rows-scroll`): the cells grid has a min width (10 px per step), the names column stays fixed (moved by the vertical offset; a wheel over it scrolls the rows), and the ruler, clone row and playhead slide by the horizontal offset. Drag and drop, the label column grip, rename pop-ups and the pad BPM button are unchanged.
+- Layout: the content never fit 830 px (the status line was cut off), so the default window is 1100x890; same positions as before, so the drive scripts' coordinates hold. Shorter windows squeeze pads (min 140) and strip rows (min 48), which scroll. drive-backing, drive-loop-backing (tempo notice + backing panel) and drive-audition (plugin panel) run past 890 px, so they resize the window to 1100x1100 for the natural layout their coordinates assume; the virtual screen is 1280x1200.
+- Checked: `drive-scroll.sh` (24 pads, 8 bars of 1/32 at 1100x720 and 900x640, pixel diffs for sideways and vertical scrolls, names fixed), drive-app 54/54 and the other drivers. `drive-bank.sh` and `drive-passes.sh` fail the same way with the pre-change build (stale coordinates from earlier layout changes), not touched here.
+
 ## 2026-12-04: the version shows in the app
 
 - Ask: "There should also be a version that shows on the app, to help us know what version is installed." The desktop title bar has `v1.0.1 · d85f23f` small after the title, with an About tooltip (`About: SongNotes drum machine 1.0.1 · build d85f23f`); the phone's status line ends with it (long-press for About). `--version` prints `drummachine 1.0.1 (d85f23f)`.

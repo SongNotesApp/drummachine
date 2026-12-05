@@ -3,8 +3,8 @@
 
 use super::{DrumMachine, LINE, RULE};
 use gpui::{
-    Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, ScrollHandle, Stateful, Styled, div,
-    prelude::*, px, rgb,
+    Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, ScrollEvent, ScrollHandle, Stateful,
+    Styled, div, prelude::*, px, rgb,
 };
 use songnotes_theme as theme;
 
@@ -20,7 +20,6 @@ pub(super) enum ScrollPane {
     LoopRows,
     Bank,
     Pads,
-    Body,
 }
 
 /// A drag of a scrollbar thumb (or a click on its track that starts one).
@@ -41,7 +40,6 @@ impl DrumMachine {
             ScrollPane::LoopRows => &self.loop_rows_scroll,
             ScrollPane::Bank => &self.bank_scroll,
             ScrollPane::Pads => &self.pads_scroll,
-            ScrollPane::Body => &self.body_scroll,
         }
     }
 
@@ -56,7 +54,8 @@ impl DrumMachine {
             | bit(ScrollPane::LoopRows, true, 1)
             | bit(ScrollPane::Bank, true, 2)
             | bit(ScrollPane::Pads, false, 3)
-            | bit(ScrollPane::Body, true, 4)
+            | bit(ScrollPane::LoopRows, false, 5)
+            | bit(ScrollPane::Pads, true, 6)
     }
 
     /// Horizontal scroll view with an overlay scrollbar when the child is wider than the pane.
@@ -67,6 +66,38 @@ impl DrumMachine {
     /// Vertical scroll view with an overlay scrollbar when the child is taller than the pane.
     pub(super) fn scroll_y(&self, id: &'static str, pane: ScrollPane, cx: &mut Context<Self>, child: impl IntoElement) -> Div {
         self.scroll_pane(id, pane, true, cx, child)
+    }
+
+    /// A view that scrolls both ways, with an overlay scrollbar on each axis that overflows. It fills a height-bounded parent.
+    /// Shift+wheel (or a sideways trackpad swipe) scrolls sideways; a plain wheel scrolls sideways too when only that axis overflows.
+    pub(super) fn scroll_xy(&self, id: &'static str, pane: ScrollPane, cx: &mut Context<Self>, child: impl IntoElement) -> Div {
+        let handle = self.scroll_handle(pane).clone();
+        let view = div().id(id).size_full().overflow_scroll().track_scroll(&handle).child(child);
+        let mut pane_el = div()
+            .relative()
+            .size_full()
+            .on_scroll(cx.listener(move |this, ev: &ScrollEvent, window, cx| {
+                let h = this.scroll_handle(pane);
+                let max = h.max_offset();
+                let d = ev.delta.pixel_delta(window.line_height());
+                if f32::from(max.y) > 0.5 || f32::from(max.x) <= 0.5 || f32::from(d.x) != 0.0 {
+                    return;
+                }
+                let mut off = h.offset();
+                let x = (f32::from(off.x) + f32::from(d.y)).clamp(-f32::from(max.x), 0.0);
+                if x != f32::from(off.x) {
+                    off.x = px(x);
+                    h.set_offset(off);
+                    cx.notify();
+                }
+            }))
+            .child(view);
+        for vertical in [false, true] {
+            if let Some(bar) = self.scroll_bar(id, pane, vertical, cx) {
+                pane_el = pane_el.child(bar);
+            }
+        }
+        pane_el
     }
 
     fn scroll_pane(&self, id: &'static str, pane: ScrollPane, vertical: bool, cx: &mut Context<Self>, child: impl IntoElement) -> Div {
@@ -96,14 +127,14 @@ impl DrumMachine {
         let scroll = if vertical { -f32::from(handle.offset().y) } else { -f32::from(handle.offset().x) };
         let t = (scroll / max * range).clamp(0.0, range);
         let track = if vertical {
-            div().id(format!("{id}-track")).absolute().top_0().bottom_0().right_0().w(px(BAR))
+            div().id(format!("{id}-y-track")).absolute().top_0().bottom_0().right_0().w(px(BAR))
         } else {
-            div().id(format!("{id}-track")).absolute().left_0().right_0().bottom_0().h(px(BAR))
+            div().id(format!("{id}-x-track")).absolute().left_0().right_0().bottom_0().h(px(BAR))
         };
         let thumb_el = if vertical {
-            div().id(format!("{id}-thumb")).absolute().top(px(t)).right_0().w(px(BAR)).h(px(thumb))
+            div().id(format!("{id}-y-thumb")).absolute().top(px(t)).right_0().w(px(BAR)).h(px(thumb))
         } else {
-            div().id(format!("{id}-thumb")).absolute().left(px(t)).bottom_0().h(px(BAR)).w(px(thumb))
+            div().id(format!("{id}-x-thumb")).absolute().left(px(t)).bottom_0().h(px(BAR)).w(px(thumb))
         };
         Some(
             track

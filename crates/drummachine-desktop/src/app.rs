@@ -12,9 +12,10 @@ use drummachine_desktop::layout::{bar_of_beat, beat_labels};
 use drummachine_desktop::session::{Command, Field, RecState, Session, View, number_text};
 use drummachine_desktop::window::{Edge, controls_for};
 use gpui::{
-    App, Bounds, Context, CursorStyle, Div, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge, ScrollHandle, SharedString,
-    Stateful, Styled, Window, anchored, canvas, deferred, div, img, point, prelude::*, px, relative, rgb, size,
+    AnyElement, App, Bounds, Context, CursorStyle, Div, FocusHandle, Focusable, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, PathPromptOptions, Render, ResizeEdge,
+    ScrollEvent, ScrollHandle, SharedString, Stateful, Styled, Window, anchored, canvas, deferred, div, img, point, prelude::*, px, relative, rgb,
+    size,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -36,6 +37,8 @@ const BAR: f32 = 32.0;
 const EDGE: f32 = 6.0;
 const CORNER: f32 = 12.0;
 const COLUMN: f32 = 132.0;
+/// The narrowest a loop strip cell gets; past that the cells scroll sideways.
+const STEP_MIN_PX: f32 = 10.0;
 
 // The colours are the shared SongNotes theme tokens (crates/songnotes-theme), named here for what they do in this window.
 use songnotes_theme as theme;
@@ -148,7 +151,6 @@ pub struct DrumMachine {
     loop_rows_scroll: ScrollHandle,
     bank_scroll: ScrollHandle,
     pads_scroll: ScrollHandle,
-    body_scroll: ScrollHandle,
     scroll_drag: Option<scroll::ScrollDrag>,
     overflow_sig: u8,
     /// The output watch's warning cell (muted, zero volume or a changed default output), when the device is watched.
@@ -205,7 +207,6 @@ impl DrumMachine {
             loop_rows_scroll: ScrollHandle::new(),
             bank_scroll: ScrollHandle::new(),
             pads_scroll: ScrollHandle::new(),
-            body_scroll: ScrollHandle::new(),
             scroll_drag: None,
             overflow_sig: 0,
             output_watch: None,
@@ -1201,8 +1202,16 @@ impl DrumMachine {
             .flatten()
             .map(|b| ((b % f64::from(beats)) / f64::from(beats)) as f32);
         let strip_h = self.session.loop_strip_height();
-        let rows_content_h = (s.pad_count() as f32 * drummachine_desktop::layout::STRIP_ROW_PITCH - 2.0).max(1.0);
-        let mut rows = div().id("loop-rows-list").flex().flex_col().gap(px(2.0)).w_full().h(px(rows_content_h)).flex_none();
+        let pitch = drummachine_desktop::layout::STRIP_ROW_PITCH;
+        let rows_content_h = (s.pad_count() as f32 * pitch - 2.0).max(1.0);
+        // The cells never get narrower than STEP_MIN_PX: a long loop scrolls sideways (the ruler, the clone buttons and the
+        // playhead move with it) while the pad names stay put and scroll only up and down with the rows.
+        let grid_min_w = steps as f32 * (STEP_MIN_PX + 1.0) + (steps / per_bar.max(1)) as f32 * 3.0;
+        let offset = self.loop_rows_scroll.offset();
+        let (sx, sy) = (f32::from(offset.x), f32::from(offset.y));
+        let label_w = self.session.loop_label_width();
+        let mut labels = div().absolute().top(px(sy)).left_0().w(px(label_w)).h(px(rows_content_h)).flex().flex_col().gap(px(2.0));
+        let mut rows = div().id("loop-rows-list").flex().flex_col().gap(px(2.0)).w_full().min_w(px(grid_min_w)).h(px(rows_content_h)).flex_none();
         for i in 0..s.pad_count() {
             let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
             for step in 0..steps {
@@ -1236,47 +1245,84 @@ impl DrumMachine {
                         ),
                 );
             }
-            rows = rows.child(
-                div()
-                    .h(px(drummachine_desktop::layout::STRIP_ROW_PITCH - 2.0))
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(self.label_column(i, s.pad_label(i).to_string(), cx))
-                    .child(cells),
+            labels = labels.child(div().h(px(pitch - 2.0)).flex_none().child(self.label_column(i, s.pad_label(i).to_string(), cx)));
+            rows = rows.child(div().h(px(pitch - 2.0)).flex_none().flex().flex_row().items_center().child(cells));
+        }
+        // Pieces over the cells (ruler, clone buttons, playhead) are as wide as the cells and slide with the rows' sideways scroll.
+        let slide = move |child: AnyElement| div().relative().left(px(sx)).w_full().min_w(px(grid_min_w)).child(child);
+        let body = div().relative().flex().flex_col();
+        // In the window's natural layout the rows give way (down to 48 px, still scrolling) when the window is too short for them.
+        let body = if fill.is_some() { body.flex_1() } else { body.flex_initial().min_h_0() };
+        let mut body = body.child(div().flex().flex_row().gap_2().child(self.label_spacer()).child(
+            div().flex_1().min_w_0().overflow_hidden().child(slide(self.seekable_ruler(SeekLane::Loop, self.ruler(beats), cx).into_any_element())),
+        ));
+        if selected.is_none() && beats.is_multiple_of(u32::from(drummachine_core::BEATS_PER_BAR)) {
+            body = body.child(
+                div().flex().flex_row().gap_2().mt(px(2.0)).child(self.label_spacer()).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(slide(self.clone_row(beats / u32::from(drummachine_core::BEATS_PER_BAR), cx).into_any_element())),
+                ),
             );
         }
-        let mut body = div().relative().flex().flex_col().flex_1().child(
-            div().flex().flex_row().gap_2().child(self.label_spacer()).child(div().flex_1().child(self.seekable_ruler(
-                SeekLane::Loop,
-                self.ruler(beats),
-                cx,
-            ))),
-        );
-        if selected.is_none() && beats.is_multiple_of(u32::from(drummachine_core::BEATS_PER_BAR)) {
-            body = body.child(self.clone_row(beats / u32::from(drummachine_core::BEATS_PER_BAR), cx));
-        }
-        let rows_box = if let Some(h) = fill {
-            let rows_h = (h - 96.0).max(48.0);
-            div().id("loop-rows").w_full().h(px(rows_h)).flex_none()
-        } else {
-            div().id("loop-rows").w_full().h(px(strip_h)).flex_none()
+        let rows_h = match fill {
+            Some(h) => (h - 96.0).max(48.0),
+            None => strip_h,
         };
-        body = body.child(rows_box.child(self.scroll_y("loop-rows-scroll", scroll::ScrollPane::LoopRows, cx, rows)));
+        // A wheel over the names scrolls the rows too.
+        let names = div()
+            .id("loop-labels")
+            .relative()
+            .w(px(label_w))
+            .flex_none()
+            .h_full()
+            .overflow_hidden()
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, window, cx| {
+                let d = ev.delta.pixel_delta(window.line_height());
+                let h = &this.loop_rows_scroll;
+                let max = f32::from(h.max_offset().y);
+                let mut off = h.offset();
+                let y = (f32::from(off.y) + f32::from(d.y)).clamp(-max, 0.0);
+                if y != f32::from(off.y) {
+                    off.y = px(y);
+                    h.set_offset(off);
+                    cx.notify();
+                }
+            }))
+            .child(labels);
+        let rows_box = div()
+            .id("loop-rows")
+            .w_full()
+            .h(px(rows_h))
+            .flex_shrink(1.0)
+            .min_h(px(48.0))
+            .flex()
+            .flex_row()
+            .gap_2()
+            .child(names)
+            .child(div().flex_1().min_w_0().h_full().child(self.scroll_xy("loop-rows-scroll", scroll::ScrollPane::LoopRows, cx, rows)));
+        body = body.child(rows_box);
         if let Some(f) = playhead {
-            // The playhead line sits over the cells, to the right of the label column.
+            // The playhead line sits over the cells, to the right of the label column, and slides with them.
             body = body.child(
-                div().absolute().top_0().bottom_0().left(px(self.session.loop_label_width() + 8.0)).right_0().child(self.playhead_at_frac(
-                    f,
-                    SeekLane::Loop,
-                    cx,
-                )),
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(label_w + 8.0))
+                    .right_0()
+                    .overflow_hidden()
+                    .child(slide(self.playhead_at_frac(f, SeekLane::Loop, cx).into_any_element()).h_full()),
             );
         }
         let mut strip = div().flex().flex_col().mx_3().p_2().rounded_md().bg(rgb(PANEL));
-        strip = if let Some(h) = fill { strip.h(px(h)).max_h(px(h)).w_full().flex_none().overflow_hidden() } else { strip.flex_none() };
+        strip = if let Some(h) = fill {
+            strip.h(px(h)).max_h(px(h)).w_full().flex_none().overflow_hidden()
+        } else {
+            strip.flex_initial().overflow_hidden().min_h(px(150.0))
+        };
         strip.child(steps_row).children(self.loop_backing_row(cx)).child(body).child(self.strip_handle(cx))
     }
 
@@ -1319,7 +1365,7 @@ impl DrumMachine {
                 ),
             );
         }
-        div().flex().flex_row().gap_2().mt(px(2.0)).child(self.label_spacer()).child(row)
+        row
     }
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
@@ -1820,7 +1866,9 @@ impl Focusable for DrumMachine {
 
 impl Render for DrumMachine {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut columns = div().id("columns-row").flex().flex_row().gap_2();
+        // As wide as its columns, so the pane knows how far it scrolls sideways.
+        let n = self.session.pad_count() as f32;
+        let mut columns = div().id("columns-row").flex().flex_row().gap_2().min_w(px(n * COLUMN + (n - 1.0).max(0.0) * 8.0));
         for i in 0..self.session.pad_count() {
             columns = columns.child(self.column(i, cx));
         }
@@ -1971,25 +2019,22 @@ impl Render for DrumMachine {
             .children(self.confirm_bar(cx))
             .children(self.tempo_bar(cx))
             .child(if self.show_arrangement { self.arrangement(cx).into_any_element() } else { self.timeline(cx).into_any_element() });
-        let pads = self.scroll_x("pads-scroll", scroll::ScrollPane::Pads, cx, columns);
+        // The pad columns (the instruments) scroll both ways inside their row: sideways past the window's width, and up and down
+        // when a column (a long plugin chain) is taller than the room left; the row keeps its natural height when it fits.
+        let pads = self.scroll_xy("pads-scroll", scroll::ScrollPane::Pads, cx, columns);
         let bank = self.bank_panel(cx);
-        let pads_row = div().px_3().flex().flex_row().gap_2().child(div().flex_1().min_w_0().child(pads)).child(bank);
+        let pads_row = div().px_3().flex().flex_row().gap_2().min_h_0().overflow_hidden().child(div().flex_1().min_w_0().child(pads)).child(bank);
         let status = div().flex_none().px_3().pb_2().text_sm().text_color(rgb(DIM)).child(if message.is_empty() {
             self.status.to_string()
         } else {
             format!("{message}   ·   {}", self.status)
         });
-        // Keep the default 1100x830 layout (and drive-app coordinates) unchanged: only when the
-        // window is short do pads and the loop strip share the remaining height so the strip
-        // stays on screen and its rows scroll.
+        // At the default 1100x890 everything fits at its natural height (the drive scripts' coordinates). A shorter window
+        // first squeezes the pad columns (down to 140 px) and the loop strip's rows (down to 48 px), both of which scroll; under
+        // 700 px the strip keeps a firm 160 px slot and the pads take the rest.
         let compact = f32::from(window.bounds().size.height) < 700.0;
         if compact {
-            let mid = div().flex_1().min_h(px(80.0)).min_h_0().overflow_hidden().child(self.scroll_y(
-                "body-scroll",
-                scroll::ScrollPane::Body,
-                cx,
-                pads_row,
-            ));
+            let mid = div().flex_1().min_h(px(80.0)).min_h_0().overflow_hidden().flex().flex_col().child(pads_row.flex_1());
             // A firm height so the strip cannot be squeezed off the screen; the rows scroll inside it.
             root = root.child(
                 div()
@@ -2007,7 +2052,11 @@ impl Render for DrumMachine {
                     .child(self.loop_strip(cx, Some(160.0))),
             );
         } else {
-            root = root.child(pads_row.flex_none()).children(self.conflict_bar(cx)).children(self.panel_view(cx)).child(self.loop_strip(cx, None));
+            root = root
+                .child(pads_row.flex_initial().min_h(px(140.0)))
+                .children(self.conflict_bar(cx))
+                .children(self.panel_view(cx))
+                .child(self.loop_strip(cx, None));
         }
         root = root.child(status);
         if !window.is_maximized() {
