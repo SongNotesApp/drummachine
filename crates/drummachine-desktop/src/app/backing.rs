@@ -41,6 +41,8 @@ impl DrumMachine {
         if self.session.typed(Field::BackingStart).is_none() {
             start = start.border_1().border_color(rgb(super::RULE)).bg(rgb(super::FIELD));
         }
+        let found = self.session.last_found_tempo().filter(|(f, _)| *f == format!("{}.wav", b.name)).map(|(_, bpm)| bpm);
+        let detect_label = found.map_or("Detect BPM".to_string(), |bpm| format!("{} BPM \u{21bb}", number_text(bpm)));
         let exporting = b.export;
         let muted = b.muted;
         Some(
@@ -84,6 +86,15 @@ impl DrumMachine {
                     .text_xs()
                     .py(px(0.0))
                     .tooltip(|_, cx| cx.new(|_| Tip("Start the track 10 ms later".into())).into()),
+                )
+                .child(
+                    self.button("backing-detect", detect_label, false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.detect_backing_tempo();
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| cx.new(|_| Tip("Find the track's tempo again and show it, even after the notice was closed".into())).into()),
                 )
                 .child(
                     self.button(

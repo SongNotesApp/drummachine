@@ -94,7 +94,8 @@ impl Session {
             if shown { ": Play plays it with the arrangement" } else { " (plays in the Arrangement and Song views)" }
         );
         self.message = Some(loaded.clone());
-        self.offer_tempo_from(&file, &bytes);
+        self.tempo_notice = None; // it was about the old track
+        self.ask_tempo_from(&file, &bytes);
         // the tempo's outcome, when there is one, goes after it
         if let Some(tempo) = self.message.take_if(|m| *m != loaded) {
             self.message = Some(format!("Backing track {name} loaded. {tempo}"));

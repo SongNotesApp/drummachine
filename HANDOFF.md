@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-04: Replace finds the tempo again; Detect BPM buttons
+
+- Report: "the bpm analyzer works the first time … it doesn't analyze if you replace and there's no way to force it to". There was no cache or guard: Replace and a pad's Load already ran detection (tests now prove it), but a track whose beat came out under 15% sure said nothing at all, which looks like no analysis.
+- Now: a backing track (load or Replace) always reports: any tempo found is shown in the notice however unsure (not applied under 40%), else "No beat found in X" or "X is too short". New **Detect BPM** button in the backing controls (shows "128 BPM ↻" once found) and a **BPM** button on each pad with a sound run detection on demand and bring the notice back even after it was closed; a Detect that finds nothing leaves the current notice alone. Pad imports keep the quiet rule (no notice for a drum hit).
+- Checked: 4 new session tests (replace backing, replace pad sound, Detect after close, no beat / too short), `drive-backing.sh` (close, Detect, Replace with a 140 BPM track, pad BPM).
+
 ## 2026-12-04: everything in a project saves (audit)
 
 - Report: "the timeline wasn't saved". It was: the arrangement is on its own tab next to Timeline. His saved file has its 13 clips and 4 saved loops. No tab changes made.

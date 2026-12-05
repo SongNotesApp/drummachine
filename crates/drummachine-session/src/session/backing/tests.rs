@@ -216,3 +216,47 @@ fn a_whole_project_made_in_the_session_comes_back_from_save_and_open() {
     assert_eq!(other.session.bpm(), 123.45);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn replacing_the_track_looks_for_the_new_tempo() {
+    let dir = temp_dir("replace");
+    let mut r = rig();
+    r.session.load_backing_file(&write(&dir, "First 128.wav", &beat_wav(128.0, 48))).unwrap();
+    assert_eq!(r.session.bpm(), 128.0);
+    r.session.dismiss_tempo_notice();
+    r.session.load_backing_file(&write(&dir, "Second 140.wav", &beat_wav(140.0, 56))).unwrap();
+    assert_eq!(r.session.bpm(), 140.0, "the new track's tempo");
+    assert_eq!(r.session.tempo_notice().map(|n| n.file.as_str()), Some("Second 140.wav"));
+    assert_eq!(r.session.backing().unwrap().name, "Second 140");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn detect_bpm_shows_the_notice_again_after_it_was_closed() {
+    let dir = temp_dir("detect");
+    let mut r = rig();
+    assert!(r.session.detect_backing_tempo().is_err(), "no track yet");
+    r.session.load_backing_file(&write(&dir, "Jam 128.wav", &beat_wav(128.0, 48))).unwrap();
+    r.session.dismiss_tempo_notice();
+    assert!(r.session.set_bpm(100.0).is_ok());
+    r.session.detect_backing_tempo().unwrap();
+    let n = r.session.tempo_notice().expect("the notice is back").clone();
+    assert_eq!((n.file.as_str(), n.bpm, n.previous), ("Jam 128.wav", 128.0, 100.0));
+    assert_eq!(r.session.bpm(), 128.0, "a clear beat is applied, as on import");
+    assert_eq!(r.session.last_found_tempo(), Some(("Jam 128.wav", 128.0)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_track_with_no_beat_says_so_instead_of_nothing() {
+    let dir = temp_dir("nobeat");
+    let mut r = rig();
+    let short = Waveform::new(22_050, 1, vec![0.1f32; 11_025]).unwrap().to_wav(WavFormat::Pcm16);
+    r.session.load_backing_file(&write(&dir, "Blip.wav", &short)).unwrap();
+    assert!(r.session.message().unwrap().contains("too short to find a tempo"), "{:?}", r.session.message());
+    let silence = Waveform::new(22_050, 1, vec![0.0f32; 22_050 * 6]).unwrap().to_wav(WavFormat::Pcm16);
+    r.session.load_backing_file(&write(&dir, "Hush.wav", &silence)).unwrap();
+    assert!(r.session.message().unwrap().contains("No beat found in Hush.wav"), "{:?}", r.session.message());
+    assert_eq!(r.session.bpm(), 100.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -175,3 +175,25 @@ fn the_notice_goes_with_the_project_and_can_be_dismissed() {
     assert!(r.session.tempo_notice().is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn replacing_a_pad_sound_looks_for_the_new_tempo_and_bpm_asks_again() {
+    let dir = temp_dir("pad-replace");
+    let mut r = rig();
+    r.session.load_sound_file(0, &write(&dir, "a.wav", &beat_wav(124.0, 40, 0.0))).unwrap();
+    assert_eq!(r.session.bpm(), 124.0);
+    r.session.dismiss_tempo_notice();
+    r.session.load_sound_file(0, &write(&dir, "b.wav", &beat_wav(96.0, 32, 0.0))).unwrap();
+    assert_eq!(r.session.bpm(), 96.0, "the replacing sound's tempo");
+    r.session.dismiss_tempo_notice();
+    r.session.revert_notice_tempo().unwrap();
+    assert!(r.session.set_bpm(100.0).is_ok());
+    r.session.detect_pad_tempo(0).unwrap();
+    assert_eq!(r.session.tempo_notice().map(|n| n.bpm), Some(96.0), "BPM shows the notice again");
+    assert_eq!(r.session.bpm(), 96.0);
+    // a pad with no sound
+    let empty = r.session.pad_count();
+    r.session.add_pad(None).unwrap();
+    assert!(r.session.detect_pad_tempo(empty).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

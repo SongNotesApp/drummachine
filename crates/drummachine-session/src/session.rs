@@ -117,6 +117,8 @@ pub struct Session {
     history: Vec<history::Snapshot>,
     /// What the last imported WAV with a beat said its tempo is (see `tempo_import`).
     tempo_notice: Option<TempoNotice>,
+    /// The last tempo detection found: the file and the BPM.
+    last_found: Option<(String, f64)>,
     /// The backing track's length and waveform, kept while its audio is the same (see `backing`).
     backing_cache: std::cell::RefCell<Option<(drummachine_core::ContentRef, std::rc::Rc<BackingInfo>)>>,
 }
@@ -172,6 +174,7 @@ impl Session {
             read_only: None,
             history: Vec::new(),
             tempo_notice: None,
+            last_found: None,
             backing_cache: std::cell::RefCell::new(None),
         }
     }

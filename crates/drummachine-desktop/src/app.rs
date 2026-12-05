@@ -867,6 +867,14 @@ impl DrumMachine {
                         })
                         .text_xs(),
                     )
+                    .children((!peaks.is_empty()).then(|| {
+                        self.button(("bpm", i), "BPM", false, BUTTON_ON, cx, move |t, _| {
+                            let r = t.session.detect_pad_tempo(i);
+                            t.session.note(r);
+                        })
+                        .text_xs()
+                        .tooltip(|_, cx| cx.new(|_| Tip("Find this sound's tempo and show it (Use sets the song to it)".into())).into())
+                    }))
                     .child(
                         self.button(("follow", i), "Follow tempo", self.session.pad_follows(i), BUTTON_ON, cx, move |t, _| {
                             let r = t.session.toggle_follow(i);

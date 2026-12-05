@@ -35,16 +35,42 @@ impl Session {
         self.tempo_notice.as_ref().is_some_and(|n| (self.project.tempo.bpm - n.bpm).abs() < 1e-9)
     }
 
-    /// Looks for a beat in the WAV `bytes` of `file` and acts on it: sets the tempo when it is clear, offers it when it is not.
+    /// Looks for a beat in the WAV `bytes` of `file` and acts on it: sets the tempo when it is clear, offers it when it is not, and
+    /// says nothing for a pad sound with no beat to speak of (a drum hit).
     pub(super) fn offer_tempo_from(&mut self, file: &str, bytes: &[u8]) {
-        self.tempo_notice = None;
+        self.find_tempo(file, bytes, false);
+    }
+
+    /// Like [`Session::offer_tempo_from`], for when the user asked (Detect BPM, or a backing track, which is loaded for its beat):
+    /// any tempo found is shown, however unsure, and finding none is said.
+    pub(super) fn ask_tempo_from(&mut self, file: &str, bytes: &[u8]) {
+        self.find_tempo(file, bytes, true);
+    }
+
+    fn find_tempo(&mut self, file: &str, bytes: &[u8], asked: bool) {
+        // a new sound's notice replaces the old one; a Detect that finds nothing leaves the notice there is
+        if !asked {
+            self.tempo_notice = None;
+        }
         if self.read_only.is_some() {
             return;
         }
-        let Some(found) = Waveform::from_wav(bytes).ok().and_then(|w| tempo::detect(&w)).filter(|f| f.confidence >= WORTH_OFFERING) else {
+        let wave = Waveform::from_wav(bytes).ok();
+        let floor = if asked { 0.0 } else { WORTH_OFFERING };
+        let Some(found) = wave.as_ref().and_then(tempo::detect).filter(|f| f.confidence >= floor && f.bpm.is_finite()) else {
+            if asked {
+                self.message = Some(match wave {
+                    Some(w) if w.duration_secs() < tempo::MIN_SECS => {
+                        format!("{file} is too short to find a tempo in (under {} s)", super::number_text(tempo::MIN_SECS))
+                    }
+                    _ => format!("No beat found in {file}: the tempo stays {}", super::number_text(self.project.tempo.bpm)),
+                });
+            }
             return;
         };
+        self.tempo_notice = None;
         let bpm = tempo::round_bpm(found.bpm);
+        self.last_found = Some((file.to_string(), bpm));
         let previous = self.project.tempo.bpm;
         self.tempo_notice = Some(TempoNotice { file: file.to_string(), bpm, confidence: found.confidence, previous });
         if found.confidence < CONFIDENT {
@@ -84,6 +110,35 @@ impl Session {
         let Some(previous) = self.tempo_notice.as_ref().map(|n| n.previous) else { return Ok(()) };
         self.set_tempo_from_notice(previous)?;
         self.message = Some(format!("Tempo back to {} BPM", super::number_text(previous)));
+        Ok(())
+    }
+
+    /// The last tempo detection found, with the file it came from (what the Detect BPM buttons show).
+    pub fn last_found_tempo(&self) -> Option<(&str, f64)> {
+        self.last_found.as_ref().map(|(f, b)| (f.as_str(), *b))
+    }
+
+    /// Looks for the backing track's tempo again and shows the notice, even if it was closed.
+    pub fn detect_backing_tempo(&mut self) -> Result<(), CoreError> {
+        let b = self.project.backing.as_ref().ok_or_else(|| CoreError::Invalid("there is no backing track".into()))?;
+        let (file, source) = (format!("{}.wav", b.name), b.source);
+        let bytes = self.store.get(&source)?;
+        self.ask_tempo_from(&file, &bytes);
+        Ok(())
+    }
+
+    /// Looks for the tempo of pad `pad`'s sound and shows the notice.
+    pub fn detect_pad_tempo(&mut self, pad: usize) -> Result<(), CoreError> {
+        let inst = self
+            .project
+            .keys
+            .get(pad)
+            .and_then(|k| k.instrument)
+            .and_then(|i| self.project.instrument(i))
+            .ok_or_else(|| CoreError::Invalid(format!("pad {} has no sound", pad + 1)))?;
+        let (file, source) = (inst.name.clone(), inst.source);
+        let bytes = self.store.get(&source)?;
+        self.ask_tempo_from(&file, &bytes);
         Ok(())
     }
 
