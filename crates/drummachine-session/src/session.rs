@@ -61,6 +61,8 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Save,
+    /// Save under a new folder (Ctrl+Shift+S).
+    SaveAs,
     Open,
     New,
     Export,
@@ -425,6 +427,7 @@ impl Session {
                 return None;
             }
             return match key {
+                "s" if mods.shift => Some(Command::SaveAs),
                 "s" => Some(Command::Save),
                 "o" => Some(Command::Open),
                 "n" => Some(Command::New),

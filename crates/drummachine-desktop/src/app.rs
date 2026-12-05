@@ -93,6 +93,7 @@ enum Menu {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Confirm {
     New,
+    Open,
     ClearArrangement,
     ClearBank,
     ClearLoop,
@@ -146,8 +147,10 @@ pub struct DrumMachine {
     clip_sel: Option<usize>,
     /// The lane panel shows the arrangement instead of the timeline of passes.
     show_arrangement: bool,
-    /// A confirm dialog: New, or clearing the arrangement or the loop bank.
+    /// A confirm dialog: New or Open over unsaved changes, or clearing the arrangement or the loop bank.
     confirm: Option<Confirm>,
+    /// The folder of the last file dialog's pick; the next dialog starts there.
+    last_dir: Option<PathBuf>,
     /// Drag of the arrangement lane height: pointer y and the height where it began.
     arrangement_drag: Option<(f32, f32)>,
     /// Drag of the loop-strip pad-label column width: pointer x and the width where it began.
@@ -212,6 +215,7 @@ impl DrumMachine {
             clip_sel: None,
             show_arrangement: false,
             confirm: None,
+            last_dir: None,
             arrangement_drag: None,
             label_drag: None,
             playhead_drag: None,
@@ -321,13 +325,31 @@ impl DrumMachine {
 
     // ---- dialogs -----------------------------------------------------------------------------------------------------------
 
+    /// Where a file dialog starts: the folder of the last pick, else beside the open project, else home.
     fn start_dir(&self) -> PathBuf {
-        self.session
-            .folder()
-            .and_then(|f| f.parent())
-            .map(PathBuf::from)
+        self.last_dir
+            .clone()
+            .or_else(|| self.session.folder().and_then(|f| f.parent()).map(PathBuf::from))
             .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("/"))
+    }
+
+    /// Runs a dialog's answer: the next dialog starts in the folder of what was picked, and a dialog that could not open (no file
+    /// chooser portal, for one) says so instead of doing nothing.
+    fn dialog_answer(
+        &mut self,
+        answer: Result<Option<PathBuf>, String>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
+        match answer {
+            Ok(Some(path)) => {
+                self.last_dir = path.parent().map(PathBuf::from);
+                then(self, path, cx);
+            }
+            Ok(None) => {}
+            Err(e) => self.session.set_message(format!("The file dialog did not open: {e}")),
+        }
     }
 
     fn pick_paths(
@@ -339,15 +361,13 @@ impl DrumMachine {
     ) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files, directories: !files, multiple: false, prompt: Some(prompt.into()) });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                this.update(cx, |this, cx| {
-                    then(this, path, cx);
-                    cx.notify();
-                })
-                .ok();
-            }
+            let Ok(answer) = rx.await else { return };
+            let answer = answer.map(|paths| paths.and_then(|p| p.into_iter().next())).map_err(|e| e.to_string());
+            this.update(cx, |this, cx| {
+                this.dialog_answer(answer, then, cx);
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -355,39 +375,62 @@ impl DrumMachine {
     fn pick_new_path(&mut self, name: &str, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static) {
         let rx = cx.prompt_for_new_path(&self.start_dir(), Some(name));
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(path))) = rx.await {
-                this.update(cx, |this, cx| {
-                    then(this, path, cx);
-                    cx.notify();
-                })
-                .ok();
-            }
+            let Ok(answer) = rx.await else { return };
+            let answer = answer.map_err(|e| e.to_string());
+            this.update(cx, |this, cx| {
+                this.dialog_answer(answer, then, cx);
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
 
+    /// Open: asks first when the project has unsaved changes, then picks a project folder.
     fn open_project(&mut self, cx: &mut Context<Self>) {
+        if self.session.is_dirty() {
+            self.confirm = Some(Confirm::Open);
+        } else {
+            self.pick_project(cx);
+        }
+    }
+
+    fn pick_project(&mut self, cx: &mut Context<Self>) {
         self.pick_paths(false, "Open a project folder", cx, |this, path, _| {
             let r = this.session.open(&path);
             this.session.note(r);
             this.panel = None;
+            this.clip_sel = None;
         });
     }
 
+    /// Save: into the project's folder, or through Save as the first time.
     fn save_project(&mut self, cx: &mut Context<Self>) {
         if self.session.folder().is_some() {
             let r = self.session.save();
             self.session.note(r);
         } else {
-            self.pick_new_path("beat", cx, |this, path, _| {
-                let r = this.session.save_as(&path);
-                this.session.note(r);
-            });
+            self.save_project_as(cx);
         }
     }
 
+    /// Save as: always asks for the project folder's place and name; later saves go there.
+    fn save_project_as(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .session
+            .folder()
+            .and_then(|f| f.file_name())
+            .map_or_else(|| self.session.project().name.clone(), |n| n.to_string_lossy().into_owned());
+        let name = if name.trim().is_empty() { "beat".to_string() } else { name };
+        self.pick_new_path(&name, cx, |this, path, _| {
+            let r = this.session.save_as(&path);
+            this.session.note(r);
+        });
+    }
+
     fn export_mix(&mut self, cx: &mut Context<Self>) {
-        let name = format!("mix.{}", self.session.export_format().extension());
+        let stem = self.session.folder().and_then(|f| f.file_name()).map_or_else(|| "mix".to_string(), |n| n.to_string_lossy().into_owned());
+        let name = format!("{stem}.{}", self.session.export_format().extension());
         self.pick_new_path(&name, cx, |this, path, _| {
             let r = this.session.export_mix(&path);
             this.session.note(r);
@@ -460,6 +503,7 @@ impl DrumMachine {
     fn run(&mut self, command: Command, cx: &mut Context<Self>) {
         match command {
             Command::Save => self.save_project(cx),
+            Command::SaveAs => self.save_project_as(cx),
             Command::Open => self.open_project(cx),
             Command::New => self.ask_new_project(),
             Command::Export => self.export_mix(cx),
@@ -715,6 +759,7 @@ impl DrumMachine {
             self.button("file-new", "New", false, BUTTON_ON, cx, |t, _| t.ask_new_project()).into_any_element(),
             self.button("file-open", "Open", false, BUTTON_ON, cx, |t, cx| t.open_project(cx)).into_any_element(),
             self.button("file-save", "Save", false, BUTTON_ON, cx, |t, cx| t.save_project(cx)).into_any_element(),
+            self.button("file-save-as", "Save as", false, BUTTON_ON, cx, |t, cx| t.save_project_as(cx)).into_any_element(),
             self.button("file-export", format!("Export {}", self.session.export_format().label()), false, BUTTON_ON, cx, |t, cx| t.export_mix(cx))
                 .into_any_element(),
             self.dropdown(
@@ -1566,12 +1611,16 @@ impl DrumMachine {
         }
     }
 
-    fn run_confirm(&mut self, yes: bool) {
+    fn run_confirm(&mut self, yes: bool, cx: &mut Context<Self>) {
         let Some(kind) = self.confirm.take() else { return };
         if !yes {
             return;
         }
         let r = match kind {
+            Confirm::Open => {
+                self.pick_project(cx);
+                return;
+            }
             Confirm::New => {
                 self.panel = None;
                 self.clip_sel = None;
@@ -1589,6 +1638,7 @@ impl DrumMachine {
         let kind = self.confirm?;
         let (title, yes, id) = match kind {
             Confirm::New => ("The project has unsaved changes. Start a new one anyway?", "Start new", "confirm-new"),
+            Confirm::Open => ("The project has unsaved changes. Open another anyway?", "Open", "confirm-open"),
             Confirm::ClearArrangement => {
                 ("Clear every clip from the arrangement? Undo brings them back.", "Clear arrangement", "confirm-clear-arrangement")
             }
@@ -1616,8 +1666,8 @@ impl DrumMachine {
                 .rounded_md()
                 .bg(rgb(WARN_BG))
                 .child(div().flex_1().text_sm().text_color(rgb(TEXT)).child(title.to_string()))
-                .child(self.button("confirm-cancel", "Cancel", false, BUTTON_ON, cx, |t, _| t.run_confirm(false)))
-                .child(self.button(id, yes, false, BUTTON_ON, cx, |t, _| t.run_confirm(true))),
+                .child(self.button("confirm-cancel", "Cancel", false, BUTTON_ON, cx, |t, cx| t.run_confirm(false, cx)))
+                .child(self.button(id, yes, false, BUTTON_ON, cx, |t, cx| t.run_confirm(true, cx))),
         )
     }
 

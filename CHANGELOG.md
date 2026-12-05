@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Phone app: Open project…, and Save project… and Export go through the system file picker. A project travels as one `.songnotes` file (a zip of `project.json` and its audio); Open asks first and offers Save first, because the opened file replaces the project. Export mix and a pad's Export sound ask where the WAV goes.
+- Desktop: Save as (button and Ctrl+Shift+S). Open asks first when the project has unsaved changes. File dialogs start in the folder of the last pick, Export suggests the project's name, and a dialog that cannot open says so in the status line.
+
 ## [1.2.0] - 2026-12-05
 
 ### Added

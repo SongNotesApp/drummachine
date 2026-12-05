@@ -2,6 +2,14 @@
 
 Running notes, newest first.
 
+## 2026-12-05: file pickers for Save, Export and Open
+
+- Ask: "Both save and export should pop up a file picker for where I want them saved" and "There's no load or open". The desktop already had dialogs for Open, Save and Export; the phone app had none (Save wrote the app's private folder, Export wrote `mix.wav` there, out of reach) and no Open.
+- `drummachine-core::bundle`: a project as one `.songnotes` file, a zip (crate `zip`, deflate through zlib-rs, WAVs stored) of `project.json` and `audio/<hash>.wav`. Unpacking checks the rules and every audio hash before writing anything, and reads only the names it expects. `Session::{bundle, open_bundle}`; `open_bundle` opens from `<dir>.incoming`, then swaps it in for the app's project folder.
+- Bridge: `project_file`, `open_project_file(bytes, name)`, `export_bytes(pad)`, `suggested_file_name`, `show_message`. Phone (`lib/files.dart`, `file_picker` 13): Save project… writes the bundle through the save picker and saves the app's own copy; Open project… asks (Cancel, Save first, Open), picks any file (phones know no MIME type for `.songnotes`) and the engine refuses what is not one; Export mix and Export sound write WAVs through the save picker. The picker pauses the app, which still autosaves.
+- Desktop: Save as (button, Ctrl+Shift+S, `Command::SaveAs`); Open confirms over unsaved changes (`Confirm::Open`); dialogs start in the last pick's folder (GPUI's folder dialog takes no start folder, so Open still starts where GTK chooses); Export suggests `<project folder>.<ext>`; a dialog error shows in the status line instead of nothing.
+- Checked: bundle tests (round trip, changed audio, junk), a session test (open over an existing app folder, junk changes nothing), the shortcut test, 2 widget tests (save, export, open, Save first, cancels), and `DRIVER=drive-files.sh scripts/virtual/run-app.sh OUT` (8/8: real GTK portal dialogs in the private session, Save, Export, Save again, Save as, Open dialog, cancel, the ask over unsaved changes). Not checked on a phone: the Android and iOS pickers need a device build.
+
 ## 2026-12-05: store screenshots, and the iOS fixes they needed
 
 - `scripts/store-shots/` (see its README): Play phone, 7-inch and 10-inch sets from the headless emulator, App Store 6.9-inch iPhone and 13-inch iPad sets from the iOS Simulator, captioned versions, feature graphic and icon, in fastlane's layout. Raw captures are in `store-shots/raw/`.
