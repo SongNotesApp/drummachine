@@ -2170,3 +2170,53 @@ fn a_point_and_a_minus_go_only_where_the_field_takes_them_and_words_jump() {
     r.tap("-");
     assert!(r.session.typing().unwrap().1.contains("-two"), "a name takes a hyphen at the caret");
 }
+
+#[test]
+fn compare_lines_another_loop_up_in_time_for_notation_only() {
+    use drummachine_core::quantize::Grid;
+    let mut r = rig(false);
+    // the strip: 4 beats at 1/16 (starter); Loop A has pad 0 on step 0 only
+    r.session.set_bars(1).unwrap();
+    let empty = r.session.save_loop("Empty").unwrap();
+    r.session.clear_loop_strip().unwrap();
+    r.session.toggle_step(0, 0).unwrap();
+    let a = r.session.save_loop("A").unwrap();
+    // a half-bar-shifted 2-beat loop on a 1/8 grid: pad 1 on its step 1 (tick 480) — compare it against a 4-beat strip
+    r.session.set_bars(1).unwrap();
+    r.session.set_resolution(Grid::Eighth).unwrap();
+    r.session.clear_loop_strip().unwrap();
+    r.session.toggle_step(1, 1).unwrap();
+    let b = r.session.save_loop("B").unwrap();
+    r.session.set_resolution(Grid::Sixteenth).unwrap();
+    let before = r.session.project().clone();
+    assert!(r.session.compare_target().is_none());
+    assert!(!r.session.compare_lit(0, 0, 4));
+    r.session.set_compare(Some(a)).unwrap();
+    assert!(r.session.compare_lit(0, 0, 4), "A's hit on step 0 shows on the strip's step 0");
+    assert!(!r.session.compare_lit(0, 1, 4));
+    assert!(!r.session.compare_lit(1, 0, 4));
+    assert_eq!(r.session.compare_pads(), vec![0]);
+    // another division: B is on 1/8 (2 a beat), its hit at tick 480 is the strip's 1/16 cell 2 and B's own cell 1
+    r.session.set_compare(Some(b)).unwrap();
+    assert!(r.session.compare_lit(1, 2, 4));
+    assert!(!r.session.compare_lit(1, 1, 4));
+    assert!(r.session.compare_lit(1, 1, 2), "in B's own division it is cell 1");
+    assert_eq!(r.session.compare_cells(), Some((8, 2)));
+    // a longer strip repeats the shorter loop
+    r.session.set_bars(2).unwrap();
+    assert!(r.session.compare_lit(1, 2 + 16, 4), "tiled into the second bar");
+    assert_eq!(r.session.compare_cells(), Some((16, 2)));
+    r.session.set_bars(1).unwrap();
+    let stripped = r.session.project().clone();
+    // nothing was edited or placed, and the choice is not an undo step
+    r.session.set_compare(Some(empty)).unwrap();
+    r.session.set_compare_separate(true);
+    assert!(r.session.compare_separate());
+    assert_eq!(r.session.project(), &stripped);
+    assert_eq!(before.arrangement, stripped.arrangement);
+    // a loop that leaves the bank ends the comparison
+    r.session.delete_saved(empty).unwrap();
+    assert!(r.session.compare_target().is_none());
+    assert!(r.session.set_compare(Some(empty)).is_err());
+    r.session.set_compare(None).unwrap();
+}

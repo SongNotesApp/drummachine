@@ -7,6 +7,7 @@
 mod audition;
 mod backing;
 mod bank;
+mod compare;
 mod follow;
 mod history;
 mod loop_range;
@@ -126,6 +127,9 @@ pub struct Session {
     last_found: Option<(String, f64)>,
     /// The backing track under the loop strip: on, repeating, and the song beat it starts from (see `under_loop`).
     loop_backing: bool,
+    /// The bank loop shown against the loop strip, for notation only, and whether it has a strip of its own (see `compare`).
+    compare: Option<drummachine_core::bank::SavedId>,
+    compare_separate: bool,
     loop_backing_repeat: bool,
     song_beat: f64,
     /// The backing track's length and waveform, kept while its audio is the same (see `backing`).
@@ -187,6 +191,8 @@ impl Session {
             last_found: None,
             loop_backing: true,
             loop_backing_repeat: false,
+            compare: None,
+            compare_separate: false,
             song_beat: 0.0,
             backing_cache: std::cell::RefCell::new(None),
         }

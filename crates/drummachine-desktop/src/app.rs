@@ -60,6 +60,9 @@ const LINE: u32 = theme::LINE;
 const RULE: u32 = theme::RULE;
 const STEP_ON: u32 = theme::LIT;
 const STEP_OFF: u32 = theme::STEP_OFF;
+/// The Compare loop's ghost: a dim fill for a cell only it has, a bar along the bottom where both have a hit.
+const GHOST_BG: u32 = 0x0C4A5C;
+const GHOST_MARK: u32 = theme::TEAL_BLUE;
 /// Off steps of every other beat, so beats read apart at 32 steps a bar.
 const STEP_OFF_ALT: u32 = theme::STEP_OFF_ALT;
 const PLAYHEAD: u32 = theme::PLAYHEAD;
@@ -82,6 +85,8 @@ enum Menu {
     Pass,
     /// The starter-kit sounds for a new pad.
     Stock,
+    /// The loop strip's Compare picker (a bank loop shown for notation only).
+    Compare,
 }
 
 /// An in-window confirm: the current project or a list is about to be thrown away.
@@ -1216,6 +1221,39 @@ impl DrumMachine {
                 )
                 .text_xs(),
             );
+        // Compare: another bank loop for notation only (a faint ghost on the cells, or a read-only strip of its own).
+        let compare_name = s.compare_target().map(|c| c.name.clone());
+        let ghost = compare_name.is_some() && !s.compare_separate();
+        steps_row = steps_row.child(div().w(px(12.0))).child(div().text_xs().text_color(rgb(DIM)).child("Compare")).child(
+            self.dropdown(
+                "compare-pick",
+                Menu::Compare,
+                compare_name.clone().unwrap_or_else(|| "Off".to_string()),
+                std::iter::once(("Off".to_string(), compare_name.is_none()))
+                    .chain(s.bank().iter().map(|b| (b.name.clone(), Some(b.id) == s.compare_target().map(|c| c.id))))
+                    .collect(),
+                cx,
+                |t, i| {
+                    let id = (i > 0).then(|| t.session.bank().get(i - 1).map(|b| b.id)).flatten();
+                    let r = t.session.set_compare(id);
+                    t.session.note(r);
+                },
+            )
+            .text_xs(),
+        );
+        if compare_name.is_some() {
+            steps_row = steps_row.child(
+                self.button("compare-separate", "Own strip", s.compare_separate(), BUTTON_ON, cx, |t, _| {
+                    let on = !t.session.compare_separate();
+                    t.session.set_compare_separate(on);
+                })
+                .text_xs()
+                .tooltip(|_, cx| {
+                    cx.new(|_| Tip("Show the compared loop as its own read-only strip under the cells instead of a ghost over them. Nothing is placed and it is not heard".into()))
+                        .into()
+                }),
+            );
+        }
         let playhead = (selected.is_some() || s.view() == View::Loop)
             .then(|| s.playhead_beats())
             .flatten()
@@ -1235,6 +1273,7 @@ impl DrumMachine {
             let mut cells = div().flex().flex_row().flex_1().gap(px(1.0));
             for step in 0..steps {
                 let on = s.strip_is_on(i, step);
+                let ghosted = ghost && s.compare_lit(i, step, loop_.subdivision);
                 let beat = step / per_beat;
                 cells = cells.child(
                     div()
@@ -1244,8 +1283,11 @@ impl DrumMachine {
                         .h(px(14.0))
                         .rounded_sm()
                         .when(step > 0 && step % per_bar == 0, |d| d.ml(px(3.0)))
+                        .relative()
                         .bg(rgb(if on {
                             STEP_ON
+                        } else if ghosted {
+                            GHOST_BG
                         } else if beat % 2 == 1 {
                             STEP_OFF_ALT
                         } else {
@@ -1254,6 +1296,7 @@ impl DrumMachine {
                         .border_l_1()
                         .border_color(rgb(if step % per_beat == 0 { RULE } else { STEP_OFF }))
                         .cursor(CursorStyle::PointingHand)
+                        .when(ghosted, |d| d.child(div().absolute().left_0().right_0().bottom_0().h(px(4.0)).rounded_sm().bg(rgb(GHOST_MARK))))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -1342,7 +1385,48 @@ impl DrumMachine {
         } else {
             strip.flex_initial().overflow_hidden().min_h(px(150.0))
         };
-        strip.child(steps_row).children(self.loop_backing_row(cx)).child(body).child(self.strip_handle(cx))
+        let compare_strip = (!ghost && compare_name.is_some()).then(|| self.compare_strip(label_w, sx, grid_min_w));
+        strip.child(steps_row).children(self.loop_backing_row(cx)).child(body).children(compare_strip).child(self.strip_handle(cx))
+    }
+
+    /// The compared loop as a strip of its own under the cells: read-only (no clicks), its own steps per bar, lined up in time with
+    /// the cells above (it repeats while the strip is longer, and is cut where shorter). Only the pads it has hits on get a row.
+    fn compare_strip(&self, label_w: f32, sx: f32, grid_min_w: f32) -> Div {
+        let s = &self.session;
+        let name = s.compare_target().map(|c| c.name.clone()).unwrap_or_default();
+        let (cells, sub) = s.compare_cells().unwrap_or((0, 1));
+        let per_bar = (u32::from(sub) * u32::from(drummachine_core::BEATS_PER_BAR)).max(1);
+        let mut labels = div().flex().flex_col().gap(px(2.0));
+        let mut rows = div().flex().flex_col().gap(px(2.0)).w_full().min_w(px(grid_min_w));
+        for pad in s.compare_pads() {
+            labels = labels.child(
+                div().h(px(10.0)).flex().items_center().overflow_hidden().text_size(px(9.0)).text_color(rgb(DIM)).child(s.pad_label(pad).to_string()),
+            );
+            let mut row = div().flex().flex_row().flex_1().gap(px(1.0));
+            for step in 0..cells {
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(3.0))
+                        .h(px(10.0))
+                        .rounded_sm()
+                        .when(step > 0 && step % per_bar == 0, |d| d.ml(px(3.0)))
+                        .bg(rgb(if s.compare_lit(pad, step, sub) { GHOST_MARK } else { STEP_OFF })),
+                );
+            }
+            rows = rows.child(div().h(px(10.0)).flex().flex_row().child(row));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .mt_1()
+            .child(div().text_xs().text_color(rgb(GHOST_MARK)).child(format!("Comparing \"{name}\" (reference only: not placed, not heard)")))
+            .child(
+                div().flex().flex_row().gap_2().mt(px(2.0)).child(div().w(px(label_w)).flex_none().child(labels)).child(
+                    div().flex_1().min_w_0().overflow_hidden().child(div().relative().left(px(sx)).w_full().min_w(px(grid_min_w)).child(rows)),
+                ),
+            )
     }
 
     /// A clone button over each bar of the loop strip: it copies that bar into a new bar right after it (Bars grows by one, up to
