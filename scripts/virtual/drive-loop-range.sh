@@ -32,13 +32,17 @@ drag() { xdotool mousemove --window "$win" $1 $2; sleep 0.15; xdotool mousedown 
   xdotool mousemove --window "$win" $(( ($1 + $3) / 2 )) $4; sleep 0.2; xdotool mousemove --window "$win" $3 $4; sleep 0.3; xdotool mouseup 1; sleep 0.4; }
 shot 00-start
 [ "${DRIVE_MODE:-}" = probe ] && { say "probe only"; exit 0; }
-# Loop range, rewind, loop strip Clear and clip repeat (client pixels of the 1100x830 window)
+# Loop range, rewind, loop strip Clear and clip repeat (client pixels of the 1100x830 window; screenshots are 0.93 of that)
 click 981 303; check "Save loop" expect_msg 'Saved "Loop 1" to the bank'; shot 01-saved
-click 248 99; shot 02-song
-xdotool key l; check "L loops four bars" expect_msg "Looping bar 1 to bar 5"; shot 03-loop-on
-drag 300 205 560 205; shot 04-loop-dragged
-xdotool key Home; check "Home rewinds" bash -c "true"; xdotool mousemove --window "$win" 28 62; sleep 1.8; shot 05-rewind-tip
-click 276 598; check "Clear asks first" bash -c "true"; shot 06-clear-confirm
+click 981 303; sleep 0.3
+click 134 191; sleep 0.4; shot 02-arrangement
+click 1037 351; check "+ on Loop 1 lines it up" expect_msg '"Loop 1" is on the arrangement at bar 1'; shot 03-clip
+click 334 99; sleep 0.3
+xdotool mousemove --window "$win" 62 247; sleep 0.3; xdotool mousedown 1; sleep 0.2
+xdotool mousemove --window "$win" 110 247; sleep 0.2; xdotool mousemove --window "$win" 160 247; sleep 0.4; shot 04-repeat-ghost
+xdotool mouseup 1; sleep 0.5; check "dragging the clip edge repeats it" expect_msg "Repeated Loop 1"; shot 05-repeated
+xdotool key l; check "L loops the arrangement" expect_msg "Looping bar 1 to bar"; shot 06-loop-on
+xdotool key ctrl+z; sleep 0.3; xdotool key ctrl+z; sleep 0.3; check "undo takes the loop range back" expect_msg "Undid the loop range"; shot 07-undone
 grep '^message:' "$log" >>"$report"
 kill $pid 2>/dev/null; wait $pid 2>/dev/null
 check "no panic" bash -c "! grep -q panicked '$log'"

@@ -7,7 +7,8 @@
 use super::{BUTTON_ON, DIM, DrumMachine as DrumApp, Field, LINE, SeekLane, TEXT, Tip, WARN};
 use drummachine_desktop::session::position_label;
 use gpui::{
-    Context, CursorStyle, Div, IntoElement, MouseButton, MouseDownEvent, ParentElement, Stateful, Styled, div, prelude::*, px, relative, rgb, rgba,
+    Context, CursorStyle, Div, IntoElement, MouseButton, MouseDownEvent, ParentElement, Stateful, Styled, canvas, div, prelude::*, px, relative, rgb,
+    rgba,
 };
 
 /// A range being drawn or an end being moved on a loop bar.
@@ -222,7 +223,10 @@ impl DrumApp {
     /// ⏮: to the loop range's start when it is on, else to bar 1 (Home).
     pub(super) fn rewind_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let tip = self.session.rewind_label();
-        self.button("rewind", "\u{23EE}", false, BUTTON_ON, cx, |t, _| t.session.rewind())
+        self.button("rewind", "", false, BUTTON_ON, cx, |t, _| t.session.rewind())
+            .flex()
+            .items_center()
+            .child(rewind_icon())
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone().into())).into())
     }
 
@@ -311,4 +315,29 @@ impl DrumApp {
         }
         out
     }
+}
+
+/// The rewind icon, drawn as a vector in the text colour: a bar and a left-pointing triangle (the ⏮ glyph shows as an emoji tile on
+/// some systems, so no glyph is used).
+fn rewind_icon() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, _, window, _| {
+            let (x, y, w, h) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let at = |dx: f32, dy: f32| gpui::point(px(x + dx * w), px(y + dy * h));
+            let color = rgb(TEXT);
+            window.paint_quad(gpui::fill(gpui::Bounds::new(at(0.0, 0.0), gpui::size(px(2.0), bounds.size.height)), color));
+            let mut tri = gpui::PathBuilder::fill();
+            tri.move_to(at(1.0, 0.0));
+            tri.line_to(at(1.0, 1.0));
+            tri.line_to(at(0.22, 0.5));
+            tri.close();
+            if let Ok(path) = tri.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .w(px(12.0))
+    .h(px(11.0))
+    .my(px(2.0))
 }

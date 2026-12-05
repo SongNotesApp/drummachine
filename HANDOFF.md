@@ -496,3 +496,8 @@ m3talsmith asked for both before S1.
 - Loop strip Clear (confirm, one Undo) empties the step loop's hits only; timeline passes, bank and arrangement untouched.
 - Clip edges: drag right/left to add whole-length repeats as separate clips; stops at the first occupied bar (warning mark), one Undo per drag.
 - Not done yet: fractional-bar arrangement grid (t159u), text caret in fields (t160u), timeline-pass edge repeat.
+
+## Edit-field caret, drawn rewind icon (2026-12-05)
+- `crates/songnotes-theme/src/edit.rs` is the one shared edit-field caret (Caret, Rules, `key(chord)`; tested). The controller, monitor and collab apps use it through their `vendor/songnotes-theme` copies (`scripts/theme/sync.sh`) and each has a `caret.rs` GPUI half (draw caret/selection, click to place, key chords). The drum machine's own field (session `typing.rs` + `app/field.rs`) has the same behaviour but predates the shared module: move it onto `edit.rs` when next touched.
+- The ⏮ button is a drawn vector (canvas path), not a glyph. ◀ ▶ ✎ ⧉ × still use glyphs and render as text on Linux; check them on macOS.
+- Still not done: fractional-bar arrangement grid (t159u), loop strip Compare (t161u), edge repeat for timeline passes.
