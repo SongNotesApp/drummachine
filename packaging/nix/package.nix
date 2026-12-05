@@ -24,7 +24,7 @@ stdenv.mkDerivation {
     install -Dm755 bin/drummachine $out/bin/drummachine
     install -Dm644 LICENSE $out/share/licenses/drummachine/LICENSE
   '' + lib.optionalString desktop ''
-    cp -a share/applications share/icons $out/share/
+    cp -a share/applications share/icons share/mime $out/share/
   '' + ''
     runHook postInstall
   '';
