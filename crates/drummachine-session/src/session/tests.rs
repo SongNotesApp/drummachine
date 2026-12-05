@@ -2116,3 +2116,57 @@ fn dragging_a_clip_edge_repeats_it_into_free_bars_and_stops_at_a_taken_one() {
     r.session.undo();
     assert_eq!(r.session.project().arrangement.clips.len(), 2, "each drag was one undo");
 }
+
+fn typing_now(r: &Rig) -> (String, (usize, usize)) {
+    (r.session.typing().unwrap().1.to_string(), r.session.typing_caret().unwrap())
+}
+
+#[test]
+fn a_field_has_a_caret_that_moves_inserts_deletes_and_selects() {
+    use crate::session::Field;
+    let mut r = rig(false);
+    r.session.begin_typing(Field::Tempo);
+    assert_eq!(typing_now(&r), ("100".into(), (3, 3)), "opens with the caret at the end");
+    r.tap("left");
+    r.tap("left");
+    r.tap("5");
+    assert_eq!(typing_now(&r), ("1500".into(), (2, 2)), "typed at the caret, not at the end");
+    r.tap("delete");
+    assert_eq!(typing_now(&r).0, "150", "Delete takes the character after the caret");
+    r.tap("backspace");
+    assert_eq!(typing_now(&r), ("10".into(), (1, 1)), "Backspace the one before");
+    r.tap("home");
+    r.tap("backspace");
+    assert_eq!(typing_now(&r).0, "10", "nothing before the start");
+    r.tap("end");
+    assert_eq!(typing_now(&r).1, (2, 2));
+    r.session.key_down("left", Modifiers { shift: true, ..NONE }, false);
+    r.session.key_down("left", Modifiers { shift: true, ..NONE }, false);
+    assert_eq!(typing_now(&r).1, (0, 2), "Shift+Left selects");
+    assert_eq!(r.session.typing_selection().as_deref(), Some("10"));
+    r.tap("9");
+    assert_eq!(typing_now(&r), ("9".into(), (1, 1)), "typing replaces the selection");
+    r.session.key_down("a", CTRL, false);
+    assert_eq!(typing_now(&r).1, (1, 0), "Ctrl+A selects all");
+    r.session.typing_paste("12x4");
+    assert_eq!(typing_now(&r).0, "124", "paste keeps what the field takes");
+    r.session.set_typing_caret(1, false);
+    r.tap("enter");
+    assert_eq!(r.session.bpm(), 124.0);
+}
+
+#[test]
+fn a_point_and_a_minus_go_only_where_the_field_takes_them_and_words_jump() {
+    use crate::session::Field;
+    let mut r = rig(false);
+    r.session.begin_typing(Field::Tempo);
+    r.session.typing_paste("..");
+    assert_eq!(typing_now(&r).0, "100.", "one point");
+    r.session.begin_typing(Field::PadName { pad: 0 });
+    r.session.typing_paste(" two words");
+    r.session.key_down("left", CTRL, false);
+    assert_eq!(typing_now(&r).1.0, r.session.typing().unwrap().1.len() - 5, "to the start of the last word");
+    r.session.key_down("left", CTRL, false);
+    r.tap("-");
+    assert!(r.session.typing().unwrap().1.contains("-two"), "a name takes a hyphen at the caret");
+}

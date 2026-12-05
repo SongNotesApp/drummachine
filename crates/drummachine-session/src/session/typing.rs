@@ -85,6 +85,30 @@ impl Field {
 
 const MAX_TYPED: usize = 7;
 
+/// Where Ctrl or Cmd with Left goes: the start of the word the caret is in or after.
+fn word_start(chars: &[char], at: usize) -> usize {
+    let mut i = at.min(chars.len());
+    while i > 0 && !chars[i - 1].is_alphanumeric() {
+        i -= 1;
+    }
+    while i > 0 && chars[i - 1].is_alphanumeric() {
+        i -= 1;
+    }
+    i
+}
+
+/// Where Ctrl or Cmd with Right goes: the end of the word the caret is in or before.
+fn word_end(chars: &[char], at: usize) -> usize {
+    let mut i = at.min(chars.len());
+    while i < chars.len() && !chars[i].is_alphanumeric() {
+        i += 1;
+    }
+    while i < chars.len() && chars[i].is_alphanumeric() {
+        i += 1;
+    }
+    i
+}
+
 /// A number as a field shows it: no trailing zeros.
 pub fn number_text(v: f64) -> String {
     if v.fract() == 0.0 {
@@ -163,6 +187,7 @@ impl Session {
         }
         let Some(text) = self.field_text(field) else { return };
         // a pad held now stays held: its sound can be heard while the value is typed (its key-up still reaches the tracker)
+        self.caret = (text.chars().count(), text.chars().count());
         self.typing = Some((field, text));
         self.message = Some(format!("Type a {}, Enter to apply, Escape to cancel", field.noun()));
     }
@@ -201,34 +226,128 @@ impl Session {
         }
     }
 
-    /// A key while a field is open: digits (and one point, or a leading minus, where the field takes one) type, a name takes
-    /// letters, digits, spaces and - _ . ' too; Backspace deletes, Enter applies, Escape cancels, the rest is ignored (so no pad
-    /// plays).
+    /// A key while a field is open. Digits (and one point, or a leading minus, where the field takes one) are typed at the caret, a
+    /// name takes letters, digits, spaces and - _ . ' too. Left and Right move the caret (Ctrl or Cmd: by word; Shift: select),
+    /// Home and End go to the ends, Backspace and Delete remove the selection or the character before or after the caret, Ctrl or
+    /// Cmd+A selects all, Enter applies, Escape cancels, the rest is ignored (so no pad plays). Copy, cut and paste are
+    /// [`Session::typing_selection`], [`Session::typing_delete_selection`] and [`Session::typing_paste`].
     pub(super) fn typing_key(&mut self, key: &str, mods: Modifiers) {
-        let Some((field, text)) = self.typing.as_mut() else { return };
-        let field = *field;
-        if mods.control || mods.platform || mods.alt {
-            return;
-        }
-        let full = text.chars().count() >= field.max_len();
+        let Some((_, text)) = self.typing.as_ref() else { return };
+        let len = text.chars().count();
+        let (caret, anchor) = self.caret;
+        let chars: Vec<char> = text.chars().collect();
+        let word = mods.control || mods.platform;
+        let move_to = |s: &mut Session, to: usize| s.caret = (to.min(len), if mods.shift { anchor } else { to.min(len) });
         match key {
             "escape" => self.cancel_typing(),
             "enter" => self.commit_typing(),
-            "backspace" => {
-                text.pop();
+            "a" if word && !mods.alt => self.caret = (len, 0),
+            "left" => {
+                let to = if word {
+                    word_start(&chars, caret)
+                } else if caret != anchor && !mods.shift {
+                    caret.min(anchor)
+                } else {
+                    caret.saturating_sub(1)
+                };
+                move_to(self, to);
             }
-            "space" if field.is_text() && !full => text.push(' '),
-            "." if field.takes_point() && !text.contains('.') && !full => text.push('.'),
-            "-" if field.takes_minus() && text.is_empty() => text.push('-'),
-            k if k.chars().count() == 1 && !full => {
-                let c = k.chars().next().unwrap_or(' ');
-                if c.is_ascii_digit() {
-                    text.push(c);
-                } else if field.is_text() && (c.is_alphanumeric() || "-_.'".contains(c)) {
-                    text.extend(if mods.shift { c.to_uppercase().collect::<Vec<_>>() } else { vec![c] });
+            "right" => {
+                let to = if word {
+                    word_end(&chars, caret)
+                } else if caret != anchor && !mods.shift {
+                    caret.max(anchor)
+                } else {
+                    caret + 1
+                };
+                move_to(self, to);
+            }
+            "home" => move_to(self, 0),
+            "end" => move_to(self, len),
+            "backspace" | "delete" if !word && !mods.alt => {
+                if caret == anchor {
+                    let (from, to) = if key == "backspace" { (caret.saturating_sub(1), caret) } else { (caret, (caret + 1).min(len)) };
+                    self.caret = (to, from);
+                }
+                self.typing_delete_selection();
+            }
+            _ if mods.control || mods.platform || mods.alt => {}
+            "space" => self.typing_insert(' ', false),
+            k if k.chars().count() == 1 => {
+                if let Some(c) = k.chars().next() {
+                    self.typing_insert(c, mods.shift);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Types `c` at the caret in place of the selection, if the open field takes it there.
+    fn typing_insert(&mut self, c: char, upper: bool) {
+        let Some((field, text)) = self.typing.as_ref() else { return };
+        let field = *field;
+        let (a, b) = (self.caret.0.min(self.caret.1), self.caret.0.max(self.caret.1));
+        let mut chars: Vec<char> = text.chars().collect();
+        let b = b.min(chars.len());
+        let a = a.min(b);
+        chars.drain(a..b);
+        if chars.len() >= field.max_len() {
+            return;
+        }
+        let ok = if c.is_ascii_digit() {
+            true
+        } else if c == '.' {
+            field.takes_point() && !chars.contains(&'.')
+        } else if c == '-' && field.takes_minus() {
+            a == 0 && !chars.contains(&'-')
+        } else {
+            field.is_text() && (c == ' ' || c.is_alphanumeric() || "-_.'".contains(c))
+        };
+        if !ok {
+            return;
+        }
+        let c = if upper && field.is_text() { c.to_uppercase().next().unwrap_or(c) } else { c };
+        chars.insert(a, c);
+        self.typing = Some((field, chars.into_iter().collect()));
+        self.caret = (a + 1, a + 1);
+    }
+
+    /// The caret's place and the other end of the selection (the same when nothing is selected), in characters, while a field is open.
+    pub fn typing_caret(&self) -> Option<(usize, usize)> {
+        let (_, text) = self.typing.as_ref()?;
+        let n = text.chars().count();
+        Some((self.caret.0.min(n), self.caret.1.min(n)))
+    }
+
+    /// Puts the caret at character `at` of the open field; `extend` keeps the selection's other end (a Shift-click).
+    pub fn set_typing_caret(&mut self, at: usize, extend: bool) {
+        let Some((_, text)) = self.typing.as_ref() else { return };
+        let at = at.min(text.chars().count());
+        self.caret = (at, if extend { self.caret.1 } else { at });
+    }
+
+    /// The selected text of the open field (for copy and cut).
+    pub fn typing_selection(&self) -> Option<String> {
+        let (_, text) = self.typing.as_ref()?;
+        let (c, a) = self.typing_caret()?;
+        (c != a).then(|| text.chars().skip(c.min(a)).take(c.max(a) - c.min(a)).collect())
+    }
+
+    /// Removes the selection from the open field (for cut, Backspace and Delete on a selection).
+    pub fn typing_delete_selection(&mut self) {
+        let Some((field, text)) = self.typing.as_ref() else { return };
+        let field = *field;
+        let Some((c, a)) = self.typing_caret() else { return };
+        let mut chars: Vec<char> = text.chars().collect();
+        chars.drain(c.min(a)..c.max(a));
+        self.typing = Some((field, chars.into_iter().collect()));
+        self.caret = (c.min(a), c.min(a));
+    }
+
+    /// Types pasted text at the caret: what the field takes, one character at a time, the rest left out.
+    pub fn typing_paste(&mut self, text: &str) {
+        for c in text.chars().filter(|c| *c != '\n' && *c != '\r') {
+            self.typing_insert(c, false);
         }
     }
 

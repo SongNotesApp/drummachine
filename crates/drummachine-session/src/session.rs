@@ -107,6 +107,8 @@ pub struct Session {
     export_format: ExportFormat,
     /// The text being typed into the tempo field, while it is being edited.
     typing: Option<(Field, String)>,
+    /// The caret in the typed text and the other end of the selection (the same when nothing is selected), in characters.
+    caret: (usize, usize),
     learn: Option<PadId>,
     conflict: Option<Conflict>,
     scratch: Vec<PadEvent>,
@@ -170,6 +172,7 @@ impl Session {
             ffmpeg_looked: false,
             export_format: ExportFormat::Wav,
             typing: None,
+            caret: (0, 0),
             learn: None,
             conflict: None,
             scratch: Vec::new(),

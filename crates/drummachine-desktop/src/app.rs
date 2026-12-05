@@ -24,6 +24,7 @@ use std::time::Duration;
 
 mod backing;
 mod bank;
+mod field;
 mod loop_range;
 mod scroll;
 
@@ -130,6 +131,8 @@ pub struct DrumMachine {
     collab: Collab,
     /// A clip of the arrangement being dragged, and the bar it would go to.
     clip_drag: Option<(usize, Option<u16>)>,
+    /// Where the text of the open edit field was last laid out (for a click that places the caret).
+    field_bounds: Bounds<gpui::Pixels>,
     /// A loop range being drawn or moved on a loop bar.
     loop_drag: Option<loop_range::LoopDrag>,
     /// A clip edge being dragged to repeat the clip.
@@ -198,6 +201,7 @@ impl DrumMachine {
             pending_logged: 0,
             collab,
             clip_drag: None,
+            field_bounds: Bounds::default(),
             loop_drag: None,
             repeat_drag: None,
             clip_sel: None,
@@ -421,6 +425,31 @@ impl DrumMachine {
         let Some(index) = self.clip_sel.take() else { return };
         let r = self.session.remove_clip(index);
         self.session.note(r);
+    }
+
+    /// Copy, cut and paste in an open edit field. Returns whether the key was one of them.
+    fn edit_clipboard(&mut self, key: &str, mods: &gpui::Modifiers, cx: &mut Context<Self>) -> bool {
+        if self.session.typing().is_none() || !(mods.control || mods.platform) || mods.alt {
+            return false;
+        }
+        match key {
+            "c" | "x" => {
+                if let Some(text) = self.session.typing_selection() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    if key == "x" {
+                        self.session.typing_delete_selection();
+                    }
+                }
+                true
+            }
+            "v" => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    self.session.typing_paste(&text);
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     fn run(&mut self, command: Command, cx: &mut Context<Self>) {
@@ -1659,9 +1688,9 @@ impl DrumMachine {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let editing = self.session.typed(which);
-        let label = match editing {
-            Some(text) => format!("{text}\u{258f}"),
-            None => value,
+        let label: AnyElement = match editing {
+            Some(text) => self.field_text(text, cx),
+            None => value.into_any_element(),
         };
         let mut field = div()
             .id(id)
@@ -1681,9 +1710,14 @@ impl DrumMachine {
             .child(div().text_color(rgb(DIM)).child(unit))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.session.begin_typing(which);
+                    if this.session.typed(which).is_some() {
+                        let at = this.field_index_at(ev.position.x, window);
+                        this.session.set_typing_caret(at, ev.modifiers.shift);
+                    } else {
+                        this.session.begin_typing(which);
+                    }
                     cx.notify();
                 }),
             );
@@ -1918,6 +1952,10 @@ impl Render for DrumMachine {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
+                if this.edit_clipboard(&k.key, &k.modifiers, cx) {
+                    cx.notify();
+                    return;
+                }
                 if let Some(command) = this.session.key_down(&k.key, Self::mods(&k.modifiers), ev.is_held) {
                     this.run(command, cx);
                 } else if !ev.is_held {
