@@ -185,3 +185,34 @@ fn remove_takes_it_out_and_undo_brings_it_back() {
     assert!(r.session.backing().is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_whole_project_made_in_the_session_comes_back_from_save_and_open() {
+    let dir = temp_dir("whole");
+    let mut r = rig();
+    let s = &mut r.session;
+    let a = s.save_loop("intro").unwrap();
+    let b = s.save_loop("verse").unwrap();
+    let c = s.save_loop("hook").unwrap();
+    s.rename_saved(b, "verse two").unwrap();
+    s.move_saved(c, 0).unwrap();
+    s.arrange_saved(a).unwrap();
+    s.arrange_saved(c).unwrap();
+    let i = s.arrange_saved(b).unwrap();
+    s.move_clip(i, 7).unwrap();
+    s.delete_saved(a).unwrap();
+    s.load_backing_file(&write(&dir, "Jam.wav", &beat_wav(120.0, 20))).unwrap();
+    assert!(s.apply_typed(Field::Tempo, "123.45"), "typed after the track, whose tempo it found");
+    s.set_backing_gain(0.7).unwrap();
+    s.set_backing_offset_ms(-12.5).unwrap();
+    s.set_backing_export(true).unwrap();
+    let made = s.project().clone();
+    assert!(!made.arrangement.is_empty() && made.bank.len() == 2);
+    let folder = dir.join("song");
+    s.save_as(&folder).unwrap();
+    let mut other = rig();
+    other.session.open(&folder).unwrap();
+    assert_eq!(other.session.project(), &made);
+    assert_eq!(other.session.bpm(), 123.45);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

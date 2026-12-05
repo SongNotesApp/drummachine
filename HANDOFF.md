@@ -2,6 +2,13 @@
 
 Running notes, newest first.
 
+## 2026-12-04: everything in a project saves (audit)
+
+- Report: "the timeline wasn't saved". It was: the arrangement is on its own tab next to Timeline. His saved file has its 13 clips and 4 saved loops. No tab changes made.
+- Audit: `Project` (tempo, pads and their names, sounds, chains, hot keys, triggers, follow tempo, the loop, passes, the timeline, snap, the bank in its order with names, the arrangement, the backing track) is all serialized; open replaces the project whole. Panel sizes are kept in the user settings (all projects), pad keys per project folder in the settings, the playhead and the open tab are not saved (window state).
+- Real gap fixed: serde_json parsed floats with its fast, inexact parser, so plugin settings (and any float) could come back one bit off and drift on every save. The workspace now enables serde_json's `float_roundtrip`.
+- Checked: `tests/roundtrip.rs` (300 random projects through JSON and save/open, compared whole; a project with every part set; a 1.0.1-shaped file without the backing key and with a reordered bank), a session test that builds bank, arrangement, typed tempo and backing, saves, opens in a fresh session and compares.
+
 ## 2026-12-04: a backing track to listen to while laying out loops
 
 - What changed: a WAV can be the project's **backing track**: the Arrangement panel's **Backing track…** button (Replace… once there is one) loads it, runs the same tempo detection as any imported WAV (same notice, editable value, Back, Use; the tempo moves to the track, the track is never stretched) and shows the Arrangement view. It plays in the Arrangement view (and the Song view) in step with the transport: Play, Stop and moving the playhead (click the ruler or the waveform) all seek it. Controls: Volume (typed percent, 0 to 200), Mute, Start (typed ms, minus allowed, ◀ ▶ nudge 10 ms) to line the downbeat up with a bar, **In export: No/Yes**, Replace…, Remove. The waveform sits on the same bars as the clips. Saved with the project (`project.backing`, audio in the project's content store), each change one Undo (quick volume or start changes merge).
