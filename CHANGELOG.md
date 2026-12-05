@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
 ### Fixed
 
 - The pad columns scroll sideways when there are more pads than fit (the scrollbar never appeared before), and up and down when a column is taller than the room left.
