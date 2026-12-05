@@ -1480,7 +1480,7 @@ impl DrumMachine {
                 ("Clear every clip from the arrangement? Undo brings them back.", "Clear arrangement", "confirm-clear-arrangement")
             }
             Confirm::ClearLoop => (
-                "Clear every step and recorded hit from the loop? Pads, sounds, settings and the loop length stay; saved loops and the arrangement are not touched. Undo brings them back.",
+                "Clear the loop's steps and recorded hits? Pads, sounds and length stay; the bank is untouched. Undo brings them back.",
                 "Clear loop",
                 "confirm-clear-loop",
             ),

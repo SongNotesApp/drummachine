@@ -194,7 +194,7 @@ impl DrumApp {
             None => "Loop four bars from the playhead (L); or drag on the loop bar over the ruler".to_string(),
         };
         let mut row = div().flex().flex_row().items_center().gap_1().text_xs().child(
-            self.button("loop-toggle", "\u{27F2} Loop", on, BUTTON_ON, cx, |t, _| {
+            self.button("loop-toggle", "Loop", on, BUTTON_ON, cx, |t, _| {
                 let r = t.session.toggle_loop_range();
                 t.session.note(r);
             })
