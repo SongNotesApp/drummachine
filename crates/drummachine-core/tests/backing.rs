@@ -207,3 +207,41 @@ fn the_loop_strip_hits_repeat_in_every_trip_of_a_run() {
     assert_eq!(under_scene(&p2, &store2, &LoopSource::Loop, 0, false).loop_frames, 96_000);
     assert_eq!(under_scene(&p, &store, &LoopSource::Loop, 1_000_000, false).loop_frames, 96_000, "after the track: one trip");
 }
+
+fn region_scene(p: &Project, store: &MemoryStore, start_beats: u64, end_beats: u64, before: bool) -> drummachine_core::render::LoopingScene {
+    let prepared = Prepared::load(p.backing.as_ref().unwrap(), store, &SPEC).unwrap();
+    let tpb = u64::from(drummachine_core::time::TICKS_PER_BEAT);
+    let region = drummachine_core::render::SceneRegion { start: start_beats * tpb, end: end_beats * tpb, before };
+    drummachine_core::render::looping_scene_region(p, &SPEC, &LoopSource::Arrangement, &mut |_| Ok(None), Some(&prepared), region).unwrap()
+}
+
+#[test]
+fn a_loop_range_goes_round_the_track_without_a_seam_or_drift() {
+    // 120 BPM: a beat is 24 000 frames. The range is beats 6 to 10 (bar 2.3 to bar 3.3): 96 000 frames from song frame 144 000.
+    let (p, store) = project_with(|_| {}, 480_000);
+    let inside = region_scene(&p, &store, 6, 10, false);
+    assert_eq!((inside.loop_frames, inside.origin_ticks), (96_000, 6 * 960));
+    let heard = left(&render_offline(&Arc::new(inside.scene), 96_000 * 3));
+    assert!(heard.iter().zip(0..).all(|(h, i)| *h == expected(144_000 + i % 96_000)), "every trip is the range, frame for frame");
+
+    // ahead of the range: two range lengths reach back past the song's start, so the scene starts 48 000 frames before it
+    let lead = region_scene(&p, &store, 6, 10, true);
+    assert_eq!(lead.origin_frames, -48_000);
+    assert_eq!(lead.origin_ticks, -2 * 960);
+    assert_eq!(lead.loop_frames, 96_000 * (2 + drummachine_core::render::LEAD_IN_TRIPS as u64));
+    let heard = left(&render_offline(&Arc::new(lead.scene), lead.loop_frames as usize));
+    for (i, h) in heard.iter().enumerate() {
+        let i = i as i64;
+        let want = if i < 192_000 { expected(i - 48_000) } else { expected(144_000 + (i - 192_000) % 96_000) };
+        assert_eq!(*h, want, "lead-in frame {i}");
+    }
+    // a lead-in frame is the range's frame modulo its length, so swapping scenes keeps the sample
+    assert_eq!(lead.origin_frames.rem_euclid(96_000), inside.origin_frames.rem_euclid(96_000));
+}
+
+#[test]
+fn a_range_from_the_song_start_needs_no_lead_in() {
+    let (p, store) = project_with(|_| {}, 480_000);
+    let lead = region_scene(&p, &store, 0, 4, true);
+    assert_eq!((lead.loop_frames, lead.origin_frames), (96_000, 0));
+}

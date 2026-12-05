@@ -348,6 +348,35 @@ pub struct Project {
     /// The backing track that plays under the arrangement and the song (see `backing`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backing: Option<crate::backing::Backing>,
+    /// The loop (cycle) range on the arrangement ruler. Older files have none.
+    #[serde(default, skip_serializing_if = "LoopRange::is_unset")]
+    pub arrangement_loop: LoopRange,
+    /// The loop (cycle) range on the song (timeline) ruler. Older files have none.
+    #[serde(default, skip_serializing_if = "LoopRange::is_unset")]
+    pub timeline_loop: LoopRange,
+}
+
+/// A DAW-style loop range on a song ruler, in beats from the song's start: playback in that view goes from `end` back to `start` while it
+/// is `on`. Turning it off keeps the range.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopRange {
+    pub start_beats: u32,
+    pub end_beats: u32,
+    #[serde(default)]
+    pub on: bool,
+}
+
+impl LoopRange {
+    /// No range has been set.
+    pub fn is_unset(&self) -> bool {
+        self.end_beats <= self.start_beats && !self.on
+    }
+
+    /// The range when it is set and on, as start and end ticks.
+    pub fn active_ticks(&self) -> Option<(Tick, Tick)> {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        (self.on && self.end_beats > self.start_beats).then(|| (u64::from(self.start_beats) * tpb, u64::from(self.end_beats) * tpb))
+    }
 }
 
 impl Project {
@@ -366,6 +395,8 @@ impl Project {
             bank: Vec::new(),
             arrangement: crate::bank::Arrangement::default(),
             backing: None,
+            arrangement_loop: LoopRange::default(),
+            timeline_loop: LoopRange::default(),
         };
         p.set_pad_count(8).expect("8 pads is within the limit");
         p

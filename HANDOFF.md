@@ -488,3 +488,11 @@ m3talsmith asked for both before S1.
 - Not tested: spike 7 (touch-to-sound on a real phone, no phone connected), optional spike 4 (kira), listening tests for the stretch backends, chromeless on Hyprland and on a real Wayland compositor, X11 client-side decorations (no compositor installed), real audio hardware, an arm64 or release Android build. CI has not run on GitHub.
 - Left: see `Needs a decision` at the end of each doc in `docs/spikes/`.
 - Next: decisions on the GPUI source (crates.io or the Zed pin), the relay presence module, a phone for spike 7, and a listen of `docs/spikes/data/stretch-audio`; then the P1 engine phase.
+
+## Loop range, rewind, loop-strip Clear, clip repeat (2026-12-05)
+- Arrangement and song each have a saved `LoopRange` (`arrangement_loop`, `timeline_loop`; serde default). Drag on the thin loop bar over the ruler (bars; Alt = beats), drag its ends, click the band or press L to toggle (range kept), type the ends (bar or bar.beat).
+- Seamless looping without engine changes: `render::looping_scene_region` builds the range's own scene, or a lead-in scene starting k range-lengths before the range so its frames are ≡ the range's mod L; the session swaps scenes without a Locate once the song reaches the range. Backing pieces are windowed per trip (`Prepared::scene_parts_window`). Starting after the range plays to the song end, wraps, then loops (a locate at the wrap). Collab (external transport) ignores the range. Export ignores the range.
+- ⏮ / Home: loop start when the range is on, else bar 1 (a range set but off goes to bar 1).
+- Loop strip Clear (confirm, one Undo) empties the step loop's hits only; timeline passes, bank and arrangement untouched.
+- Clip edges: drag right/left to add whole-length repeats as separate clips; stops at the first occupied bar (warning mark), one Undo per drag.
+- Not done yet: fractional-bar arrangement grid (t159u), text caret in fields (t160u), timeline-pass edge repeat.

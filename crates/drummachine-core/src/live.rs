@@ -12,7 +12,7 @@ use crate::content::ContentStore;
 use crate::error::{CoreError, invalid};
 use crate::hotkeys::{PadEvent, PadId};
 use crate::model::{KeyId, Project, Trigger};
-use crate::render::{LoopSource, RenderSpec, looping_scene_full};
+use crate::render::{LoopSource, RenderSpec, SceneRegion, looping_scene_full, looping_scene_region};
 use crate::sounds::SoundBank;
 use crate::time::Tick;
 use std::collections::BTreeMap;
@@ -46,6 +46,13 @@ pub struct Live {
     backing: Option<Prepared>,
     /// Where the backing track plays from under the loop strip, if it does (see [`Live::set_under_loop`]).
     under_loop: Option<crate::backing::UnderLoop>,
+    /// The loop range the arrangement or the song goes round, if any (see [`Live::set_region`]).
+    region: Option<SceneRegion>,
+    /// The song tick at the scene's frame 0 (see [`crate::render::LoopingScene::origin_ticks`]).
+    origin_ticks: i64,
+    origin_frames: i64,
+    /// The whole song's length in ticks when a range plays (else the loop's).
+    song_ticks: Tick,
 }
 
 /// Where the loop is, as a press sees it.
@@ -76,6 +83,10 @@ impl Live {
                 event_frames: Vec::new(),
                 backing: None,
                 under_loop: None,
+                region: None,
+                origin_ticks: 0,
+                origin_frames: 0,
+                song_ticks: 0,
             },
             audio,
         ))
@@ -102,8 +113,14 @@ impl Live {
         self.bank.begin();
         self.prepare_backing(project, store)?;
         let (bank, spec, backing) = (&self.bank, self.spec, self.backing.as_ref());
-        let looped =
-            looping_scene_full(project, &spec, source, &mut |key| bank.sound(project, key, store, registry, &spec), backing, self.under_loop)?;
+        let mut supply = |key| bank.sound(project, key, store, registry, &spec);
+        let looped = match self.region.filter(|_| matches!(source, LoopSource::Timeline | LoopSource::Arrangement)) {
+            Some(r) => looping_scene_region(project, &spec, source, &mut supply, backing, r)?,
+            None => looping_scene_full(project, &spec, source, &mut supply, backing, self.under_loop)?,
+        };
+        self.origin_ticks = looped.origin_ticks;
+        self.origin_frames = looped.origin_frames;
+        self.song_ticks = looped.song_ticks;
         let (scene, sound_of) = (looped.scene, looped.sound_of);
         self.loop_frames = looped.loop_frames;
         self.loop_ticks = looped.loop_ticks;
@@ -133,6 +150,31 @@ impl Live {
     /// Puts the backing track under the loop strip from a song position (or takes it away); the next `set_source` builds it.
     pub fn set_under_loop(&mut self, under: Option<crate::backing::UnderLoop>) {
         self.under_loop = under;
+    }
+
+    /// Makes the arrangement and the song go round a loop range (or not); the next `set_source` builds it.
+    pub fn set_region(&mut self, region: Option<SceneRegion>) {
+        self.region = region;
+    }
+
+    /// The loop range the next or current scene goes round.
+    pub fn region(&self) -> Option<SceneRegion> {
+        self.region
+    }
+
+    /// The song frame at the playing scene's frame 0.
+    pub fn origin_frames(&self) -> i64 {
+        self.origin_frames
+    }
+
+    /// How long the whole of what plays is, in ticks: the song's length while a range plays, else the loop's.
+    pub fn song_ticks(&self) -> Tick {
+        self.song_ticks
+    }
+
+    /// The song tick at the playing scene's frame 0: a scene position plus this is a song position (0 but for a loop range).
+    pub fn origin_ticks(&self) -> i64 {
+        self.origin_ticks
     }
 
     /// How long the backing track is, in frames, once it has been prepared (the first `set_source` with it).

@@ -9,6 +9,8 @@ mod backing;
 mod bank;
 mod follow;
 mod history;
+mod loop_range;
+pub use loop_range::{position_label, position_text};
 mod ops;
 mod recording;
 mod selection;
@@ -354,7 +356,16 @@ impl Session {
         self.last_frame = None;
         let under = self.under_loop();
         self.live.set_under_loop(under);
-        self.live.set_source(&self.project, self.store.as_ref(), &self.registry, &source)
+        // a loop range turned on, off or moved changes what a frame means: the transport keeps its place in the song
+        let tick = self.song_tick();
+        let want = self.region_for(&source, tick);
+        let moved = want != self.live.region();
+        self.live.set_region(want);
+        self.live.set_source(&self.project, self.store.as_ref(), &self.registry, &source)?;
+        if moved {
+            self.live.locate(self.scene_frame(tick));
+        }
+        Ok(())
     }
 
     fn rebuild_keys(&mut self) {
@@ -424,6 +435,18 @@ impl Session {
             "space" if !mods.is_shortcut() => {
                 if !is_held {
                     self.toggle_play();
+                }
+                return None;
+            }
+            "home" if !mods.is_shortcut() => {
+                self.rewind();
+                return None;
+            }
+            // L toggles the loop range, unless a pad plays on it
+            "l" if !mods.is_shortcut() && self.tracker.map().pad_for(key).is_none() => {
+                if !is_held {
+                    let r = self.toggle_loop_range();
+                    self.note(r);
                 }
                 return None;
             }
@@ -584,6 +607,9 @@ impl Session {
             self.finish_recording(active);
         }
         self.live.stop();
+        if self.live.region().is_some() {
+            self.locate_song(0);
+        }
         self.playing = false;
         self.at_start = true;
         self.last_frame = None;
@@ -603,7 +629,7 @@ impl Session {
         if beats < 0.0 {
             beats = 0.0;
         }
-        let (_, loop_ticks) = self.live.loop_size();
+        let loop_ticks = self.live.song_ticks();
         if loop_ticks > 0 {
             let max = loop_ticks as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT);
             if beats >= max {
@@ -615,10 +641,8 @@ impl Session {
             self.locate_request = Some(beats);
             return;
         }
-        let rate = self.live.timing().sample_rate.max(1);
         let tick = (beats * f64::from(drummachine_core::time::TICKS_PER_BEAT)).round() as drummachine_core::time::Tick;
-        let frame = self.project.tempo.tick_to_frame(tick, rate);
-        self.live.locate(frame);
+        self.locate_song(tick);
         self.at_start = tick == 0;
         self.last_frame = None;
     }
@@ -678,7 +702,7 @@ impl Session {
     /// Where the loop is now, in beats from its start, for the playhead. Also the parked start position while stopped. `None` before a project is set.
     pub fn playhead_beats(&self) -> Option<f64> {
         let pos = self.live.position_at((self.clock)(&self.live), 0)?;
-        Some(pos.tick as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT))
+        Some((self.live.origin_ticks() + pos.tick as i64).max(0) as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT))
     }
 
     /// Follows the transport: a drop in the loop position means the loop wrapped, which is when a recording starts or ends.
@@ -689,12 +713,14 @@ impl Session {
             self.last_frame = None;
             return;
         }
-        if let Some(prev) = self.last_frame
-            && pos.frame < prev
-        {
+        let wrapped = self.last_frame.is_some_and(|prev| pos.frame < prev);
+        if wrapped {
             self.on_wrap();
         }
         self.last_frame = Some(pos.frame);
+        if wrapped || self.live.region().is_some() {
+            self.follow_region(wrapped);
+        }
     }
 }
 

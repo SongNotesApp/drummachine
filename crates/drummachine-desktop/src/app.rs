@@ -24,6 +24,7 @@ use std::time::Duration;
 
 mod backing;
 mod bank;
+mod loop_range;
 mod scroll;
 
 /// The logo slot (`branding/icon.svg` at the repo root), drawn at the start of the title bar. See `branding/README.md`.
@@ -88,6 +89,7 @@ enum Confirm {
     New,
     ClearArrangement,
     ClearBank,
+    ClearLoop,
 }
 
 /// Which timeline a playhead drag is seeking on.
@@ -128,6 +130,10 @@ pub struct DrumMachine {
     collab: Collab,
     /// A clip of the arrangement being dragged, and the bar it would go to.
     clip_drag: Option<(usize, Option<u16>)>,
+    /// A loop range being drawn or moved on a loop bar.
+    loop_drag: Option<loop_range::LoopDrag>,
+    /// A clip edge being dragged to repeat the clip.
+    repeat_drag: Option<loop_range::RepeatDrag>,
     /// The arrangement clip whose buttons show.
     clip_sel: Option<usize>,
     /// The lane panel shows the arrangement instead of the timeline of passes.
@@ -192,6 +198,8 @@ impl DrumMachine {
             pending_logged: 0,
             collab,
             clip_drag: None,
+            loop_drag: None,
+            repeat_drag: None,
             clip_sel: None,
             show_arrangement: false,
             arrangement_zoom: 1.0,
@@ -648,6 +656,7 @@ impl DrumMachine {
         let view = s.selected_pass().is_none().then(|| s.view());
         let row = |children: Vec<gpui::AnyElement>| div().flex().flex_row().flex_wrap().items_center().gap_2().children(children);
         let r1 = row(vec![
+            self.rewind_button(cx).into_any_element(),
             self.button("play", if playing { "Pause" } else { "Play" }, playing, BUTTON_ON, cx, |t, _| t.session.toggle_play()).into_any_element(),
             self.button("stop", "Stop", false, BUTTON_ON, cx, |t, _| t.session.stop()).into_any_element(),
             self.button("rec", rec_label, rec_on, REC, cx, |t, _| t.session.toggle_arm()).into_any_element(),
@@ -1091,32 +1100,8 @@ impl DrumMachine {
         if let Some((_, snap)) = &mut self.playhead_drag {
             *snap = to_bar;
         }
-        let (origin, width, beats) = match lane {
-            SeekLane::Arrangement => {
-                let b = self.arrangement_seek_bounds;
-                let bar_px = self.arrangement_bar_px();
-                if bar_px <= 0.0 {
-                    return;
-                }
-                let bars = f32::from(b.size.width) / bar_px;
-                (b.origin.x, b.size.width, f64::from(bars) * f64::from(drummachine_core::BEATS_PER_BAR))
-            }
-            SeekLane::Loop => {
-                let b = self.loop_seek_bounds;
-                (b.origin.x, b.size.width, f64::from(self.session.strip_beats()))
-            }
-            SeekLane::Song => {
-                let b = self.song_seek_bounds;
-                let blocks = self.session.timeline_blocks();
-                let end = blocks.iter().map(|bl| bl.start + bl.beats).fold(f64::from(self.session.project().loop_.beats), f64::max);
-                (b.origin.x, b.size.width, end.ceil().max(1.0))
-            }
-        };
-        let w = f32::from(width);
-        if w <= 0.0 {
-            return;
-        }
-        let t = ((f32::from(x) - f32::from(origin)) / w).clamp(0.0, 1.0);
+        let Some((origin, w, beats)) = self.lane_geometry(lane) else { return };
+        let t = ((f32::from(x) - origin) / w).clamp(0.0, 1.0);
         self.session.seek_beats_snapped(f64::from(t) * beats, to_bar);
     }
 
@@ -1130,37 +1115,42 @@ impl DrumMachine {
         let beats = s.strip_beats();
         let per_bar = per_beat * u32::from(drummachine_core::BEATS_PER_BAR);
         let resolution = loop_.resolution();
-        let mut steps_row = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .child(div().text_xs().text_color(rgb(if selected.is_some() { BUTTON_ON } else { DIM })).child(
-                match selected.and_then(|id| s.pass_number(id)) {
-                    Some(n) => format!("Editing pass {n}"),
-                    None => "Loop strip".to_string(),
-                },
-            ))
-            .child(div().w(px(12.0)))
-            .child(div().text_xs().text_color(rgb(DIM)).child("Bars"))
-            .child(
-                self.button("bars-less", "\u{2212}", false, BUTTON_ON, cx, |t, _| {
-                    let r = t.session.nudge_bars(-1);
-                    t.session.note(r);
-                })
-                .text_xs(),
-            )
-            .child(self.number_field("bars-field", Field::Bars, self.session.bars().to_string(), "", cx).text_xs())
-            .child(
-                self.button("bars-more", "+", false, BUTTON_ON, cx, |t, _| {
-                    let r = t.session.nudge_bars(1);
-                    t.session.note(r);
-                })
-                .text_xs(),
-            )
-            .child(div().w(px(12.0)))
-            .child(div().text_xs().text_color(rgb(DIM)).child("Steps per bar"));
+        let mut steps_row =
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(div().text_xs().text_color(rgb(if selected.is_some() { BUTTON_ON } else { DIM })).child(
+                    match selected.and_then(|id| s.pass_number(id)) {
+                        Some(n) => format!("Editing pass {n}"),
+                        None => "Loop strip".to_string(),
+                    },
+                ))
+                .child(div().w(px(12.0)))
+                .child(div().text_xs().text_color(rgb(DIM)).child("Bars"))
+                .child(
+                    self.button("bars-less", "\u{2212}", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.nudge_bars(-1);
+                        t.session.note(r);
+                    })
+                    .text_xs(),
+                )
+                .child(self.number_field("bars-field", Field::Bars, self.session.bars().to_string(), "", cx).text_xs())
+                .child(
+                    self.button("bars-more", "+", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.nudge_bars(1);
+                        t.session.note(r);
+                    })
+                    .text_xs(),
+                )
+                .child(div().w(px(8.0)))
+                .child(self.button("loop-clear", "Clear", false, BUTTON_ON, cx, |t, _| t.confirm = Some(Confirm::ClearLoop)).text_xs().tooltip(
+                    |_, cx| cx.new(|_| Tip("Clear every pad's steps and recorded hits from the loop (Undo brings them back)".into())).into(),
+                ))
+                .child(div().w(px(12.0)))
+                .child(div().text_xs().text_color(rgb(DIM)).child("Steps per bar"));
         for (gi, grid) in Grid::ALL.into_iter().enumerate() {
             let label = format!("{} · {}", grid.name(), u32::from(grid.steps_per_beat()) * u32::from(drummachine_core::BEATS_PER_BAR));
             steps_row = steps_row.child(
@@ -1477,6 +1467,7 @@ impl DrumMachine {
             }
             Confirm::ClearArrangement => self.session.clear_arrangement(),
             Confirm::ClearBank => self.session.clear_bank(),
+            Confirm::ClearLoop => self.session.clear_loop_strip(),
         };
         self.session.note(r);
     }
@@ -1488,6 +1479,11 @@ impl DrumMachine {
             Confirm::ClearArrangement => {
                 ("Clear every clip from the arrangement? Undo brings them back.", "Clear arrangement", "confirm-clear-arrangement")
             }
+            Confirm::ClearLoop => (
+                "Clear every step and recorded hit from the loop? Pads, sounds, settings and the loop length stay; saved loops and the arrangement are not touched. Undo brings them back.",
+                "Clear loop",
+                "confirm-clear-loop",
+            ),
             Confirm::ClearBank => (
                 "Clear the loop bank? This also clears the arrangement (every saved loop and every clip). Undo brings them back.",
                 "Clear bank",
@@ -1800,8 +1796,11 @@ impl DrumMachine {
                     .items_center()
                     .gap_2()
                     .child(self.lane_tabs(cx))
-                    .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint))),
+                    .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint)))
+                    .child(div().flex_1())
+                    .child(self.loop_controls(cx)),
             )
+            .child(self.loop_bar(SeekLane::Song, total.ceil().max(1.0), cx))
             .child(self.seekable_ruler(SeekLane::Song, self.ruler(total as u32), cx))
             .child(lane)
     }
@@ -1957,6 +1956,8 @@ impl Render for DrumMachine {
                         this.session.finish_loop_label_resize();
                     }
                     this.playhead_drag = None;
+                    this.finish_loop_drag();
+                    this.finish_repeat_drag();
                     this.finish_clip_drag();
                     this.finish_bank_drag();
                     this.session.mouse_up();
@@ -2003,6 +2004,22 @@ impl Render for DrumMachine {
                     } else {
                         this.playhead_drag = None;
                     }
+                }
+                if this.loop_drag.is_some() {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.drag_loop(f32::from(ev.position.x), ev.modifiers.alt);
+                    } else {
+                        this.finish_loop_drag();
+                    }
+                    cx.notify();
+                }
+                if this.repeat_drag.is_some() {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.drag_repeat(f32::from(ev.position.x));
+                    } else {
+                        this.finish_repeat_drag();
+                    }
+                    cx.notify();
                 }
                 if this.bar_pressed && ev.pressed_button == Some(MouseButton::Left) {
                     this.bar_pressed = false;

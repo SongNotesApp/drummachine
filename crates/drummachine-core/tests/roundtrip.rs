@@ -134,6 +134,12 @@ fn random_project(rng: &mut Rng, store: &mut MemoryStore) -> Project {
         b.export = rng.chance();
         p.backing = Some(b);
     }
+    for range in [&mut p.arrangement_loop, &mut p.timeline_loop] {
+        if rng.chance() {
+            let start = rng.below(32) as u32;
+            *range = drummachine_core::model::LoopRange { start_beats: start, end_beats: start + 1 + rng.below(16) as u32, on: rng.chance() };
+        }
+    }
     p.validate().unwrap_or_else(|e| panic!("the generator made an invalid project: {e}"));
     p
 }
@@ -176,6 +182,8 @@ fn a_project_with_every_part_set_comes_back_whole() {
             && p.passes.iter().any(|x| x.muted)
             && p.instruments.iter().any(|i| i.follow_tempo.is_some() && i.origin.is_some() && !i.chain.is_empty())
             && p.keys.iter().any(|k| k.hotkey.is_some() && k.trigger == Trigger::Gate && !k.chain.is_empty())
+            && !p.arrangement_loop.is_unset()
+            && !p.timeline_loop.is_unset()
             && p.tempo.bpm.fract() != 0.0;
         if full {
             break (p, s);
@@ -184,7 +192,18 @@ fn a_project_with_every_part_set_comes_back_whole() {
     let dir = scratch("full");
     assert_round_trip(&p, &store, &dir);
     let text = to_json(&p).unwrap();
-    for part in ["\"arrangement\"", "\"bank\"", "\"backing\"", "\"timeline\"", "\"passes\"", "\"follow_tempo\"", "\"hotkey\"", "\"Gate\""] {
+    for part in [
+        "\"arrangement\"",
+        "\"arrangement_loop\"",
+        "\"timeline_loop\"",
+        "\"bank\"",
+        "\"backing\"",
+        "\"timeline\"",
+        "\"passes\"",
+        "\"follow_tempo\"",
+        "\"hotkey\"",
+        "\"Gate\"",
+    ] {
         assert!(text.contains(part), "{part} is written");
     }
     let _ = std::fs::remove_dir_all(&dir);

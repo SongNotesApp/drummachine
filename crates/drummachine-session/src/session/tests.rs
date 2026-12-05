@@ -1936,3 +1936,183 @@ fn reordering_the_bank_is_one_undo_and_leaves_clips_in_place() {
     r.session.move_saved(c, 0).unwrap();
     assert_eq!(r.session.bank().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["C", "A", "B"]);
 }
+
+/// Four one-bar clips of the starter loop on the arrangement, showing.
+fn four_bar_arrangement() -> Rig {
+    let mut r = rig(false);
+    r.session.set_bars(1).unwrap();
+    let a = r.session.save_loop("A").unwrap();
+    for _ in 0..4 {
+        r.session.arrange_saved(a).unwrap();
+    }
+    r.session.set_view(View::Arrangement).unwrap();
+    assert_eq!(r.session.play_beats(), 16.0);
+    r
+}
+
+const BAR: usize = LOOP_FRAMES; // the starter loop's bar at 100 BPM
+
+impl Rig {
+    /// Renders `frames` in blocks of 1000, polling after each, and returns the left channel.
+    fn hear(&mut self, frames: usize) -> Vec<f32> {
+        let mut out = Vec::with_capacity(frames);
+        let mut left = frames;
+        while left > 0 {
+            let n = left.min(1000);
+            out.extend(self.sink.render_block(n).unwrap().chunks(2).map(|f| f[0]));
+            self.session.poll();
+            left -= n;
+        }
+        out
+    }
+}
+
+#[test]
+fn a_loop_range_on_the_arrangement_plays_into_it_and_goes_round_without_a_seam() {
+    let mut r = four_bar_arrangement();
+    r.session.set_loop_range(4, 12).unwrap();
+    assert_eq!(r.session.loop_range(), Some(drummachine_core::model::LoopRange { start_beats: 4, end_beats: 12, on: true }));
+    assert_eq!(r.session.play_beats(), 16.0, "the ruler still shows the whole arrangement");
+    r.session.toggle_play();
+    let mut furthest: f64 = 0.0;
+    let mut heard = Vec::new();
+    for _ in 0..((7 * BAR + BAR / 2) / 1000) {
+        heard.extend(r.hear(1000));
+        furthest = furthest.max(r.session.playhead_beats().unwrap());
+    }
+    assert!(furthest < 12.0, "never past the range's end, got {furthest}");
+    let at = r.session.playhead_beats().unwrap();
+    // a bar to the range, three trips of two bars, and half a bar
+    assert!((at - 6.0).abs() < 0.2, "half a bar into the fourth trip, got {at}");
+    assert!(r.session.live().region().is_some_and(|g| !g.before), "the range's own scene plays once the song reaches it");
+    // every trip sounds the same, sample for sample: the lead-in's swap and the wraps leave no seam
+    let trip = |n: usize| &heard[BAR + n * 2 * BAR..BAR + (n + 1) * 2 * BAR];
+    assert!(trip(1).iter().zip(trip(2)).all(|(a, b)| (a - b).abs() < 1e-6), "trips two and three match");
+    assert!(trip(0).iter().zip(trip(1)).all(|(a, b)| (a - b).abs() < 1e-6), "the first trip, entered from the lead-in, matches too");
+    assert!(trip(1).iter().any(|s| s.abs() > 0.01), "and it is not silence");
+}
+
+#[test]
+fn starting_after_the_range_plays_to_the_end_then_goes_round_it() {
+    let mut r = four_bar_arrangement();
+    r.session.set_loop_range(4, 12).unwrap();
+    r.session.seek_beats(13.0);
+    r.block(256);
+    let at = r.session.playhead_beats().unwrap();
+    assert!((at - 13.0).abs() < 0.15, "parked after the range, got {at}");
+    r.session.toggle_play();
+    r.run(BAR); // to beat 17: past the end, wrapped to the start
+    let at = r.session.playhead_beats().unwrap();
+    assert!(at < 4.0, "wrapped to the start, got {at}");
+    r.run(3 * BAR);
+    let at = r.session.playhead_beats().unwrap();
+    assert!((4.0..12.0).contains(&at), "then round the range, got {at}");
+}
+
+#[test]
+fn the_loop_range_toggles_with_l_keeps_its_place_types_and_undoes() {
+    let mut r = four_bar_arrangement();
+    assert!(r.session.loop_range().unwrap().is_unset());
+    r.tap("l");
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start_beats, range.end_beats, range.on), (0, 16, true), "four bars from the playhead's bar");
+    r.session.type_loop_start("2").unwrap();
+    r.session.type_loop_end("3.3").unwrap();
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start_beats, range.end_beats), (4, 10));
+    assert!(r.session.type_loop_end("1").is_err(), "the end comes after the start");
+    assert!(r.session.type_loop_start("0").is_err());
+    r.tap("l");
+    let off = r.session.loop_range().unwrap();
+    assert_eq!((off.start_beats, off.end_beats, off.on), (4, 10, false), "off keeps the range");
+    assert!(r.session.live().region().is_none());
+    r.session.undo();
+    assert!(r.session.loop_range().unwrap().on, "undo turns it back on");
+    // the song has its own range
+    r.session.set_view(View::Loop).unwrap();
+    assert_eq!(r.session.loop_range(), None, "the loop strip has no range");
+    assert_eq!(r.session.project().timeline_loop, drummachine_core::model::LoopRange::default());
+}
+
+#[test]
+fn rewind_goes_to_the_range_start_when_it_is_on_else_to_bar_one() {
+    let mut r = four_bar_arrangement();
+    r.session.seek_beats(9.0);
+    r.session.key_down("home", NONE, false);
+    r.block(256);
+    assert!(r.session.playhead_beats().unwrap().abs() < 0.15, "no range: bar 1");
+    assert!(r.session.rewind_label().contains("start, bar 1"));
+    r.session.set_loop_range(8, 12).unwrap();
+    assert!(r.session.rewind_label().contains("loop start, bar 3"));
+    r.session.toggle_play();
+    r.run(BAR + BAR / 2);
+    r.session.rewind();
+    r.block(256);
+    let at = r.session.playhead_beats().unwrap();
+    assert!((at - 8.0).abs() < 0.2, "playing, it jumps to the range's start, got {at}");
+    assert!(r.session.is_playing(), "and plays on");
+    r.session.toggle_loop_range().unwrap();
+    r.session.rewind();
+    r.block(256);
+    assert!(r.session.playhead_beats().unwrap() < 0.2, "a range turned off: the song's start");
+}
+
+#[test]
+fn clearing_the_loop_strip_empties_its_hits_only_and_is_one_undo() {
+    let mut r = rig(false);
+    let saved = r.session.save_loop("Kept").unwrap();
+    r.session.arrange_saved(saved).unwrap();
+    let before = r.session.project().clone();
+    assert!(!before.loop_.hits.is_empty());
+    r.session.clear_loop_strip().unwrap();
+    let p = r.session.project();
+    assert!(p.loop_.hits.is_empty());
+    assert_eq!((p.loop_.beats, p.loop_.subdivision), (before.loop_.beats, before.loop_.subdivision), "the length stays");
+    assert_eq!(p.keys, before.keys, "pads and their sounds stay");
+    assert_eq!(p.instruments, before.instruments);
+    assert_eq!(p.tempo, before.tempo);
+    assert_eq!(p.bank, before.bank, "saved loops are not touched");
+    assert_eq!(p.arrangement, before.arrangement, "nor the arrangement");
+    r.session.clear_loop_strip().unwrap();
+    assert_eq!(r.session.message(), Some("The loop is already empty"));
+    assert!(r.session.undo());
+    assert_eq!(r.session.project(), &before, "one undo brings every hit back");
+}
+
+#[test]
+fn the_loop_range_fields_show_and_take_bar_or_bar_beat() {
+    let mut r = four_bar_arrangement();
+    r.session.set_loop_range(4, 12).unwrap();
+    assert_eq!(r.session.field_text(crate::session::Field::LoopStart).as_deref(), Some("2"));
+    assert_eq!(r.session.field_text(crate::session::Field::LoopEnd).as_deref(), Some("4"));
+    assert!(r.session.apply_typed(crate::session::Field::LoopStart, "1.3"));
+    assert!(r.session.apply_typed(crate::session::Field::LoopEnd, "3.2"));
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start_beats, range.end_beats), (2, 9));
+    assert_eq!(r.session.field_text(crate::session::Field::LoopStart).as_deref(), Some("1.3"));
+}
+
+#[test]
+fn dragging_a_clip_edge_repeats_it_into_free_bars_and_stops_at_a_taken_one() {
+    let mut r = rig(false);
+    r.session.set_bars(1).unwrap();
+    let a = r.session.save_loop("A").unwrap();
+    r.session.set_bars(2).unwrap();
+    let b = r.session.save_loop("B").unwrap();
+    r.session.arrange_saved(b).unwrap(); // bars 1-2
+    r.session.move_clip(0, 2).unwrap(); // bars 3-4
+    let other = r.session.arrange_saved(a).unwrap();
+    r.session.move_clip(other, 9).unwrap(); // bar 10
+    assert_eq!(r.session.clip_repeat_room(0, true, 10), 2, "bars 5-6 and 7-8 are free; 9-10 holds A");
+    assert_eq!(r.session.repeat_clip(0, 5).unwrap(), 2);
+    assert!(r.session.message().unwrap().contains("stopped"));
+    let bars: Vec<u16> = r.session.project().arrangement.clips.iter().filter(|c| c.saved == b).map(|c| c.bar).collect();
+    assert_eq!(bars, [2, 4, 6], "whole loop lengths, as clips of their own");
+    assert_eq!(r.session.repeat_clip(0, -3).unwrap(), 1, "back: bars 1-2, then bar 1 ends it");
+    r.session.remove_clip(1).unwrap();
+    assert_eq!(r.session.project().arrangement.clips.len(), 4, "a repeat removes on its own");
+    r.session.undo();
+    r.session.undo();
+    r.session.undo();
+    assert_eq!(r.session.project().arrangement.clips.len(), 2, "each drag was one undo");
+}

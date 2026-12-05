@@ -278,6 +278,11 @@ pub fn key_sounds_with(
 
 /// Scene events for hits placed at `(offset ticks, hit)`: one tick-to-frame conversion each, so nothing drifts.
 fn hit_events(project: &Project, hits: &[(Tick, Hit)], sound_of: &BTreeMap<KeyId, u32>, rate: u32) -> Vec<SceneEvent> {
+    hit_events_shifted(project, hits, sound_of, rate, 0)
+}
+
+/// Like [`hit_events`], each event `shift` frames later (earlier when negative); events that would start before frame 0 are left out.
+fn hit_events_shifted(project: &Project, hits: &[(Tick, Hit)], sound_of: &BTreeMap<KeyId, u32>, rate: u32, shift: i64) -> Vec<SceneEvent> {
     let tempo: Tempo = project.tempo;
     let mut events = Vec::with_capacity(hits.len());
     for (offset, hit) in hits {
@@ -285,7 +290,8 @@ fn hit_events(project: &Project, hits: &[(Tick, Hit)], sound_of: &BTreeMap<KeyId
         let key = project.key(hit.key).expect("validated");
         let start = offset + hit.at;
         let at = tempo.tick_to_frame(start, rate);
-        let mut ev = SceneEvent::new(at, sound);
+        let Ok(placed) = u64::try_from(at as i64 + shift) else { continue };
+        let mut ev = SceneEvent::new(placed, sound);
         if key.trigger == Trigger::Gate
             && let Some(len) = hit.length
         {
@@ -320,6 +326,12 @@ pub struct LoopingScene {
     pub loop_frames: u64,
     /// The loop length in ticks.
     pub loop_ticks: Tick,
+    /// The song tick at the scene's frame 0 (0 but for a loop range: see [`looping_scene_region`]; negative for a lead-in).
+    pub origin_ticks: i64,
+    /// The song frame at the scene's frame 0.
+    pub origin_frames: i64,
+    /// The whole song's length in ticks (the loop's, but for a loop range).
+    pub song_ticks: Tick,
 }
 
 /// A looping scene of `source` for the live engine.
@@ -442,7 +454,91 @@ pub fn looping_scene_full(
         events.extend(extra_events);
     }
     let scene = Scene::new(spec.sample_rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(loop_frames)?;
-    Ok(LoopingScene { scene, sound_of, loop_frames, loop_ticks })
+    Ok(LoopingScene { scene, sound_of, loop_frames, loop_ticks, origin_ticks: 0, origin_frames: 0, song_ticks: loop_ticks })
+}
+
+/// A loop range played in the arrangement or the song: song ticks `[start, end)` (see [`crate::model::LoopRange`]). `before` is for a
+/// start ahead of the range: the scene leads in from the song's start and then goes round the range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SceneRegion {
+    pub start: Tick,
+    pub end: Tick,
+    pub before: bool,
+}
+
+/// How many trips round the range a lead-in scene holds after the song reaches it (it is swapped for the range's own scene in the
+/// first of them).
+pub const LEAD_IN_TRIPS: i64 = 3;
+
+/// The arrangement or the song (`source`) going round `region`, with the backing track. The range's own scene is the range and nothing
+/// else, looping. A lead-in scene (`region.before`) starts `k` range lengths before the range (the fewest that reach back past the
+/// song's start), so a frame of it is the same frame of the range's scene modulo the range's length: swapping one for the other
+/// (which keeps the transport's frame modulo the new loop) lands on the same sample, without a seam. Every trip is the range's own
+/// events shifted by whole range lengths in frames, so nothing drifts.
+pub fn looping_scene_region(
+    project: &Project,
+    spec: &RenderSpec,
+    source: &LoopSource,
+    supply: &mut dyn FnMut(KeyId) -> Result<Option<Waveform>, CoreError>,
+    backing: Option<&Prepared>,
+    region: SceneRegion,
+) -> Result<LoopingScene, CoreError> {
+    project.validate()?;
+    let target = match source {
+        LoopSource::Timeline => Target::Timeline,
+        LoopSource::Arrangement => Target::Arrangement,
+        _ => return Err(invalid("a loop range plays only in the arrangement or the song")),
+    };
+    if region.end <= region.start {
+        return Err(invalid("a loop range ends after it starts"));
+    }
+    let backed = project.backing.as_ref().zip(backing).filter(|(b, p)| b.sounds() && p.is_for(b, spec));
+    let placed = placement(project, &target)?;
+    let (rate, tempo) = (spec.sample_rate, project.tempo);
+    let (s, e) = (region.start, region.end);
+    let s_f = tempo.tick_to_frame(s, rate) as i64;
+    let len_f = (tempo.tick_to_frame(e, rate) as i64 - s_f).max(1);
+    let len_t = e - s;
+    let inside: Vec<(Tick, Hit)> = placed.hits.iter().filter(|(o, h)| (s..e).contains(&(o + h.at))).copied().collect();
+    let (mut sounds, sound_of) = key_sounds_with(project, supply)?;
+    let trip = hit_events_shifted(project, &inside, &sound_of, rate, -s_f);
+    let mut events = Vec::new();
+    let window = |sounds: &mut Vec<Waveform>, events: &mut Vec<SceneEvent>, shift: i64, lo: i64, hi: i64| {
+        if let Some((b, p)) = backed {
+            let (xs, xe) = p.scene_parts_window(b, sounds.len() as u32, shift, lo, hi);
+            sounds.extend(xs);
+            events.extend(xe);
+        }
+    };
+    // k range lengths reach back to the song's start (k = 0: the range starts the song, and there is nothing to lead in with)
+    let k = if region.before { (s_f + len_f - 1) / len_f } else { 0 };
+    let (trips, origin_frames, origin_ticks) = if k > 0 {
+        let o_f = s_f - k * len_f;
+        let ahead: Vec<(Tick, Hit)> = placed.hits.iter().filter(|(o, h)| o + h.at < s).copied().collect();
+        events.extend(hit_events_shifted(project, &ahead, &sound_of, rate, -o_f));
+        window(&mut sounds, &mut events, o_f, 0, k * len_f);
+        (LEAD_IN_TRIPS, o_f, s as i64 - k * len_t as i64)
+    } else {
+        (1, s_f, s as i64)
+    };
+    for j in 0..trips {
+        let at = (k + j) * len_f;
+        events.extend(trip.iter().map(|ev| {
+            let mut ev = *ev;
+            ev.at += at as u64;
+            ev
+        }));
+        window(&mut sounds, &mut events, s_f - at, at, at + len_f);
+    }
+    events.sort_by_key(|ev| ev.at);
+    let loop_frames = ((k + trips) * len_f) as u64;
+    let loop_ticks = (k + trips) as u64 * len_t;
+    let scene = Scene::new(rate, spec.channels, sounds, events, spec.release_frames())?.with_loop(loop_frames)?;
+    let song_ticks = match backed {
+        Some((b, p)) => placed.span_ticks.max(crate::backing::span_ticks(p, b, tempo)),
+        None => placed.span_ticks,
+    };
+    Ok(LoopingScene { scene, sound_of, loop_frames, loop_ticks, origin_ticks, origin_frames, song_ticks })
 }
 
 /// The step loop as a looping scene for the live engine, and which scene sound each key plays (the sound index of a press).

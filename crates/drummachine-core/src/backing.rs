@@ -137,20 +137,26 @@ impl Prepared {
 
     /// Like [`Prepared::scene_parts`], with song frame `from` at the scene's start (what plays under the loop strip).
     pub fn scene_parts_from(&self, backing: &Backing, first_sound: u32, from: u64, loop_frames: u64) -> (Vec<Waveform>, Vec<SceneEvent>) {
+        self.scene_parts_window(backing, first_sound, from as i64, 0, loop_frames as i64)
+    }
+
+    /// The pieces of the track that fall in scene frames `[lo, hi)`, with song frame `shift` at scene frame 0 (song = scene + `shift`;
+    /// `shift` may be negative): what plays over one stretch of a scene. Pieces are trimmed to the window, so windows side by side
+    /// join without a seam.
+    pub fn scene_parts_window(&self, backing: &Backing, first_sound: u32, shift: i64, lo: i64, hi: i64) -> (Vec<Waveform>, Vec<SceneEvent>) {
         let (mut sounds, mut events) = (Vec::new(), Vec::new());
-        if !backing.sounds() {
+        if !backing.sounds() || hi <= lo {
             return (sounds, events);
         }
         let size = chunk_frames(self.rate) as i64;
-        let offset = backing.offset_frames(self.rate) - from as i64;
-        let last = loop_frames as i64;
+        let offset = backing.offset_frames(self.rate) - shift;
         for (i, chunk) in self.chunks.iter().enumerate() {
             let (start, end) = (i as i64 * size + offset, (i as i64 + 1) * size + offset);
-            if end <= 0 || start >= last {
+            if end <= lo || start >= hi {
                 continue;
             }
-            // a piece that starts before the transport or runs past the loop is trimmed to it
-            let (cut_front, cut_back) = ((-start).max(0), (end - last).max(0));
+            // a piece that starts before the window or runs past it is trimmed to it
+            let (cut_front, cut_back) = ((lo - start).max(0), (end - hi).max(0));
             let len = chunk.frames() as i64;
             let wave = if cut_front == 0 && cut_back == 0 {
                 chunk.clone()
@@ -160,7 +166,7 @@ impl Prepared {
             if wave.is_empty() {
                 continue;
             }
-            events.push(SceneEvent::new(start.max(0) as u64, first_sound + sounds.len() as u32).with_gain(backing.gain));
+            events.push(SceneEvent::new(start.max(lo) as u64, first_sound + sounds.len() as u32).with_gain(backing.gain));
             sounds.push(wave);
         }
         (sounds, events)

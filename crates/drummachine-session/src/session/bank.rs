@@ -118,6 +118,66 @@ impl Session {
         Ok(())
     }
 
+    /// The bars clip `index` covers, and the saved loop it plays.
+    fn clip_span(&self, index: usize) -> Option<(u32, u32, drummachine_core::SavedId)> {
+        let c = self.project.arrangement.clips.get(index)?;
+        let bars = u32::from(self.project.saved(c.saved)?.bars()).max(1);
+        Some((u32::from(c.bar), bars, c.saved))
+    }
+
+    /// How many repeats of clip `index` fit straight after it (`forward`) or straight before it, up to `want`: they stop at the first
+    /// bar another clip covers (and at bar 1 going back).
+    pub fn clip_repeat_room(&self, index: usize, forward: bool, want: u32) -> u32 {
+        let Some((bar, bars, _)) = self.clip_span(index) else { return 0 };
+        let taken: Vec<(u32, u32)> =
+            (0..self.project.arrangement.clips.len()).filter(|&i| i != index).filter_map(|i| self.clip_span(i).map(|(b, n, _)| (b, b + n))).collect();
+        let mut n = 0;
+        while n < want {
+            let start = if forward {
+                bar + (n + 1) * bars
+            } else {
+                match bar.checked_sub((n + 1) * bars) {
+                    Some(s) => s,
+                    None => break,
+                }
+            };
+            let end = start + bars;
+            if end > u32::from(u16::MAX) || taken.iter().any(|&(a, b)| start < b && a < end) {
+                break;
+            }
+            n += 1;
+        }
+        n
+    }
+
+    /// Fills the bars after clip `index` (`count` > 0) or before it (`count` < 0) with repeats of its loop, whole loop lengths, as
+    /// ordinary clips of their own (one Undo). They stop at the first bar another clip covers; the message says so. Returns how
+    /// many were added.
+    pub fn repeat_clip(&mut self, index: usize, count: i32) -> Result<u32, CoreError> {
+        let Some((bar, bars, saved)) = self.clip_span(index) else { return Err(CoreError::Invalid(format!("there is no clip {}", index + 1))) };
+        let want = count.unsigned_abs();
+        let forward = count > 0;
+        let n = self.clip_repeat_room(index, forward, want);
+        if n == 0 {
+            if want > 0 {
+                self.message = Some(if forward { "No room after the clip: the next bar is taken" } else { "No room before the clip" }.into());
+            }
+            return Ok(0);
+        }
+        self.edit("repeating the clip", |s| {
+            for k in 1..=n {
+                let at = if forward { bar + k * bars } else { bar - k * bars };
+                s.project.arrangement.clips.push(drummachine_core::Clip { saved, bar: at as u16 });
+            }
+            Ok(())
+        })?;
+        self.after_arrangement_change();
+        let name = self.saved_name(saved);
+        let stopped = if n < want { ", stopped at a clip in the way" } else { "" };
+        self.message = Some(format!("Repeated {name} {n} time{}{stopped}", if n == 1 { "" } else { "s" }));
+        Ok(n)
+    }
+
     pub fn remove_clip(&mut self, index: usize) -> Result<(), CoreError> {
         self.edit("removing the clip", |s| s.project.remove_clip(index))?;
         self.after_arrangement_change();

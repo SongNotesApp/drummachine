@@ -35,6 +35,10 @@ pub enum Field {
     BackingVolume,
     /// Where the backing track starts against the song, in milliseconds (a point and a minus sign allowed).
     BackingStart,
+    /// Where the view's loop range starts: a bar, or bar.beat, from 1.
+    LoopStart,
+    /// Where the view's loop range ends (the bar line or beat it stops at): a bar, or bar.beat, from 1.
+    LoopEnd,
 }
 
 impl Field {
@@ -50,11 +54,16 @@ impl Field {
             Field::SavedName { .. } => "loop name".into(),
             Field::BackingVolume => "backing track volume".into(),
             Field::BackingStart => "backing track start".into(),
+            Field::LoopStart => "loop start".into(),
+            Field::LoopEnd => "loop end".into(),
         }
     }
 
     fn takes_point(self) -> bool {
-        matches!(self, Field::Tempo | Field::NoticeTempo | Field::BackingStart | Field::Latency | Field::Param { .. })
+        matches!(
+            self,
+            Field::Tempo | Field::NoticeTempo | Field::BackingStart | Field::Latency | Field::Param { .. } | Field::LoopStart | Field::LoopEnd
+        )
     }
 
     fn takes_minus(self) -> bool {
@@ -115,6 +124,7 @@ impl Session {
             },
             Field::BackingVolume => "a whole number of percent from 0 to 200".into(),
             Field::BackingStart => "milliseconds such as 40 or -12.5".into(),
+            Field::LoopStart | Field::LoopEnd => "a bar such as 5, or bar.beat such as 5.3".into(),
             Field::PadName { .. } | Field::SavedName { .. } => "1 to 32 characters".into(),
         }
     }
@@ -141,6 +151,8 @@ impl Session {
             Field::SavedName { id } => self.project.bank.iter().find(|s| s.id == id)?.name.clone(),
             Field::BackingVolume => ((self.project.backing.as_ref()?.gain * 100.0).round() as u32).to_string(),
             Field::BackingStart => number_text(self.project.backing.as_ref()?.offset_ms),
+            Field::LoopStart => super::position_text(self.loop_range()?.start_beats),
+            Field::LoopEnd => super::position_text(self.loop_range()?.end_beats),
         })
     }
 
@@ -236,6 +248,12 @@ impl Session {
             }
             return;
         }
+        if matches!(field, Field::LoopStart | Field::LoopEnd) {
+            self.typing = None;
+            let r = if field == Field::LoopStart { self.type_loop_start(typed) } else { self.type_loop_end(typed) };
+            self.note(r);
+            return;
+        }
         if let Field::SavedName { id } = field {
             self.typing = None;
             if let Err(e) = self.rename_saved(id, typed) {
@@ -318,7 +336,7 @@ impl Session {
             Field::BackingStart => {
                 let _ = self.set_backing_offset_ms(value);
             }
-            Field::PadName { .. } | Field::SavedName { .. } => {}
+            Field::PadName { .. } | Field::SavedName { .. } | Field::LoopStart | Field::LoopEnd => {}
         }
     }
 

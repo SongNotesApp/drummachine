@@ -222,8 +222,12 @@ impl DrumMachine {
                             cx.notify();
                         }),
                     )
-                    .child(c.name.clone()),
+                    .child(c.name.clone())
+                    .children(self.clip_edges(index, c.bars, bar_px, cx)),
             );
+            if self.repeat_drag.is_some_and(|d| d.index == index) {
+                lane = lane.children(self.repeat_ghosts(c.bar, c.bars, bar_px));
+            }
         }
         // While a clip is dragged, a slot per bar on top says where it would go; dragging past the end grows the lane.
         if dragging.is_some() {
@@ -312,6 +316,7 @@ impl DrumMachine {
             .flex()
             .flex_col()
             .w(px(width))
+            .child(self.loop_bar(SeekLane::Arrangement, f64::from(total * u32::from(drummachine_core::BEATS_PER_BAR)), cx))
             .child(self.seekable_ruler(SeekLane::Arrangement, self.arrangement_ruler(total, bar_px), cx))
             .children(self.backing_wave(width, bar_px, cx))
             .child(lane);
@@ -345,6 +350,7 @@ impl DrumMachine {
                     .child(header)
                     .child(zoom)
                     .child(clear)
+                    .child(self.loop_controls(cx))
                     .children(self.session.backing().is_none().then_some(load)),
             )
             .children(self.backing_controls(cx))

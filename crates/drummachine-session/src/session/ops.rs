@@ -501,7 +501,7 @@ impl Session {
 
     /// The length of what plays, in beats (the loop, or the song).
     pub fn play_beats(&self) -> f64 {
-        self.live.loop_size().1 as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT)
+        self.live.song_ticks() as f64 / f64::from(drummachine_core::time::TICKS_PER_BEAT)
     }
 
     // ---- files -------------------------------------------------------------------------------------------------------------
