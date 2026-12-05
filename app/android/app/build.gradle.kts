@@ -59,6 +59,47 @@ android {
     }
 }
 
+// libdrummachine_bridge.so is linked against libc++_shared.so (signalsmith-stretch is C++), so every APK has to carry it next to the
+// bridge or the app dies in MainActivity.onCreate with `library "libc++_shared.so" not found`. It used to be copied by hand into
+// the git-ignored src/main/jniLibs (app/copy-libcxx.sh), which a build from a clean checkout never had: the published 1.0.1 and
+// 1.1.0 apks shipped without it. Now the build copies it from the NDK it compiles with, for every ABI, as a generated jniLibs
+// directory of every variant (Variant API), and fails if the NDK does not have it. A copy already in jniLibs is the same file.
+abstract class CopyLibcxx : DefaultTask() {
+    @get:Input
+    abstract val ndk: Property<String>
+
+    @get:OutputDirectory
+    abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val triples = mapOf(
+            "arm64-v8a" to "aarch64-linux-android",
+            "x86_64" to "x86_64-linux-android",
+            "x86" to "i686-linux-android",
+            "armeabi-v7a" to "arm-linux-androideabi",
+        )
+        val prebuilt = File(ndk.get(), "toolchains/llvm/prebuilt")
+        for ((abi, triple) in triples) {
+            val src = prebuilt.listFiles().orEmpty().map { File(it, "sysroot/usr/lib/$triple/libc++_shared.so") }.firstOrNull { it.exists() }
+                ?: throw GradleException("libc++_shared.so for $abi not found in the NDK at ${ndk.get()}")
+            val dst = File(out.get().asFile, "$abi/libc++_shared.so")
+            dst.parentFile.mkdirs()
+            src.copyTo(dst, overwrite = true)
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val copy = tasks.register<CopyLibcxx>("copyLibcxx${variant.name.replaceFirstChar { it.uppercase() }}") {
+            ndk.set(sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
+        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(copy, CopyLibcxx::out)
+    }
+}
+android.packaging.jniLibs.pickFirsts.add("**/libc++_shared.so")
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

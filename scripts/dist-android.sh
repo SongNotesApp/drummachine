@@ -35,12 +35,19 @@ else
   suffix="-debug-signed"
   echo "signing: DEBUG key (sideload only; no aab)"
 fi
+# An apk whose bridge library needs libc++_shared.so but does not carry it dies at launch with UnsatisfiedLinkError (1.0.1 and 1.1.0 did), so check.
+check_apk() {
+  for lib in libdrummachine_bridge.so libc++_shared.so libflutter.so libapp.so; do
+    unzip -l "$1" "lib/$2/$lib" | grep -q "lib/$2/$lib" || { echo "$1 has no lib/$2/$lib" >&2; exit 1; }
+  done
+}
 cd app
 mkdir -p ../dist
 for abi in arm64-v8a:android-arm64 x86_64:android-x64; do
   name=${abi%%:*} platform=${abi##*:}
   rm -rf build/rust_lib_*/jniLibs build/app/intermediates/merged_native_libs build/app/intermediates/stripped_native_libs build/app/outputs # one ABI per apk, native library rebuilt
   flutter build apk --release --target-platform "$platform"
+  check_apk build/app/outputs/flutter-apk/app-release.apk "$name"
   cp build/app/outputs/flutter-apk/app-release.apk "../dist/drummachine-$ver-android-$name$suffix.apk"
 done
 if [ -z "$suffix" ]; then

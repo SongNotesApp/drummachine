@@ -10,7 +10,7 @@ app/ (Flutter, Dart)  --flutter_rust_bridge-->  crates/drummachine-bridge  -->  
 
 - `crates/drummachine-bridge` (package `drummachine_bridge`, with an underscore on purpose: cargokit looks for `lib<package>.so` and cargo writes the file with underscores). The Session is not `Send`, so it lives on one control thread that polls every 20 ms; each bridge call sends a closure to that thread and waits for the reply. `src/api/mod.rs` is the only module flutter_rust_bridge scans; shared state is kept out of it (`host.rs`, `audio.rs`). Calls: start, snapshot (pads, lit pads, loop strip, transport, tempo, bars, steps per bar, undo label, message), `touch_down`/`touch_up`/`release_touches` per finger, transport, tempo typed as text, step toggle, save, export (WAV only); and for the panels: undo, bars, steps per bar, typed values (`type_value`), add and remove pads, the pad detail and plugin chain, the timeline, pass mute and delete.
 - `app/lib`: `backend.dart` (a `DrumBackend` interface, the real one over the bridge, a fake for widget tests), `ui/pad_grid.dart` (each pad is its own `Listener`, so a finger belongs to the pad it went down on and a cancel releases like a lift; several fingers play several pads), `ui/loop_strip.dart` (tap a step), `ui/transport.dart` (play, stop, record, undo, tempo with `-`/`+` and a typed value, a menu with save and export), `app.dart` (lifecycle: going to the background releases every pad and saves); the status line ends with the build's version (`version_label`, long-press for `version_about`, stamped by the bridge crate's `build.rs`).
-- `app/android`: `MainActivity.kt` loads `drummachine_bridge` and calls `nativeInit` (the JavaVM and `ndk_context` step cpal's AAudio backend needs). minSdk 26 (libaaudio). `copy-libcxx.sh` copies `libc++_shared.so` from the NDK into `android/app/src/main/jniLibs` (git-ignored) because signalsmith-stretch is C++.
+- `app/android`: `MainActivity.kt` loads `drummachine_bridge` and calls `nativeInit` (the JavaVM and `ndk_context` step cpal's AAudio backend needs). minSdk 26 (libaaudio). `app/android/app/build.gradle.kts` (task `copyLibcxx<Variant>`, Variant API) copies `libc++_shared.so` for every ABI from the NDK the build uses into the APK, because signalsmith-stretch is C++ and the bridge library NEEDs it; without it the app dies in `MainActivity.onCreate` with `UnsatisfiedLinkError: library "libc++_shared.so" not found` (1.0.1 and 1.1.0 shipped that way). `scripts/dist-android.sh` fails if an apk lacks it.
 - Project data lives in the app's files directory (`files/project`); an export is written to `files/mix.wav`.
 
 ## Build and run
@@ -20,7 +20,6 @@ Needs Flutter (3.50 here), the Android SDK with NDK 28.2 (`ANDROID_HOME`), and r
 ```sh
 export ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk
 cd app
-./copy-libcxx.sh                                   # once, after a fresh clone
 flutter pub get
 flutter test                                       # widget tests, no device
 flutter build apk --release --target-platform android-arm64   # a phone
@@ -60,7 +59,7 @@ You need an Android phone (8.0 or newer, 64-bit), a USB cable and the build mach
    adb shell am start -n app.songnotes.drummachine/.MainActivity
    adb logcat -s flutter:I        # leave running; Ctrl-C when done
    ```
-   If that file is gone, rebuild it from `app/` with the commands under "Build and run" (`./copy-libcxx.sh`, `flutter pub get`, `flutter build apk --release --target-platform android-arm64`; the APK lands in `app/build/app/outputs/flutter-apk/app-release.apk`, about a minute after the first build).
+   If that file is gone, rebuild it from `app/` with the commands under "Build and run" (`flutter pub get`, `flutter build apk --release --target-platform android-arm64`; the APK lands in `app/build/app/outputs/flutter-apk/app-release.apk`, about a minute after the first build).
 3. Check, in this order: the log prints `DM engine: cpal AAudio: ...` (the phone's output opened; if it prints an error or the app closes at start, send `adb logcat -d | tail -80`); tap pads, you should hear them; press play, the loop strip's playhead moves and the beat sounds; tap a step in the strip to toggle it; tap the BPM number, type a tempo, Set; hold two or three pads with different fingers; rotate the phone; menu, Save project, then swipe the app away and reopen it, the project should come back; menu, Export mix writes `mix.wav` (the log prints its path).
 4. Remove it afterwards with `adb uninstall app.songnotes.drummachine`.
 
