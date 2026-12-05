@@ -2,6 +2,11 @@
 
 Running notes, newest first.
 
+## 2026-12-04: the iOS app
+
+- `app/ios` (Flutter 3.50), bundle id com.weirdbrains.songnotes.drummachine (app.songnotes.* is held by a free personal team), team VN3DD67MWN with automatic signing. `app/rust_builder/ios` builds the bridge crate with cargokit as a static library (frameworks AudioToolbox, AVFoundation, CoreAudio, Security, SystemConfiguration and libc++).
+- `scripts/dist-ios.sh [export|upload]`: unsigned archive, then an App Store export that signs it (no registered device needed). Upload needs the App Store Connect app record. The simulator build fails in signalsmith-stretch's bindgen (the `ios-sim` triple), device builds work.
+
 ## 2026-12-04: the instruments scroll both ways
 
 - Ask: "You should be able to scroll horizontally and vertically on the instruments." Both instrument areas now do, with the themed overlay scrollbars (`scroll_xy` in `app/scroll.rs`, shown per axis only when it overflows; a plain wheel goes sideways when only that axis overflows; Shift+wheel and trackpads sideways).
