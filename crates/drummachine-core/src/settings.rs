@@ -76,6 +76,28 @@ pub struct Settings {
     /// The width in pixels of the loop strip pad-label column; none means the default (84 px).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_label_width: Option<f32>,
+    /// How far in the arrangement and timeline lanes are zoomed, for each project (filed like `project_keys`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_zoom: BTreeMap<String, LaneZoom>,
+}
+
+/// A project's lane zoom: 1 is the default (the arrangement's 48 px a bar; the timeline fitted to the window).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LaneZoom {
+    #[serde(default = "one")]
+    pub arrangement: f32,
+    #[serde(default = "one")]
+    pub timeline: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Default for LaneZoom {
+    fn default() -> Self {
+        LaneZoom { arrangement: 1.0, timeline: 1.0 }
+    }
 }
 
 impl Default for Settings {
@@ -88,6 +110,7 @@ impl Default for Settings {
             loop_strip_height: None,
             arrangement_height: None,
             loop_label_width: None,
+            project_zoom: BTreeMap::new(),
         }
     }
 }

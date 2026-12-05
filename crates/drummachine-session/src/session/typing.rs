@@ -66,6 +66,11 @@ impl Field {
         )
     }
 
+    /// A loop end: a bar, bar.beat, or a fraction of a bar the way a clip position reads (`2 + 9/16`, `bar 2, beat 3`).
+    fn takes_position(self) -> bool {
+        matches!(self, Field::LoopStart | Field::LoopEnd)
+    }
+
     fn takes_minus(self) -> bool {
         matches!(self, Field::Param { .. } | Field::BackingStart)
     }
@@ -77,7 +82,8 @@ impl Field {
     fn max_len(self) -> usize {
         match self {
             Field::PadName { .. } | Field::SavedName { .. } => 32,
-            Field::Param { .. } => MAX_TYPED + 2, // a minus sign and a fraction, such as -59.125
+            Field::Param { .. } => MAX_TYPED + 2,    // a minus sign and a fraction, such as -59.125
+            Field::LoopStart | Field::LoopEnd => 24, // a fraction of a bar, such as "bar 12 + 15/16 of a bar"
             _ => MAX_TYPED,
         }
     }
@@ -148,7 +154,7 @@ impl Session {
             },
             Field::BackingVolume => "a whole number of percent from 0 to 200".into(),
             Field::BackingStart => "milliseconds such as 40 or -12.5".into(),
-            Field::LoopStart | Field::LoopEnd => "a bar such as 5, or bar.beat such as 5.3".into(),
+            Field::LoopStart | Field::LoopEnd => "a bar such as 5, bar.beat such as 5.3, or a fraction of a bar such as 5 + 3/16".into(),
             Field::PadName { .. } | Field::SavedName { .. } => "1 to 32 characters".into(),
         }
     }
@@ -175,8 +181,8 @@ impl Session {
             Field::SavedName { id } => self.project.bank.iter().find(|s| s.id == id)?.name.clone(),
             Field::BackingVolume => ((self.project.backing.as_ref()?.gain * 100.0).round() as u32).to_string(),
             Field::BackingStart => number_text(self.project.backing.as_ref()?.offset_ms),
-            Field::LoopStart => super::position_text(self.loop_range()?.start_beats),
-            Field::LoopEnd => super::position_text(self.loop_range()?.end_beats),
+            Field::LoopStart => super::position_text(self.loop_range()?.start),
+            Field::LoopEnd => super::position_text(self.loop_range()?.end),
         })
     }
 
@@ -196,6 +202,9 @@ impl Session {
     fn well_formed(field: Field, text: &str) -> bool {
         if field.is_text() {
             return !text.is_empty() && text.chars().count() <= field.max_len();
+        }
+        if field.takes_position() {
+            return !text.trim().is_empty() && text.chars().count() <= field.max_len();
         }
         let body = if field.takes_minus() { text.strip_prefix('-').unwrap_or(text) } else { text };
         !body.is_empty()
@@ -296,6 +305,8 @@ impl Session {
         }
         let ok = if c.is_ascii_digit() {
             true
+        } else if field.takes_position() {
+            c == '.' || " +/,".contains(c) || c.is_ascii_alphabetic()
         } else if c == '.' {
             field.takes_point() && !chars.contains(&'.')
         } else if c == '-' && field.takes_minus() {

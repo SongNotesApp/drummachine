@@ -776,6 +776,28 @@ impl Session {
         self.message = Some("Arrangement height reset".to_string());
     }
 
+    /// How far the arrangement (`timeline` false) or the timeline lane is zoomed in, for this project (1 is the default).
+    pub fn lane_zoom(&self, timeline: bool) -> f32 {
+        let z = self.settings.project_zoom.get(&self.project_id).copied().unwrap_or_default();
+        if timeline { z.timeline } else { z.arrangement }
+    }
+
+    /// Sets a lane's zoom for this project (clamped to [`crate::layout::ZOOM_RANGE`]) and saves it with the settings.
+    pub fn set_lane_zoom(&mut self, timeline: bool, zoom: f32) {
+        let (lo, hi) = crate::layout::ZOOM_RANGE;
+        let zoom = if zoom.is_finite() { zoom.clamp(lo, hi) } else { 1.0 };
+        if (self.lane_zoom(timeline) - zoom).abs() < 1e-4 {
+            return;
+        }
+        let z = self.settings.project_zoom.entry(self.project_id.clone()).or_default();
+        if timeline {
+            z.timeline = zoom;
+        } else {
+            z.arrangement = zoom;
+        }
+        self.save_settings();
+    }
+
     pub fn loop_label_width(&self) -> f32 {
         crate::layout::clamp_label_width(self.settings.loop_label_width.unwrap_or(crate::layout::DEFAULT_LABEL_WIDTH))
     }

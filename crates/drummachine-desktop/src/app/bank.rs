@@ -155,12 +155,12 @@ impl DrumMachine {
     }
 
     /// Narrowest a bar may be, so a clip stays readable and grabable (the lane scrolls; it is never fitted to the window).
-    pub(super) const ARRANGEMENT_BAR_MIN: f32 = 32.0;
+    pub(super) const ARRANGEMENT_BAR_MIN: f32 = 24.0;
     const ARRANGEMENT_BAR_DEFAULT: f32 = 48.0;
 
     /// Pixels per arrangement bar at the current zoom (the lane scrolls; it is not squeezed to the window).
     pub(super) fn arrangement_bar_px(&self) -> f32 {
-        (Self::ARRANGEMENT_BAR_DEFAULT * self.arrangement_zoom).clamp(Self::ARRANGEMENT_BAR_MIN, 160.0)
+        (Self::ARRANGEMENT_BAR_DEFAULT * self.session.lane_zoom(false)).clamp(Self::ARRANGEMENT_BAR_MIN, Self::ARRANGEMENT_BAR_DEFAULT * 8.0)
     }
 
     /// The arrangement: saved loops lined up on bars. Drag a clip to move it; click one for its nudge and remove buttons.
@@ -313,25 +313,7 @@ impl DrumMachine {
                 format!("{used} bar{} · drag a clip to move it, click it to nudge or remove", if used == 1 { "" } else { "s" })
             }),
         };
-        let zoom = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
-            .child(
-                self.button("arrangement-zoom-out", "−", false, BUTTON_ON, cx, |t, _| {
-                    t.arrangement_zoom = (t.arrangement_zoom / 1.25).max(Self::ARRANGEMENT_BAR_MIN / Self::ARRANGEMENT_BAR_DEFAULT);
-                })
-                .text_xs()
-                .py(px(0.0)),
-            )
-            .child(
-                self.button("arrangement-zoom-in", "+", false, BUTTON_ON, cx, |t, _| {
-                    t.arrangement_zoom = (t.arrangement_zoom * 1.25).min(4.0);
-                })
-                .text_xs()
-                .py(px(0.0)),
-            );
+        let zoom = self.zoom_buttons(false, cx);
         let lane_body = div()
             .flex()
             .flex_col()
@@ -340,7 +322,7 @@ impl DrumMachine {
             .child(self.seekable_ruler(SeekLane::Arrangement, self.arrangement_ruler(total, bar_px), cx))
             .children(self.backing_wave(width, bar_px, cx))
             .child(lane);
-        let scroll = self.scroll_x("arrangement-scroll", super::scroll::ScrollPane::Arrangement, cx, lane_body);
+        let scroll = self.zoom_wheel(false, self.scroll_x("arrangement-scroll", super::scroll::ScrollPane::Arrangement, cx, lane_body), cx);
         let clear = self
             .button("arrangement-clear", "Clear", false, BUTTON_ON, cx, |t, _| t.confirm = Some(super::Confirm::ClearArrangement))
             .text_xs()
@@ -403,6 +385,60 @@ impl DrumMachine {
             );
         }
         row
+    }
+
+    /// − and + zoom a lane out and in (the arrangement, or the timeline when `timeline`); saved for the project.
+    pub(super) fn zoom_buttons(&self, timeline: bool, cx: &mut Context<Self>) -> Div {
+        let step = move |t: &mut Self, f: f32| {
+            let z = t.session.lane_zoom(timeline) * f;
+            t.session.set_lane_zoom(timeline, z);
+        };
+        let (out, inn) = if timeline { ("timeline-zoom-out", "timeline-zoom-in") } else { ("arrangement-zoom-out", "arrangement-zoom-in") };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .child(
+                self.button(out, "\u{2212}", false, BUTTON_ON, cx, move |t, _| step(t, 1.0 / 1.25))
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| cx.new(|_| Tip("Zoom out (Ctrl+wheel over the lane; saved with this project)".into())).into()),
+            )
+            .child(
+                self.button(inn, "+", false, BUTTON_ON, cx, move |t, _| step(t, 1.25))
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| cx.new(|_| Tip("Zoom in (Ctrl+wheel over the lane; saved with this project)".into())).into()),
+            )
+    }
+
+    /// Ctrl (or Cmd) with the wheel over a lane zooms it, keeping the place under the pointer put; a plain wheel still scrolls.
+    pub(super) fn zoom_wheel(&self, timeline: bool, child: Div, cx: &mut Context<Self>) -> Div {
+        child.on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, window, cx| {
+            if !(ev.modifiers.control || ev.modifiers.platform) {
+                return;
+            }
+            cx.stop_propagation();
+            let d = f32::from(ev.delta.pixel_delta(window.line_height()).y);
+            if d == 0.0 {
+                return;
+            }
+            let pane = if timeline { super::scroll::ScrollPane::Timeline } else { super::scroll::ScrollPane::Arrangement };
+            let before = this.session.lane_zoom(timeline);
+            let after = before * (1.0 + (d / 400.0).clamp(-0.5, 0.5));
+            this.session.set_lane_zoom(timeline, after);
+            let after = this.session.lane_zoom(timeline);
+            // keep the content under the pointer where it is
+            let h = this.scroll_handle(pane).clone();
+            let bounds = h.bounds();
+            let x = f32::from(ev.position.x) - f32::from(bounds.origin.x);
+            let mut off = h.offset();
+            let content_x = x - f32::from(off.x);
+            off.x = px((x - content_x * after / before).min(0.0));
+            h.set_offset(off);
+            cx.notify();
+        }))
     }
 
     fn arrangement_ruler(&self, bars: u32, bar_px: f32) -> impl IntoElement {

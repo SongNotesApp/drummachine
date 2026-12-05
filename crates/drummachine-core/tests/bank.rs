@@ -207,3 +207,15 @@ fn a_clip_can_start_on_a_fraction_of_a_bar_and_overlapping_clips_mix() {
     assert_eq!(beats, 8, "two bars: the offset clip runs past bar 1");
     assert!(hits.windows(2).all(|w| (w[0].at, w[0].key) < (w[1].at, w[1].key)), "sorted, no duplicates");
 }
+
+#[test]
+fn a_loop_range_reads_old_whole_beats_and_keeps_fractions() {
+    use drummachine_core::model::LoopRange;
+    let old: LoopRange = serde_json::from_str("{\"start_beats\":4,\"end_beats\":12,\"on\":true}").unwrap();
+    assert_eq!(old, LoopRange::beats(4, 12, true));
+    assert_eq!(serde_json::to_string(&old).unwrap(), "{\"start_beats\":4,\"end_beats\":12,\"on\":true}", "on the beat it writes the old shape");
+    let r = LoopRange { start: BAR + BAR / 16 * 3, end: 2 * BAR + 100, on: true };
+    let json = serde_json::to_string(&r).unwrap();
+    assert!(json.contains("\"start_beats\":4") && json.contains("\"end_beats\":9"), "an older build reads the beats around it: {json}");
+    assert_eq!(serde_json::from_str::<LoopRange>(&json).unwrap(), r);
+}

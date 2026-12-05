@@ -67,6 +67,9 @@ pub fn bar_of_beat(beat: f64) -> u32 {
     (beat.max(0.0) / f64::from(BEATS_PER_BAR)).floor() as u32
 }
 
+/// How far a lane zooms out and in (1 is the default).
+pub const ZOOM_RANGE: (f32, f32) = (0.5, 8.0);
+
 #[cfg(test)]
 mod tests {
     use super::*;

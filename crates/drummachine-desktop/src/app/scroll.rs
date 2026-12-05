@@ -20,6 +20,7 @@ pub(super) enum ScrollPane {
     LoopRows,
     Bank,
     Pads,
+    Timeline,
 }
 
 /// A drag of a scrollbar thumb (or a click on its track that starts one).
@@ -40,6 +41,7 @@ impl DrumMachine {
             ScrollPane::LoopRows => &self.loop_rows_scroll,
             ScrollPane::Bank => &self.bank_scroll,
             ScrollPane::Pads => &self.pads_scroll,
+            ScrollPane::Timeline => &self.timeline_scroll,
         }
     }
 
@@ -56,6 +58,7 @@ impl DrumMachine {
             | bit(ScrollPane::Pads, false, 3)
             | bit(ScrollPane::LoopRows, false, 5)
             | bit(ScrollPane::Pads, true, 6)
+            | bit(ScrollPane::Timeline, false, 7)
     }
 
     /// Horizontal scroll view with an overlay scrollbar when the child is wider than the pane.

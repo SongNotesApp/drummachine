@@ -7,9 +7,10 @@
 
 use super::{Session, View};
 use drummachine_core::CoreError;
+use drummachine_core::model::BAR_TICKS;
 use drummachine_core::model::LoopRange;
 use drummachine_core::render::{LoopSource, SceneRegion};
-use drummachine_core::time::Tick;
+use drummachine_core::time::{TICKS_PER_BEAT, Tick};
 
 /// Beats in a bar.
 const BAR: u32 = drummachine_core::BEATS_PER_BAR as u32;
@@ -45,12 +46,28 @@ impl Session {
         }
     }
 
-    /// Sets the loop range of the view showing to beats `[start, end)` and turns it on (one Undo). The two may come in either order; a
-    /// range is at least a beat long.
+    /// Sets the loop range of the view showing to beats `[start, end)` and turns it on (one Undo). See [`Session::set_loop_range_ticks`].
     pub fn set_loop_range(&mut self, start: u32, end: u32) -> Result<(), CoreError> {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        self.set_loop_range_ticks(u64::from(start) * tpb, u64::from(end) * tpb)
+    }
+
+    /// The step the loop range snaps to in the view showing: the arrangement's division when it splits a bar finer than whole bars,
+    /// else a beat.
+    pub fn loop_range_step(&self) -> Tick {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        if self.view == View::Arrangement && self.arrangement_division() > 1 { self.arrangement_step_ticks() } else { tpb }
+    }
+
+    /// Sets the loop range of the view showing to ticks `[start, end)`, snapped to [`Session::loop_range_step`], and turns it on (one
+    /// Undo). The two may come in either order; a range is at least a step long.
+    pub fn set_loop_range_ticks(&mut self, start: Tick, end: Tick) -> Result<(), CoreError> {
         let Some(view) = self.range_view() else { return Ok(()) };
-        let (a, b) = (start.min(end), start.max(end).max(start.min(end) + 1));
-        let want = LoopRange { start_beats: a, end_beats: b, on: true };
+        let step = self.loop_range_step().max(1);
+        let snap = |t: Tick| (t + step / 2) / step * step;
+        let (start, end) = (snap(start), snap(end));
+        let (a, b) = (start.min(end), start.max(end).max(start.min(end) + step));
+        let want = LoopRange { start: a, end: b, on: true };
         if self.range_of(view) == want {
             return Ok(());
         }
@@ -67,18 +84,18 @@ impl Session {
     pub fn type_loop_start(&mut self, text: &str) -> Result<(), CoreError> {
         let Some(r) = self.loop_range() else { return Ok(()) };
         let start = parse_position(text)?;
-        let end = if r.end_beats > start { r.end_beats } else { start + BAR };
-        self.set_loop_range(start, end)
+        let end = if r.end > start { r.end } else { start + BAR_TICKS };
+        self.set_loop_range_ticks(start, end)
     }
 
     /// Sets where the range ends, as typed (`bar` or `bar.beat`: the bar line or beat it stops at). Keeps its start.
     pub fn type_loop_end(&mut self, text: &str) -> Result<(), CoreError> {
         let Some(r) = self.loop_range() else { return Ok(()) };
         let end = parse_position(text)?;
-        if end <= r.start_beats {
-            return Err(CoreError::Invalid(format!("the loop has to end after it starts ({})", position_label(r.start_beats))));
+        if end <= r.start {
+            return Err(CoreError::Invalid(format!("the loop has to end after it starts ({})", position_label(r.start))));
         }
-        self.set_loop_range(r.start_beats, end)
+        self.set_loop_range_ticks(r.start, end)
     }
 
     /// Turns the view's loop range on or off (one Undo), keeping it. With none set, makes one four bars long from the bar the playhead is in.
@@ -88,23 +105,22 @@ impl Session {
             return Ok(());
         };
         let mut r = self.range_of(view);
-        if r.end_beats <= r.start_beats {
+        if r.end <= r.start {
             let bar = self.playhead_beats().map_or(0, |b| (b.max(0.0) as u32) / BAR);
-            r = LoopRange { start_beats: bar * BAR, end_beats: (bar + DEFAULT_BARS) * BAR, on: false };
+            r = LoopRange::beats(bar * BAR, (bar + DEFAULT_BARS) * BAR, false);
         }
         r.on = !r.on;
         self.edit(RANGE, |s| {
             *s.range_mut(view) = r;
             Ok(())
         })?;
-        self.message =
-            Some(if r.on { format!("Looping {} to {}", position_label(r.start_beats), position_label(r.end_beats)) } else { "Loop off".into() });
+        self.message = Some(if r.on { format!("Looping {} to {}", position_label(r.start), position_label(r.end)) } else { "Loop off".into() });
         Ok(())
     }
 
-    /// Where rewind goes, in beats: the start of the loop range when it is set and on, else the song's start.
-    pub fn rewind_target(&self) -> u32 {
-        self.loop_range().and_then(|r| r.active_ticks().map(|_| r.start_beats)).unwrap_or(0)
+    /// Where rewind goes, in ticks: the start of the loop range when it is set and on, else the song's start.
+    pub fn rewind_target(&self) -> Tick {
+        self.loop_range().and_then(|r| r.active_ticks().map(|(s, _)| s)).unwrap_or(0)
     }
 
     /// What rewind does, for its tooltip.
@@ -118,7 +134,7 @@ impl Session {
 
     /// Goes to the loop range's start when it is on, else to the song's start. Playing, it jumps and plays on; stopped, it parks there.
     pub fn rewind(&mut self) {
-        self.seek_beats(f64::from(self.rewind_target()));
+        self.seek_beats(self.rewind_target() as f64 / f64::from(TICKS_PER_BEAT));
     }
 
     /// Empties the step loop (every pad's steps and recorded hits in it), one Undo. Pads, sounds, settings, the loop's length and the
@@ -184,29 +200,73 @@ impl Session {
     }
 }
 
-/// `bar` or `bar.beat` from 1 as beats from the start.
-fn parse_position(text: &str) -> Result<u32, CoreError> {
-    let bad = || CoreError::Invalid(format!("type a bar, or bar.beat, from 1 (not \u{201c}{}\u{201d})", text.trim()));
-    let (bar, beat) = match text.trim().split_once('.') {
-        Some((a, b)) => (a.trim().parse::<u32>().map_err(|_| bad())?, b.trim().parse::<u32>().map_err(|_| bad())?),
-        None => (text.trim().parse::<u32>().map_err(|_| bad())?, 1),
+/// A typed position as ticks from the start, counted from bar 1: `bar`, `bar.beat`, `bar, beat B`, or a fraction of a bar the way a clip
+/// position reads, `bar + 9/16` (also `bar 2 + 9/16 of a bar`). The fraction has to land on a tick.
+fn parse_position(text: &str) -> Result<Tick, CoreError> {
+    let bad = || CoreError::Invalid(format!("type a bar, bar.beat or bar + 3/16, from 1 (not \u{201c}{}\u{201d})", text.trim()));
+    let t = text.trim().to_ascii_lowercase();
+    let t = t.strip_prefix("bar").unwrap_or(&t).trim();
+    let t = t.strip_suffix("of a bar").unwrap_or(t).trim();
+    let num = |s: &str| s.trim().parse::<u64>().map_err(|_| bad());
+    let tpb = u64::from(TICKS_PER_BEAT);
+    let (bar, past) = if let Some((a, f)) = t.split_once('+') {
+        let (p, q) = f.split_once('/').ok_or_else(bad)?;
+        let (p, q) = (num(p)?, num(q)?);
+        if q == 0 || p >= q || !(p * BAR_TICKS).is_multiple_of(q) {
+            return Err(bad());
+        }
+        (num(a)?, p * BAR_TICKS / q)
+    } else if let Some((a, b)) = t.split_once(',') {
+        let b = b.trim().strip_prefix("beat").ok_or_else(bad)?;
+        let beat = num(b)?;
+        if beat == 0 || beat > u64::from(BAR) {
+            return Err(bad());
+        }
+        (num(a)?, (beat - 1) * tpb)
+    } else if let Some((a, b)) = t.split_once('.') {
+        let beat = num(b)?;
+        if beat == 0 || beat > u64::from(BAR) {
+            return Err(bad());
+        }
+        (num(a)?, (beat - 1) * tpb)
+    } else {
+        (num(t)?, 0)
     };
-    if bar == 0 || beat == 0 || beat > BAR || bar > 10_000 {
+    if bar == 0 || bar > 10_000 {
         return Err(bad());
     }
-    Ok((bar - 1) * BAR + beat - 1)
+    Ok((bar - 1) * BAR_TICKS + past)
 }
 
-/// Beats from the start as `bar` (on a bar line) or `bar.beat`, from 1.
-pub fn position_label(beats: u32) -> String {
-    let (bar, beat) = (beats / BAR + 1, beats % BAR + 1);
-    if beat == 1 { format!("bar {bar}") } else { format!("bar {bar}.{beat}") }
+/// A position as `(bar, beat or None on the bar line)` when it is on a beat, else `(bar, Some(fraction text))`.
+fn split(ticks: Tick) -> (u64, Option<String>) {
+    let tpb = u64::from(TICKS_PER_BEAT);
+    let (bar, rest) = (ticks / BAR_TICKS + 1, ticks % BAR_TICKS);
+    if rest == 0 {
+        (bar, None)
+    } else if rest.is_multiple_of(tpb) {
+        (bar, Some(format!(".{}", rest / tpb + 1)))
+    } else {
+        let g = gcd(rest, BAR_TICKS);
+        (bar, Some(format!(" + {}/{}", rest / g, BAR_TICKS / g)))
+    }
 }
 
-/// The text a typed loop field starts with: `bar` or `bar.beat`.
-pub fn position_text(beats: u32) -> String {
-    let (bar, beat) = (beats / BAR + 1, beats % BAR + 1);
-    if beat == 1 { bar.to_string() } else { format!("{bar}.{beat}") }
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Ticks from the start as `bar 2`, `bar 2.3` (a beat in) or `bar 2 + 9/16` (a fraction of a bar in), from 1.
+pub fn position_label(ticks: Tick) -> String {
+    format!("bar {}", position_text(ticks))
+}
+
+/// The text a typed loop field starts with: `2`, `2.3` or `2 + 9/16` (what [`parse_position`] reads back).
+pub fn position_text(ticks: Tick) -> String {
+    match split(ticks) {
+        (bar, None) => bar.to_string(),
+        (bar, Some(rest)) => format!("{bar}{rest}"),
+    }
 }
 
 impl Session {

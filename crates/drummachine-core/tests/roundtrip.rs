@@ -137,7 +137,11 @@ fn random_project(rng: &mut Rng, store: &mut MemoryStore) -> Project {
     for range in [&mut p.arrangement_loop, &mut p.timeline_loop] {
         if rng.chance() {
             let start = rng.below(32) as u32;
-            *range = drummachine_core::model::LoopRange { start_beats: start, end_beats: start + 1 + rng.below(16) as u32, on: rng.chance() };
+            *range = drummachine_core::model::LoopRange {
+                start: u64::from(start) * 960 + 240 * rng.below(4),
+                end: u64::from(start + 1 + rng.below(16) as u32) * 960,
+                on: rng.chance(),
+            };
         }
     }
     p.validate().unwrap_or_else(|e| panic!("the generator made an invalid project: {e}"));

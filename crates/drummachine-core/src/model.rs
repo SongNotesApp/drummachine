@@ -356,26 +356,72 @@ pub struct Project {
     pub timeline_loop: LoopRange,
 }
 
-/// A DAW-style loop range on a song ruler, in beats from the song's start: playback in that view goes from `end` back to `start` while it
-/// is `on`. Turning it off keeps the range.
+/// A DAW-style loop range on a song ruler, in ticks from the song's start: playback in that view goes from `end` back to `start` while it
+/// is `on`. Turning it off keeps the range. Its ends may fall on a fraction of a beat (the arrangement's division, t159u). Files keep
+/// `start_beats`/`end_beats` (what older builds read; the start rounded down, the end up) and add `start_ticks`/`end_ticks` only for an
+/// end off the beat; files from before read as whole beats, exactly.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "LoopRangeWire", into = "LoopRangeWire")]
 pub struct LoopRange {
-    pub start_beats: u32,
-    pub end_beats: u32,
-    #[serde(default)]
+    pub start: Tick,
+    pub end: Tick,
     pub on: bool,
 }
 
+#[derive(Serialize, Deserialize)]
+struct LoopRangeWire {
+    #[serde(default)]
+    start_beats: u32,
+    #[serde(default)]
+    end_beats: u32,
+    #[serde(default)]
+    on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start_ticks: Option<Tick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end_ticks: Option<Tick>,
+}
+
+impl From<LoopRangeWire> for LoopRange {
+    fn from(w: LoopRangeWire) -> Self {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        LoopRange {
+            start: w.start_ticks.unwrap_or(u64::from(w.start_beats) * tpb),
+            end: w.end_ticks.unwrap_or(u64::from(w.end_beats) * tpb),
+            on: w.on,
+        }
+    }
+}
+
+impl From<LoopRange> for LoopRangeWire {
+    fn from(r: LoopRange) -> Self {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        let off = |t: Tick| (!t.is_multiple_of(tpb)).then_some(t);
+        LoopRangeWire {
+            start_beats: u32::try_from(r.start / tpb).unwrap_or(u32::MAX),
+            end_beats: u32::try_from(r.end.div_ceil(tpb)).unwrap_or(u32::MAX),
+            on: r.on,
+            start_ticks: off(r.start),
+            end_ticks: off(r.end),
+        }
+    }
+}
+
 impl LoopRange {
+    /// A range of whole beats.
+    pub fn beats(start: u32, end: u32, on: bool) -> Self {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        LoopRange { start: u64::from(start) * tpb, end: u64::from(end) * tpb, on }
+    }
+
     /// No range has been set.
     pub fn is_unset(&self) -> bool {
-        self.end_beats <= self.start_beats && !self.on
+        self.end <= self.start && !self.on
     }
 
     /// The range when it is set and on, as start and end ticks.
     pub fn active_ticks(&self) -> Option<(Tick, Tick)> {
-        let tpb = u64::from(TICKS_PER_BEAT);
-        (self.on && self.end_beats > self.start_beats).then(|| (u64::from(self.start_beats) * tpb, u64::from(self.end_beats) * tpb))
+        (self.on && self.end > self.start).then_some((self.start, self.end))
     }
 }
 

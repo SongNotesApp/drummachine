@@ -1971,7 +1971,7 @@ impl Rig {
 fn a_loop_range_on_the_arrangement_plays_into_it_and_goes_round_without_a_seam() {
     let mut r = four_bar_arrangement();
     r.session.set_loop_range(4, 12).unwrap();
-    assert_eq!(r.session.loop_range(), Some(drummachine_core::model::LoopRange { start_beats: 4, end_beats: 12, on: true }));
+    assert_eq!(r.session.loop_range(), Some(drummachine_core::model::LoopRange::beats(4, 12, true)));
     assert_eq!(r.session.play_beats(), 16.0, "the ruler still shows the whole arrangement");
     r.session.toggle_play();
     let mut furthest: f64 = 0.0;
@@ -2015,16 +2015,16 @@ fn the_loop_range_toggles_with_l_keeps_its_place_types_and_undoes() {
     assert!(r.session.loop_range().unwrap().is_unset());
     r.tap("l");
     let range = r.session.loop_range().unwrap();
-    assert_eq!((range.start_beats, range.end_beats, range.on), (0, 16, true), "four bars from the playhead's bar");
+    assert_eq!((range.start / 960, range.end / 960, range.on), (0, 16, true), "four bars from the playhead's bar");
     r.session.type_loop_start("2").unwrap();
     r.session.type_loop_end("3.3").unwrap();
     let range = r.session.loop_range().unwrap();
-    assert_eq!((range.start_beats, range.end_beats), (4, 10));
+    assert_eq!((range.start / 960, range.end / 960), (4, 10));
     assert!(r.session.type_loop_end("1").is_err(), "the end comes after the start");
     assert!(r.session.type_loop_start("0").is_err());
     r.tap("l");
     let off = r.session.loop_range().unwrap();
-    assert_eq!((off.start_beats, off.end_beats, off.on), (4, 10, false), "off keeps the range");
+    assert_eq!((off.start / 960, off.end / 960, off.on), (4, 10, false), "off keeps the range");
     assert!(r.session.live().region().is_none());
     r.session.undo();
     assert!(r.session.loop_range().unwrap().on, "undo turns it back on");
@@ -2088,7 +2088,7 @@ fn the_loop_range_fields_show_and_take_bar_or_bar_beat() {
     assert!(r.session.apply_typed(crate::session::Field::LoopStart, "1.3"));
     assert!(r.session.apply_typed(crate::session::Field::LoopEnd, "3.2"));
     let range = r.session.loop_range().unwrap();
-    assert_eq!((range.start_beats, range.end_beats), (2, 9));
+    assert_eq!((range.start, range.end), (2 * 960, 9 * 960));
     assert_eq!(r.session.field_text(crate::session::Field::LoopStart).as_deref(), Some("1.3"));
 }
 
@@ -2263,4 +2263,56 @@ fn the_arrangement_division_snaps_clip_moves_and_is_saved_and_undone() {
     assert_eq!(r.session.repeat_clip(j, 2).unwrap(), 2);
     let ats: Vec<u64> = r.session.clip_blocks().iter().map(|c| c.at).collect();
     assert_eq!(ats, vec![BAR_TICKS / 4, BAR_TICKS + BAR_TICKS / 4, 2 * BAR_TICKS + BAR_TICKS / 4]);
+}
+
+#[test]
+fn the_arrangement_loop_range_and_seek_snap_to_the_division_and_its_fields_take_fractions() {
+    use drummachine_core::model::BAR_TICKS;
+    let mut r = four_bar_arrangement();
+    // whole bars: a range drawn off the beat snaps to a beat, and seeking snaps to a beat
+    r.session.set_loop_range_ticks(BAR_TICKS + 100, 2 * BAR_TICKS + 500).unwrap();
+    assert_eq!(r.session.loop_range().unwrap().start, BAR_TICKS);
+    r.session.set_arrangement_division(16).unwrap();
+    let step = BAR_TICKS / 16;
+    r.session.set_loop_range_ticks(BAR_TICKS + 3 * step + 10, 2 * BAR_TICKS + 5 * step).unwrap();
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start, range.end), (BAR_TICKS + 3 * step, 2 * BAR_TICKS + 5 * step));
+    assert_eq!(r.session.field_text(crate::session::Field::LoopStart).as_deref(), Some("2 + 3/16"));
+    assert_eq!(r.session.field_text(crate::session::Field::LoopEnd).as_deref(), Some("3 + 5/16"));
+    assert!(r.session.message().unwrap().contains("bar 2 + 3/16 to bar 3 + 5/16"), "{:?}", r.session.message());
+    // typed the way a clip position reads, or bar.beat, or "bar N, beat B"
+    assert!(r.session.apply_typed(crate::session::Field::LoopStart, "bar 1 + 9/16 of a bar"));
+    assert_eq!(r.session.loop_range().unwrap().start, 9 * step);
+    assert!(r.session.apply_typed(crate::session::Field::LoopEnd, "bar 3, beat 2"));
+    assert_eq!(r.session.loop_range().unwrap().end, 2 * BAR_TICKS + 960);
+    assert!(r.session.apply_typed(crate::session::Field::LoopStart, "1.2"));
+    assert_eq!(r.session.loop_range().unwrap().start, 960);
+    assert!(r.session.type_loop_start("1 + 1/7").is_err(), "a fraction off the tick grid is refused");
+    assert!(r.session.type_loop_start("1 + 3/2").is_err());
+    // a fractional range is saved exactly; an older build still reads its beats
+    let json = drummachine_core::file::to_json(r.session.project()).unwrap();
+    let back = drummachine_core::file::from_json(&json).unwrap();
+    assert_eq!(back.arrangement_loop, r.session.project().arrangement_loop);
+    // seeking snaps to a sixteenth of a bar (a quarter of a beat) instead of a beat
+    r.session.toggle_loop_range().unwrap();
+    r.session.seek_beats(1.3);
+    r.block(256);
+    assert!((r.session.playhead_beats().unwrap() - 1.25).abs() < 1e-6, "{:?}", r.session.playhead_beats());
+}
+
+#[test]
+fn lane_zoom_is_remembered_for_each_project() {
+    let mut r = rig(false);
+    assert_eq!((r.session.lane_zoom(false), r.session.lane_zoom(true)), (1.0, 1.0));
+    r.session.set_lane_zoom(false, 3.0);
+    r.session.set_lane_zoom(true, 100.0);
+    assert_eq!((r.session.lane_zoom(false), r.session.lane_zoom(true)), (3.0, crate::layout::ZOOM_RANGE.1));
+    let z = r.session.settings().project_zoom.values().next().copied().unwrap();
+    assert_eq!(z.arrangement, 3.0);
+    let json = serde_json_free_roundtrip(r.session.settings());
+    assert_eq!(json.project_zoom, r.session.settings().project_zoom);
+}
+
+fn serde_json_free_roundtrip(s: &drummachine_core::settings::Settings) -> drummachine_core::settings::Settings {
+    drummachine_core::settings::Settings::from_json(&s.to_json().unwrap()).unwrap()
 }

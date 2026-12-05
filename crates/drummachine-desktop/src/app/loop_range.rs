@@ -15,10 +15,10 @@ use gpui::{
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct LoopDrag {
     pub lane: SeekLane,
-    /// The end that stays put, in beats.
-    pub anchor: u32,
-    /// The end under the pointer, in beats.
-    pub moving: u32,
+    /// The end that stays put, in ticks.
+    pub anchor: u64,
+    /// The end under the pointer, in ticks.
+    pub moving: u64,
     /// Whether the pointer has moved since the press (a click on the band toggles it).
     pub moved: bool,
 }
@@ -67,21 +67,30 @@ impl DrumApp {
         (w > 0.0).then_some((f32::from(origin), w, beats))
     }
 
-    /// The beat under `x` on `lane`'s ruler, rounded to a bar (or a beat when `fine`).
-    fn loop_beat_at(&self, lane: SeekLane, x: f32, fine: bool) -> Option<u32> {
+    /// The tick under `x` on `lane`'s ruler, rounded to a bar, or to the arrangement's division on the arrangement when it is finer
+    /// (or a beat when `fine`).
+    fn loop_beat_at(&self, lane: SeekLane, x: f32, fine: bool) -> Option<u64> {
         let (origin, w, beats) = self.lane_geometry(lane)?;
-        let at = f64::from(((x - origin) / w).clamp(0.0, 1.0)) * beats;
-        let unit = if fine { 1.0 } else { f64::from(drummachine_core::BEATS_PER_BAR) };
-        Some(((at / unit).round() * unit).min(beats) as u32)
+        let tpb = f64::from(drummachine_core::TICKS_PER_BEAT);
+        let at = f64::from(((x - origin) / w).clamp(0.0, 1.0)) * beats * tpb;
+        let division = self.session.arrangement_division();
+        let unit = if fine {
+            tpb
+        } else if lane == SeekLane::Arrangement && division > 1 {
+            self.session.arrangement_step_ticks() as f64
+        } else {
+            f64::from(drummachine_core::BEATS_PER_BAR) * tpb
+        };
+        Some(((at / unit).round() * unit).min(beats * tpb) as u64)
     }
 
     /// The range a loop bar shows: the one being dragged, else the view's.
-    fn shown_range(&self, lane: SeekLane) -> Option<(u32, u32, bool)> {
+    fn shown_range(&self, lane: SeekLane) -> Option<(u64, u64, bool)> {
         if let Some(d) = self.loop_drag.filter(|d| d.lane == lane && d.moved) {
             return Some((d.anchor.min(d.moving), d.anchor.max(d.moving), true));
         }
         let r = self.session.loop_range()?;
-        (r.end_beats > r.start_beats).then_some((r.start_beats, r.end_beats, r.on))
+        (r.end > r.start).then_some((r.start, r.end, r.on))
     }
 
     /// The strip over a ruler where the loop range is drawn and dragged.
@@ -111,15 +120,15 @@ impl DrumApp {
                     let fine = ev.modifiers.alt;
                     let Some(at) = this.loop_beat_at(lane, x, fine) else { return };
                     // an end of the band near the pointer is grabbed; elsewhere a new range starts here
-                    let grabbed = this.session.loop_range().filter(|r| r.end_beats > r.start_beats).and_then(|r| {
+                    let grabbed = this.session.loop_range().filter(|r| r.end > r.start).and_then(|r| {
                         let (origin, w, beats) = this.lane_geometry(lane)?;
-                        let px_of = |b: u32| origin + (f64::from(b) / beats) as f32 * w;
-                        if (x - px_of(r.end_beats)).abs() <= GRAB {
-                            Some((r.start_beats, r.end_beats))
-                        } else if (x - px_of(r.start_beats)).abs() <= GRAB {
-                            Some((r.end_beats, r.start_beats))
-                        } else if x > px_of(r.start_beats) && x < px_of(r.end_beats) {
-                            Some((u32::MAX, at)) // inside: a click toggles, a drag draws anew
+                        let px_of = |t: u64| origin + (t as f64 / f64::from(drummachine_core::TICKS_PER_BEAT) / beats) as f32 * w;
+                        if (x - px_of(r.end)).abs() <= GRAB {
+                            Some((r.start, r.end))
+                        } else if (x - px_of(r.start)).abs() <= GRAB {
+                            Some((r.end, r.start))
+                        } else if x > px_of(r.start) && x < px_of(r.end) {
+                            Some((u64::MAX, at)) // inside: a click toggles, a drag draws anew
                         } else {
                             None
                         }
@@ -130,8 +139,8 @@ impl DrumApp {
                 }),
             );
         if let Some((start, end, on)) = self.shown_range(lane) {
-            let beats = beats.max(1.0);
-            let (l, w) = ((f64::from(start) / beats) as f32, (f64::from(end - start) / beats) as f32);
+            let ticks = beats.max(1.0) * f64::from(drummachine_core::TICKS_PER_BEAT);
+            let (l, w) = ((start as f64 / ticks) as f32, ((end - start) as f64 / ticks) as f32);
             let color = if on { (BUTTON_ON << 8) | 0xd0 } else { (DIM << 8) | 0x60 };
             let edge = |side: bool| {
                 let d = div().absolute().top_0().bottom_0().w(px(3.0)).bg(rgb(if on { TEXT } else { DIM })).cursor(CursorStyle::ResizeColumn);
@@ -158,7 +167,7 @@ impl DrumApp {
     pub(super) fn drag_loop(&mut self, x: f32, fine: bool) {
         let Some(mut d) = self.loop_drag else { return };
         let Some(at) = self.loop_beat_at(d.lane, x, fine) else { return };
-        if d.anchor == u32::MAX {
+        if d.anchor == u64::MAX {
             // pressed inside the band and now dragging: a new range from where it was pressed
             d.anchor = d.moving;
         }
@@ -173,11 +182,11 @@ impl DrumApp {
     pub(super) fn finish_loop_drag(&mut self) {
         let Some(d) = self.loop_drag.take() else { return };
         let r = if !d.moved {
-            if d.anchor == u32::MAX { self.session.toggle_loop_range() } else { Ok(()) }
+            if d.anchor == u64::MAX { self.session.toggle_loop_range() } else { Ok(()) }
         } else if d.anchor == d.moving {
             Ok(())
         } else {
-            self.session.set_loop_range(d.anchor.min(d.moving), d.anchor.max(d.moving))
+            self.session.set_loop_range_ticks(d.anchor.min(d.moving), d.anchor.max(d.moving))
         };
         self.session.note(r);
     }
@@ -185,11 +194,11 @@ impl DrumApp {
     /// The Loop toggle and the range's typed ends, for the arrangement and song headers.
     pub(super) fn loop_controls(&self, cx: &mut Context<Self>) -> Div {
         let range = self.session.loop_range();
-        let set = range.filter(|r| r.end_beats > r.start_beats);
+        let set = range.filter(|r| r.end > r.start);
         let on = set.is_some_and(|r| r.on);
         let tip = match set {
             Some(r) if r.on => {
-                format!("Looping {} to {}: click or L to turn it off (the range stays)", position_label(r.start_beats), position_label(r.end_beats))
+                format!("Looping {} to {}: click or L to turn it off (the range stays)", position_label(r.start), position_label(r.end))
             }
             Some(_) => "Loop off: click or L to loop the range again".to_string(),
             None => "Loop four bars from the playhead (L); or drag on the loop bar over the ruler".to_string(),
@@ -204,8 +213,8 @@ impl DrumApp {
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone().into())).into()),
         );
         if let Some(r) = set {
-            let field = |this: &Self, id: &'static str, which: Field, beats: u32, cx: &mut Context<Self>| {
-                let mut f = this.number_field(id, which, drummachine_desktop::session::position_text(beats), "", cx).text_xs();
+            let field = |this: &Self, id: &'static str, which: Field, ticks: u64, cx: &mut Context<Self>| {
+                let mut f = this.number_field(id, which, drummachine_desktop::session::position_text(ticks), "", cx).text_xs();
                 if this.session.typed(which).is_none() {
                     f = f.border_1().border_color(rgb(super::RULE)).bg(rgb(super::FIELD));
                 }
@@ -213,9 +222,9 @@ impl DrumApp {
             };
             row = row
                 .child(div().text_color(rgb(DIM)).child("bar"))
-                .child(field(self, "loop-start", Field::LoopStart, r.start_beats, cx))
+                .child(field(self, "loop-start", Field::LoopStart, r.start, cx))
                 .child(div().text_color(rgb(DIM)).child("to"))
-                .child(field(self, "loop-end", Field::LoopEnd, r.end_beats, cx));
+                .child(field(self, "loop-end", Field::LoopEnd, r.end, cx));
         }
         row
     }

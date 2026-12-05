@@ -153,7 +153,6 @@ pub struct DrumMachine {
     /// Drag of the loop-strip pad-label column width: pointer x and the width where it began.
     label_drag: Option<(f32, f32)>,
     /// Horizontal zoom of the arrangement lane (1 is 48 px per bar).
-    arrangement_zoom: f32,
     /// Dragging the playhead or a timeline ruler, and whether the seek snaps to a bar.
     playhead_drag: Option<(SeekLane, bool)>,
     /// A saved loop being dragged in the bank, and the index it would be inserted before.
@@ -162,6 +161,7 @@ pub struct DrumMachine {
     loop_seek_bounds: Bounds<gpui::Pixels>,
     song_seek_bounds: Bounds<gpui::Pixels>,
     arrangement_scroll: ScrollHandle,
+    timeline_scroll: ScrollHandle,
     loop_rows_scroll: ScrollHandle,
     bank_scroll: ScrollHandle,
     pads_scroll: ScrollHandle,
@@ -211,7 +211,6 @@ impl DrumMachine {
             repeat_drag: None,
             clip_sel: None,
             show_arrangement: false,
-            arrangement_zoom: 1.0,
             confirm: None,
             arrangement_drag: None,
             label_drag: None,
@@ -221,6 +220,7 @@ impl DrumMachine {
             loop_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
             song_seek_bounds: Bounds { origin: point(px(0.0), px(0.0)), size: size(px(0.0), px(0.0)) },
             arrangement_scroll: ScrollHandle::new(),
+            timeline_scroll: ScrollHandle::new(),
             loop_rows_scroll: ScrollHandle::new(),
             bank_scroll: ScrollHandle::new(),
             pads_scroll: ScrollHandle::new(),
@@ -1916,11 +1916,20 @@ impl DrumMachine {
                     .child(self.lane_tabs(cx))
                     .child(self.pass_bar(cx).unwrap_or_else(|| div().text_xs().text_color(rgb(DIM)).child(hint)))
                     .child(div().flex_1())
+                    .child(self.zoom_buttons(true, cx))
                     .child(self.loop_controls(cx)),
             )
-            .child(self.loop_bar(SeekLane::Song, total.ceil().max(1.0), cx))
-            .child(self.seekable_ruler(SeekLane::Song, self.ruler(total as u32), cx))
-            .child(lane)
+            .child({
+                let body = div()
+                    .flex()
+                    .flex_col()
+                    .w(relative(s.lane_zoom(true)))
+                    .child(self.loop_bar(SeekLane::Song, total.ceil().max(1.0), cx))
+                    .child(self.seekable_ruler(SeekLane::Song, self.ruler(total as u32), cx))
+                    .child(lane);
+                let pane = self.scroll_x("timeline-scroll", scroll::ScrollPane::Timeline, cx, body);
+                self.zoom_wheel(true, pane, cx)
+            })
     }
 
     /// Under the timeline while a pass is selected: what is selected, its menu (mute or unmute, remove) and Deselect.

@@ -633,7 +633,13 @@ impl Session {
 
     /// Seeks, snapped to a beat, or to a bar when `to_bar`.
     pub fn seek_beats_snapped(&mut self, beats: f64, to_bar: bool) {
-        let unit = if to_bar { f64::from(drummachine_core::BEATS_PER_BAR) } else { 1.0 };
+        // a beat, or a step of the arrangement's division when it is finer than whole bars and the arrangement plays
+        let fine = if self.view == View::Arrangement && self.arrangement_division() > 1 {
+            f64::from(drummachine_core::BEATS_PER_BAR) / f64::from(self.arrangement_division())
+        } else {
+            1.0
+        };
+        let unit = if to_bar { f64::from(drummachine_core::BEATS_PER_BAR) } else { fine };
         let mut beats = if beats.is_finite() { (beats / unit).round() * unit } else { 0.0 };
         if beats < 0.0 {
             beats = 0.0;
