@@ -17,7 +17,9 @@ Pod::Spec.new do |s|
   s.libraries        = 'c++'
   s.script_phase = {
     :name => 'Build Rust library',
-    :script => 'sh "$PODS_TARGET_SRCROOT/../cargokit/build_pod.sh" ../../../crates/drummachine-bridge drummachine_bridge',
+    # bindgen (signalsmith-stretch's build script) gives clang the Rust triple `arm64-apple-ios-sim`, which clang rejects ("version 'sim' in
+    # target triple is invalid"); the Simulator build needs `arm64-apple-ios-simulator`. The variable only exists for that one target.
+    :script => 'export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios-simulator"; sh "$PODS_TARGET_SRCROOT/../cargokit/build_pod.sh" ../../../crates/drummachine-bridge drummachine_bridge',
     :execution_position => :before_compile,
     :input_files => ['${BUILT_PRODUCTS_DIR}/cargokit_phony'],
     :output_files => ["${BUILT_PRODUCTS_DIR}/libdrummachine_bridge.a"],
