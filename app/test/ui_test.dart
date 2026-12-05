@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drummachine_app/app.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/files.dart';
 
 /// A backend that records calls and holds a snapshot, so the UI is tested without the engine.
 class FakeBackend implements DrumBackend {
   final List<String> calls = [];
+  final FakeFiles files = FakeFiles();
   int pads = 8;
   bool playing = false, armed = false;
   double bpm = 100, latency = 0;
@@ -196,7 +198,29 @@ class FakeBackend implements DrumBackend {
   @override
   void saveProject() => calls.add('save');
   @override
-  void exportMix(String path) => calls.add('export $path');
+  String suggestedFileName(String kind, {int? pad}) => kind == 'wav'
+      ? (pad == null ? 'Beat.wav' : 'pad-${pad + 1}.wav')
+      : 'Beat.songnotes';
+  @override
+  Uint8List projectFile() {
+    calls.add('projectFile');
+    return Uint8List.fromList([1, 2, 3]);
+  }
+
+  @override
+  bool openProjectFile(Uint8List bytes, String name) {
+    calls.add('openProjectFile ${bytes.length} $name');
+    return true;
+  }
+
+  @override
+  Uint8List exportBytes({int? pad}) {
+    calls.add('exportBytes $pad');
+    return Uint8List.fromList([9, 9]);
+  }
+
+  @override
+  void showMessage(String text) => calls.add('message $text');
   @override
   bool undo() {
     calls.add('undo');
@@ -309,8 +333,6 @@ class FakeBackend implements DrumBackend {
   void setParamChoice(int pad, int index, String name, String choice) =>
       calls.add('choice $pad $index $name $choice');
   @override
-  void exportPad(int pad, String path) => calls.add('exportPad $pad $path');
-  @override
   List<PassBlock> timeline() => List.of(passes);
   @override
   void togglePassMuted(int id) => calls.add('mute $id');
@@ -420,6 +442,30 @@ class FakeBackend implements DrumBackend {
   void setView(String view) => calls.add('view $view');
 }
 
+/// The system file picker, faked: records what was saved and hands back [toOpen].
+class FakeFiles implements FilePort {
+  final List<String> saved = [];
+  bool cancel = false;
+  PickedFile? toOpen = (
+    name: 'Other.songnotes',
+    bytes: Uint8List.fromList([4, 5, 6, 7]),
+  );
+
+  @override
+  Future<bool> save({
+    required String name,
+    required Uint8List bytes,
+    required String mimeType,
+  }) async {
+    if (cancel) return false;
+    saved.add('$name ${bytes.length} $mimeType');
+    return true;
+  }
+
+  @override
+  Future<PickedFile?> open() async => cancel ? null : toOpen;
+}
+
 Future<FakeBackend> pump(
   WidgetTester tester, {
   Size size = const Size(400, 800),
@@ -428,7 +474,7 @@ Future<FakeBackend> pump(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   final be = FakeBackend();
-  await tester.pumpWidget(DrumApp(backend: be, exportDir: '/files'));
+  await tester.pumpWidget(DrumApp(backend: be, files: be.files));
   await tester.pump(const Duration(milliseconds: 50));
   return be;
 }
@@ -1065,7 +1111,12 @@ void main() {
       await tester.pump();
       expect(be.calls.last, 'audition 1 false');
       await tester.tap(find.byKey(const Key('sheet-export')));
-      expect(be.calls.last, 'exportPad 1 /files/pad-2.wav');
+      await tester.pumpAndSettle();
+      expect(be.calls.sublist(be.calls.length - 2), [
+        'exportBytes 1',
+        'message Exported pad-2.wav',
+      ]);
+      expect(be.files.saved.last, 'pad-2.wav 2 audio/wav');
       await tester.tap(find.byKey(const Key('sheet-remove-pad')));
       await tester.pump();
       expect(be.calls.last, 'removePad 1');
@@ -1287,5 +1338,57 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('play')));
     expect(be.calls.last, 'play');
+  });
+
+  testWidgets(
+    'Save project, Export mix and Open project go through the file picker',
+    (tester) async {
+      final be = await pump(tester);
+      await menu(tester, 'menu-save');
+      expect(be.files.saved, ['Beat.songnotes 3 application/zip']);
+      expect(be.calls, ['projectFile', 'save', 'message Saved Beat.songnotes']);
+
+      be.calls.clear();
+      await menu(tester, 'menu-export');
+      expect(be.files.saved.last, 'Beat.wav 2 audio/wav');
+      expect(be.calls, ['exportBytes null', 'message Exported Beat.wav']);
+
+      be.calls.clear();
+      await menu(tester, 'menu-open');
+      expect(find.text('Open another project?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm-open')));
+      await tester.pumpAndSettle();
+      expect(be.calls, ['openProjectFile 4 Other.songnotes']);
+
+      // Save first saves, then opens.
+      be.calls.clear();
+      await menu(tester, 'menu-open');
+      await tester.tap(find.byKey(const Key('open-save-first')));
+      await tester.pumpAndSettle();
+      expect(be.calls, [
+        'projectFile',
+        'save',
+        'message Saved Beat.songnotes',
+        'openProjectFile 4 Other.songnotes',
+      ]);
+    },
+  );
+
+  testWidgets('a cancelled picker saves, exports and opens nothing', (
+    tester,
+  ) async {
+    final be = await pump(tester);
+    be.files.cancel = true;
+    await menu(tester, 'menu-save');
+    expect(be.calls, ['projectFile', 'message Save cancelled']);
+    be.calls.clear();
+    await menu(tester, 'menu-export');
+    expect(be.calls, ['exportBytes null', 'message Export cancelled']);
+    be.calls.clear();
+    await menu(tester, 'menu-open');
+    await tester.tap(find.byKey(const Key('confirm-open')));
+    await tester.pumpAndSettle();
+    expect(be.calls, ['message Open cancelled']);
+    expect(be.files.saved, isEmpty);
   });
 }

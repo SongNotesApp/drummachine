@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:drummachine_app/src/rust/api.dart' as api;
 import 'package:drummachine_app/src/rust/api.dart'
     show ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
@@ -35,7 +37,21 @@ abstract class DrumBackend {
   /// Holds pad [pad] on (or lets it go) to hear it while its plugins are edited; a plugin change on a held pad retriggers it.
   void setAudition(int pad, bool on);
   void saveProject();
-  void exportMix(String path);
+
+  /// The file name the save picker offers: `<project>.songnotes` for "project", `<project>.wav` for "wav", or `<pad>.wav` with [pad].
+  String suggestedFileName(String kind, {int? pad});
+
+  /// The project as one `.songnotes` file's bytes; empty when it cannot be made (the message says why).
+  Uint8List projectFile();
+
+  /// Opens a `.songnotes` file's bytes in place of the project. False, and nothing changed, when it is not one (the message says why).
+  bool openProjectFile(Uint8List bytes, String name);
+
+  /// The mix, or pad [pad]'s processed sound, as WAV bytes; empty when it cannot be rendered.
+  Uint8List exportBytes({int? pad});
+
+  /// Shows [text] as the message.
+  void showMessage(String text);
 
   // The phone panels (P7).
 
@@ -65,7 +81,6 @@ abstract class DrumBackend {
   void setParamNumber(int pad, int index, String name, double value);
   void setParamOn(int pad, int index, String name, bool on);
   void setParamChoice(int pad, int index, String name, String choice);
-  void exportPad(int pad, String path);
   List<PassBlock> timeline();
   void togglePassMuted(int id);
   void deletePass(int id);
@@ -144,7 +159,17 @@ class RustBackend implements DrumBackend {
   @override
   void saveProject() => api.saveProject();
   @override
-  void exportMix(String path) => api.exportMix(path: path);
+  String suggestedFileName(String kind, {int? pad}) =>
+      api.suggestedFileName(kind: kind, pad: pad);
+  @override
+  Uint8List projectFile() => api.projectFile();
+  @override
+  bool openProjectFile(Uint8List bytes, String name) =>
+      api.openProjectFile(bytes: bytes, name: name);
+  @override
+  Uint8List exportBytes({int? pad}) => api.exportBytes(pad: pad);
+  @override
+  void showMessage(String text) => api.showMessage(text: text);
   @override
   bool undo() => api.undo();
   @override
@@ -195,8 +220,6 @@ class RustBackend implements DrumBackend {
   @override
   void setParamChoice(int pad, int index, String name, String choice) =>
       api.setParamChoice(pad: pad, index: index, name: name, choice: choice);
-  @override
-  void exportPad(int pad, String path) => api.exportPad(pad: pad, path: path);
   @override
   List<PassBlock> timeline() => api.timeline();
   @override

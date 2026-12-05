@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/files.dart';
 import 'package:drummachine_app/ui/bank.dart';
 import 'package:drummachine_app/ui/collaborators.dart';
 import 'package:drummachine_app/ui/loop_strip.dart';
@@ -17,9 +18,13 @@ import 'package:drummachine_app/theme/theme.dart';
 /// pass timeline and arrangement lane at the top, above the pads, then the loop strip and loop bank as a panel under the pads (two pages; all at once on a tablet). The pad sheet and the collaborators
 /// slide-over open on demand.
 class DrumApp extends StatelessWidget {
-  const DrumApp({super.key, required this.backend, this.exportDir = ''});
+  const DrumApp({
+    super.key,
+    required this.backend,
+    this.files = const SystemFiles(),
+  });
   final DrumBackend backend;
-  final String exportDir;
+  final FilePort files;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +32,7 @@ class DrumApp extends StatelessWidget {
       title: 'Drum machine',
       debugShowCheckedModeBanner: false,
       theme: songNotesTheme(),
-      home: DrumScreen(backend: backend, exportDir: exportDir),
+      home: DrumScreen(backend: backend, files: files),
     );
   }
 }
@@ -36,11 +41,11 @@ class DrumScreen extends StatefulWidget {
   const DrumScreen({
     super.key,
     required this.backend,
-    this.exportDir = '',
+    this.files = const SystemFiles(),
     this.pollInterval = const Duration(milliseconds: 33),
   });
   final DrumBackend backend;
-  final String exportDir;
+  final FilePort files;
   final Duration pollInterval;
 
   @override
@@ -130,9 +135,97 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     refresh();
   }
 
-  void exportMix() {
-    final path = '${widget.exportDir}/mix.wav';
-    act(() => be.exportMix(path));
+  /// Save project: the save picker writes the project as one `.songnotes` file wherever the user picks; the app's own copy is
+  /// saved too. Returns whether it was written.
+  Future<bool> saveToFile() async {
+    final bytes = be.projectFile();
+    refresh();
+    if (bytes.isEmpty) return false;
+    final name = be.suggestedFileName('project');
+    return pick(
+      () => widget.files.save(
+        name: name,
+        bytes: bytes,
+        mimeType: 'application/zip',
+      ),
+      done: () {
+        be.saveProject();
+        be.showMessage('Saved $name');
+      },
+      what: 'Save',
+    );
+  }
+
+  /// Export: renders the mix (or pad [pad]'s sound) and the save picker writes the WAV where the user picks.
+  Future<void> exportToFile({int? pad}) async {
+    final bytes = be.exportBytes(pad: pad);
+    refresh();
+    if (bytes.isEmpty) return;
+    final name = be.suggestedFileName('wav', pad: pad);
+    await pick(
+      () => widget.files.save(name: name, bytes: bytes, mimeType: 'audio/wav'),
+      done: () => be.showMessage('Exported $name'),
+      what: 'Export',
+    );
+  }
+
+  /// Open project: asks first (the opened file replaces the app's copy, so the current project is gone unless it was saved to a
+  /// file), offering to save it, then reads the picked `.songnotes` file.
+  Future<void> openFromFile(BuildContext context) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Open another project?'),
+        content: Text(
+          snap.dirty
+              ? 'The current project has unsaved changes. Opening a file replaces it.'
+              : 'Opening a file replaces the current project. Save it to a file first to keep a copy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'cancel'),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('open-save-first'),
+            onPressed: () => Navigator.pop(context, 'save'),
+            child: const Text('Save first'),
+          ),
+          TextButton(
+            key: const Key('confirm-open'),
+            onPressed: () => Navigator.pop(context, 'open'),
+            child: const Text('Open'),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'save' && !await saveToFile()) return;
+    if (choice != 'save' && choice != 'open') return;
+    PickedFile? file;
+    await pick(() async {
+      file = await widget.files.open();
+      return file != null;
+    }, what: 'Open');
+    final f = file;
+    if (f != null) act(() => be.openProjectFile(f.bytes, f.name));
+  }
+
+  /// Runs a picker step; a cancel or a failure becomes the message. Returns whether it went through.
+  Future<bool> pick(
+    Future<bool> Function() step, {
+    void Function()? done,
+    required String what,
+  }) async {
+    try {
+      if (await step()) {
+        if (done != null) act(done);
+        return true;
+      }
+      act(() => be.showMessage('$what cancelled'));
+    } catch (e) {
+      act(() => be.showMessage('$what failed: $e'));
+    }
+    return false;
   }
 
   Future<void> confirmClearArrangement(BuildContext context) async {
@@ -280,7 +373,9 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       be: be,
       snap: snap,
       act: act,
-      onExport: exportMix,
+      onExport: exportToFile,
+      onSave: saveToFile,
+      onOpen: () => openFromFile(context),
       editPads: editPads,
       onEditPads: () => setState(() => editPads = !editPads),
       onPeople: () => setState(() => people = !people),
@@ -376,7 +471,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
             detail: detail,
             act: act,
             onClose: closeSheet,
-            exportDir: widget.exportDir,
+            onExport: (pad) => exportToFile(pad: pad),
             expanded: sheetExpanded,
             onExpand: () => setState(() => sheetExpanded = !sheetExpanded),
           );

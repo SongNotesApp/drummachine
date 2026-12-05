@@ -14,6 +14,8 @@ class TransportBar extends StatelessWidget {
     required this.snap,
     required this.act,
     required this.onExport,
+    required this.onSave,
+    required this.onOpen,
     required this.editPads,
     required this.onEditPads,
     required this.onPeople,
@@ -27,6 +29,9 @@ class TransportBar extends StatelessWidget {
   /// Runs a command and redraws.
   final void Function(void Function()) act;
   final VoidCallback onExport, onEditPads, onPeople;
+
+  /// Save project and Open project go through the system file picker.
+  final Future<void> Function() onSave, onOpen;
   final bool editPads, locked, vertical;
   final void Function(bool) onLock;
 
@@ -229,8 +234,21 @@ class TransportBar extends StatelessWidget {
       value: 'new',
       child: Text('New project'),
     ),
-    const PopupMenuItem(value: 'save', child: Text('Save project')),
-    const PopupMenuItem(value: 'export', child: Text('Export mix (WAV)')),
+    const PopupMenuItem(
+      key: Key('menu-open'),
+      value: 'open',
+      child: Text('Open project…'),
+    ),
+    const PopupMenuItem(
+      key: Key('menu-save'),
+      value: 'save',
+      child: Text('Save project…'),
+    ),
+    const PopupMenuItem(
+      key: Key('menu-export'),
+      value: 'export',
+      child: Text('Export mix (WAV)…'),
+    ),
     const PopupMenuDivider(),
     CheckedPopupMenuItem(
       key: const Key('menu-edit'),
@@ -293,7 +311,9 @@ class TransportBar extends StatelessWidget {
   Future<void> _menu(BuildContext context, String v) async {
     switch (v) {
       case 'save':
-        act(be.saveProject);
+        await onSave();
+      case 'open':
+        await onOpen();
       case 'export':
         onExport();
       case 'edit':

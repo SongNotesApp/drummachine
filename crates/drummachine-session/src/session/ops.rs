@@ -566,6 +566,35 @@ impl Session {
         Ok(())
     }
 
+    /// The project as the bytes of one project file (`.songnotes`, see [`drummachine_core::bundle`]), for a file picker to write.
+    pub fn bundle(&mut self) -> Result<Vec<u8>, CoreError> {
+        drummachine_core::bundle::pack(&self.project, self.store.as_ref()).inspect_err(|e| self.message = Some(e.to_string()))
+    }
+
+    /// Opens a project file's bytes: they are checked and opened from a folder beside `dir`, which then replaces `dir` and is opened
+    /// from there, so the app's own project folder holds the opened project. Nothing changes if the file cannot be read or played.
+    /// `name` is what the message calls it.
+    pub fn open_bundle(&mut self, bytes: &[u8], dir: &Path, name: &str) -> Result<(), CoreError> {
+        if let Some(e) = self.refused() {
+            return Err(e);
+        }
+        let staging = dir.with_extension("incoming");
+        let _ = std::fs::remove_dir_all(&staging);
+        let opened = drummachine_core::bundle::unpack(bytes, &staging).and_then(|_| self.open(&staging));
+        if let Err(e) = opened {
+            let _ = std::fs::remove_dir_all(&staging);
+            self.message = Some(e.to_string());
+            return Err(e);
+        }
+        if dir.exists() {
+            std::fs::remove_dir_all(dir)?;
+        }
+        std::fs::rename(&staging, dir)?;
+        self.open(dir)?;
+        self.message = Some(format!("Opened {name}"));
+        Ok(())
+    }
+
     /// Replaces the current project with a fresh starter kit: empty passes and arrangement, default tempo and bars, no folder.
     /// Undo is not kept (the previous project is gone, as with Open). Followers receive the new project.
     pub fn new_project(&mut self) -> Result<(), CoreError> {

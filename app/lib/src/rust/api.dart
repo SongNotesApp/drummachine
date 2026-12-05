@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `detail_of`, `param_info`, `param_name`, `set_param`, `snapshot_of`
+// These functions are ignored because they are not marked as `pub`: `detail_of`, `param_info`, `param_name`, `set_param`, `snapshot_of`, `suggested_name`
 
 /// Starts the engine and the audio output (once; later calls return the same description). `files_dir` is the app's private files
 /// folder: the project is kept in `files_dir/project` and the settings in `files_dir/settings.json`. `silent` skips the audio
@@ -78,6 +78,26 @@ void exportMix({required String path}) =>
 /// Exports pad `pad`'s processed sound as a 24-bit WAV file at `path`.
 void exportPad({required int pad, required String path}) =>
     RustLib.instance.api.crateApiExportPad(pad: pad, path: path);
+
+/// The file name the save picker offers for the project (`<name>.songnotes`), or for an export of it (`wav`) or of pad `pad`.
+String suggestedFileName({required String kind, int? pad}) =>
+    RustLib.instance.api.crateApiSuggestedFileName(kind: kind, pad: pad);
+
+/// The project as the bytes of one `.songnotes` file, for the save picker to write. Empty when it cannot be made (the message says why).
+Uint8List projectFile() => RustLib.instance.api.crateApiProjectFile();
+
+/// Opens a `.songnotes` file's bytes (as the picker read them) in place of the current project, which the app's files folder then
+/// holds. `name` is the file's name for the message. Returns whether it opened; nothing changes if not.
+bool openProjectFile({required List<int> bytes, required String name}) =>
+    RustLib.instance.api.crateApiOpenProjectFile(bytes: bytes, name: name);
+
+/// Renders the mix (or pad `pad`'s sound) as WAV bytes for the save picker to write. Empty when it cannot (the message says why).
+Uint8List exportBytes({int? pad}) =>
+    RustLib.instance.api.crateApiExportBytes(pad: pad);
+
+/// Shows `text` as the message (what the file picker did: saved, cancelled, failed).
+void showMessage({required String text}) =>
+    RustLib.instance.api.crateApiShowMessage(text: text);
 
 /// Takes back the newest change of any kind (a step, a setting, a pad added or removed, a pass); the message says what.
 bool undo() => RustLib.instance.api.crateApiUndo();

@@ -16,7 +16,7 @@ class PadSheet extends StatefulWidget {
     required this.detail,
     required this.act,
     required this.onClose,
-    required this.exportDir,
+    required this.onExport,
     this.onExpand,
     this.expanded = false,
   });
@@ -27,7 +27,9 @@ class PadSheet extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback? onExpand;
   final bool expanded;
-  final String exportDir;
+
+  /// Export sound: the app renders the pad and asks where to save the WAV.
+  final void Function(int) onExport;
 
   @override
   State<PadSheet> createState() => _PadSheetState();
@@ -176,12 +178,7 @@ class _PadSheetState extends State<PadSheet> {
                             TextButton.icon(
                               key: const Key('sheet-export'),
                               onPressed: d.hasSound
-                                  ? () => widget.act(
-                                      () => be.exportPad(
-                                        pad,
-                                        '${widget.exportDir}/pad-${pad + 1}.wav',
-                                      ),
-                                    )
+                                  ? () => widget.onExport(pad)
                                   : null,
                               icon: const Icon(Icons.ios_share),
                               label: const Text('Export sound'),

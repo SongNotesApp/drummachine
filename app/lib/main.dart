@@ -27,5 +27,5 @@ Future<void> main() async {
   }
   // ignore: avoid_print
   print('DM engine: $audio');
-  runApp(DrumApp(backend: RustBackend(), exportDir: dir.path));
+  runApp(DrumApp(backend: RustBackend()));
 }

@@ -538,6 +538,39 @@ fn a_project_saves_to_a_folder_and_opens_again_with_its_passes() {
 }
 
 #[test]
+fn a_project_file_opens_whole_into_the_app_folder_and_a_bad_one_changes_nothing() {
+    let dir = temp_dir("bundle");
+    let home = dir.join("project");
+    let mut r = rig_with(false, true);
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(5_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    r.session.toggle_arm();
+    r.session.nudge_bpm(7).unwrap();
+    let bytes = r.session.bundle().unwrap();
+    // A phone with its own project already in the app folder opens the file over it.
+    let mut other = rig(false);
+    other.session.save_as(&home).unwrap();
+    other.session.nudge_bpm(-3).unwrap();
+    other.session.open_bundle(&bytes, &home, "beat.songnotes").unwrap();
+    assert_eq!(other.session.project(), r.session.project());
+    assert_eq!(other.session.folder(), Some(home.as_path()));
+    assert!(!other.session.is_dirty());
+    assert!(other.session.pad_has_sound(0), "the audio came with it");
+    assert_eq!(other.session.message(), Some("Opened beat.songnotes"));
+    assert!(!home.with_extension("incoming").exists());
+    assert_eq!(drummachine_core::file::load(&home).unwrap().0, *r.session.project());
+    // Garbage is refused and the open project and its folder stay.
+    let before = other.session.project().clone();
+    assert!(other.session.open_bundle(b"not a project", &home, "junk").is_err());
+    assert_eq!(other.session.project(), &before);
+    assert_eq!(drummachine_core::file::load(&home).unwrap().0, before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_mix_exports_as_a_wav_the_loop_before_any_pass_and_the_song_after() {
     let dir = temp_dir("export");
     let mut r = rig_with(false, true);

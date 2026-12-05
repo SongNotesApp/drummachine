@@ -14,6 +14,7 @@
 
 pub mod backing;
 pub mod bank;
+pub mod bundle;
 pub mod content;
 pub mod edit;
 pub mod error;

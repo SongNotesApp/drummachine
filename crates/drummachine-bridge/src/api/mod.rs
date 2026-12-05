@@ -398,6 +398,65 @@ pub fn export_pad(pad: u32, path: String) -> Result<(), String> {
     })
 }
 
+// ---- project files through the system file picker ------------------------------------------------------------------------------
+
+/// A file name for the project: its name with characters file systems refuse replaced, then `extension`.
+fn suggested_name(project: &str, extension: &str) -> String {
+    let stem: String = project.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    let stem = if stem.trim_matches(['-', '.', ' ']).is_empty() { "beat".to_string() } else { stem };
+    format!("{stem}.{extension}")
+}
+
+/// The file name the save picker offers for the project (`<name>.songnotes`), or for an export of it (`wav`) or of pad `pad`.
+#[frb(sync)]
+pub fn suggested_file_name(kind: String, pad: Option<u32>) -> Result<String, String> {
+    host::call(move |h| match (kind.as_str(), pad) {
+        ("wav", Some(p)) => suggested_name(&h.session.pad_label(p as usize), "wav"),
+        ("wav", None) => suggested_name(&h.session.project().name, "wav"),
+        _ => suggested_name(&h.session.project().name, drummachine_core::bundle::EXTENSION),
+    })
+}
+
+/// The project as the bytes of one `.songnotes` file, for the save picker to write. Empty when it cannot be made (the message says why).
+#[frb(sync)]
+pub fn project_file() -> Result<Vec<u8>, String> {
+    host::call(|h| h.session.bundle().unwrap_or_default())
+}
+
+/// Opens a `.songnotes` file's bytes (as the picker read them) in place of the current project, which the app's files folder then
+/// holds. `name` is the file's name for the message. Returns whether it opened; nothing changes if not.
+#[frb(sync)]
+pub fn open_project_file(bytes: Vec<u8>, name: String) -> Result<bool, String> {
+    host::call(move |h| {
+        let opened = h.session.open_bundle(&bytes, &host::project_dir(&h.files_dir), &name);
+        h.session.note(opened)
+    })
+}
+
+/// Renders the mix (or pad `pad`'s sound) as WAV bytes for the save picker to write. Empty when it cannot (the message says why).
+#[frb(sync)]
+pub fn export_bytes(pad: Option<u32>) -> Result<Vec<u8>, String> {
+    host::call(move |h| {
+        let tmp = h.files_dir.join("export.tmp.wav");
+        let r = match pad {
+            Some(p) => h.session.export_pad(p as usize, &tmp),
+            None => h.session.export_mix(&tmp),
+        };
+        let bytes = if h.session.note(r) { std::fs::read(&tmp).unwrap_or_default() } else { Vec::new() };
+        let _ = std::fs::remove_file(&tmp);
+        if !bytes.is_empty() {
+            h.session.set_message("Choose where the export goes");
+        }
+        bytes
+    })
+}
+
+/// Shows `text` as the message (what the file picker did: saved, cancelled, failed).
+#[frb(sync)]
+pub fn show_message(text: String) -> Result<(), String> {
+    host::call(move |h| h.session.set_message(text))
+}
+
 // ---- the phone panels (P7): undo, the loop's shape, pads, the pad sheet, the timeline --------------------------------------------
 
 /// Takes back the newest change of any kind (a step, a setting, a pad added or removed, a pass); the message says what.
