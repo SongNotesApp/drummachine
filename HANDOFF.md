@@ -2,6 +2,12 @@
 
 Running notes, newest first.
 
+## 2026-12-04: the version shows in the app
+
+- Ask: "There should also be a version that shows on the app, to help us know what version is installed." The desktop title bar has `v1.0.1 · d85f23f` small after the title, with an About tooltip (`About: SongNotes drum machine 1.0.1 · build d85f23f`); the phone's status line ends with it (long-press for About). `--version` prints `drummachine 1.0.1 (d85f23f)`.
+- `build.rs` in drummachine-desktop and drummachine-bridge stamps `SONGNOTES_VERSION_LABEL`, `_LONG`, `_ABOUT` (`src/version.rs`): the Cargo version, the short hash from git only when the crate's Cargo.toml is tracked by the checkout around it, `-dirty` for uncommitted tracked changes, `dev` for a debug build. A source tarball (or one unpacked inside a packaging repository) gets the plain version; `SONGNOTES_GIT_HASH` overrides. It reruns on a commit, checkout, stage or an edit under `src` or `crates/`.
+- Checked: 6 tests per crate (labels, the archive fallback, a tarball nested in another repo), a widget test, a release build of a copied tree inside another git repo (`drummachine 1.0.1`), `drive-version.sh` on a virtual display. The same stamp went into controller, monitor and collab.
+
 ## 2026-12-04: the backing track under the loop strip
 
 - Ask: hear the loop strip and the WAV together, in step. In the Loop and Newest pass views the backing track now plays with the loop (Backing **On**, the default when there is a track; volume and mute are the track's). It starts from where the playhead last stood in the Arrangement or Song view (a seek there, or the spot it was playing when you left), shown as "from bar N".

@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- The version shows in the app: small after the title on the desktop (with an About tooltip) and at the end of the status line on the phone, with the short commit hash and marks for uncommitted changes and dev builds. `--version` prints the same.
 - The backing track plays under the loop strip too (Loop and Newest pass views), in step, from where the playhead was parked in the arrangement; it runs on through the song by default, or repeats one section.
 - Detect BPM in the backing track controls and a BPM button on each pad find the tempo again on demand; replacing the backing track always says what tempo it found, or that it found none.
 - Importing a WAV with a beat (+ Pad from WAV, or a pad's Load) sets the song's tempo to its detected BPM, shown in a notice where the value can be edited, with a button back to the old tempo. An unsure detection is only offered. Nothing is stretched. The tempo field shows decimals.

@@ -98,13 +98,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let [flag] = args.as_slice() {
         match flag.as_str() {
             "--version" | "-V" => {
-                println!("drummachine {}", env!("CARGO_PKG_VERSION"));
+                println!("drummachine {}", drummachine_desktop::version::LONG);
                 return Ok(());
             }
             "--help" | "-h" => {
                 println!(
                     "drummachine {}\n{USAGE}\n  with no project the starter kit opens; --share hosts a live session and prints its link;\n  --join LINK follows a shared session read-only; --version and --help print and exit",
-                    env!("CARGO_PKG_VERSION")
+                    drummachine_desktop::version::LONG
                 );
                 return Ok(());
             }

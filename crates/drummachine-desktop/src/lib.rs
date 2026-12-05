@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod output_watch;
+pub mod version;
 pub mod window;
 
 pub use drummachine_session::{layout, session};

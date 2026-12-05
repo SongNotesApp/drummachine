@@ -60,6 +60,9 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   bool editPads = false, people = false, locked = false, sheetExpanded = false;
   int? sheetPad;
 
+  /// The build's version text and its About text (they do not change while the app runs).
+  late final String version = be.versionLabel(), about = be.versionAbout();
+
   DrumBackend get be => widget.backend;
 
   @override
@@ -431,7 +434,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
                 },
               ),
             ),
-            StatusLine(snap: snap),
+            StatusLine(snap: snap, version: version, about: about),
           ],
         ),
       ),
@@ -439,9 +442,16 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   }
 }
 
+/// The engine's message and the audio output, with the build's version small at the end (long-press it for About).
 class StatusLine extends StatelessWidget {
-  const StatusLine({super.key, required this.snap});
+  const StatusLine({
+    super.key,
+    required this.snap,
+    this.version = '',
+    this.about = '',
+  });
   final Snapshot snap;
+  final String version, about;
 
   @override
   Widget build(BuildContext context) {
@@ -451,12 +461,30 @@ class StatusLine extends StatelessWidget {
         : '$ro${snap.message}  ·  ${snap.audio}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Text(
-        text,
-        key: const Key('status'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12, color: kTextDim),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              key: const Key('status'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: kTextDim),
+            ),
+          ),
+          if (version.isNotEmpty)
+            Tooltip(
+              message: 'About: SongNotes drum machine $about',
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Text(
+                  version,
+                  key: const Key('version'),
+                  style: const TextStyle(fontSize: 11, color: kTextDim),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

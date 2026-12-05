@@ -196,6 +196,12 @@ void deletePass({required int id}) =>
 /// says so rather than showing an empty list as if nobody were there.
 String collabStatus() => RustLib.instance.api.crateApiCollabStatus();
 
+/// The small version text the phone shows: `v1.0.1 · 1a2b3c4` (see the crate's build.rs).
+String versionLabel() => RustLib.instance.api.crateApiVersionLabel();
+
+/// The About text for the version: `1.0.1 · build 1a2b3c4`, with uncommitted changes or a dev build said.
+String versionAbout() => RustLib.instance.api.crateApiVersionAbout();
+
 /// The saved loops, in the order they were saved.
 List<SavedInfo> bank() => RustLib.instance.api.crateApiBank();
 

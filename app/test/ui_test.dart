@@ -324,6 +324,10 @@ class FakeBackend implements DrumBackend {
 
   @override
   String collabStatus() => 'Not in a session (fake)';
+  @override
+  String versionLabel() => 'v9.9.9 · fake';
+  @override
+  String versionAbout() => '9.9.9 · build fake';
   final List<SavedInfo> saved = [];
   final List<ClipInfo> clips = [];
   @override
@@ -579,6 +583,20 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('status'))).data,
       contains('Tempo limited to 400 BPM'),
     );
+  });
+
+  testWidgets('the build\'s version shows small, with About on a long press', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.text('v9.9.9 · fake'), findsOneWidget);
+    final tip = tester.widget<Tooltip>(
+      find.ancestor(
+        of: find.byKey(const Key('version')),
+        matching: find.byType(Tooltip),
+      ),
+    );
+    expect(tip.message, 'About: SongNotes drum machine 9.9.9 · build fake');
   });
 
   testWidgets('going to the background lets go of every pad and saves', (

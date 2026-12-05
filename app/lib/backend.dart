@@ -103,6 +103,10 @@ abstract class DrumBackend {
   /// Seeks the playhead to [beats] from the start of what is playing, snapped to a beat, or to a bar when [toBar].
   void seekBeats(double beats, {bool toBar = false});
   String collabStatus();
+
+  /// The small version text (`v1.0.1 · 1a2b3c4`) and its About text, stamped when the Rust side was built.
+  String versionLabel();
+  String versionAbout();
 }
 
 /// The real engine, through flutter_rust_bridge's synchronous calls.
@@ -205,6 +209,10 @@ class RustBackend implements DrumBackend {
   void setView(String view) => api.setView(view: view);
   @override
   String collabStatus() => api.collabStatus();
+  @override
+  String versionLabel() => api.versionLabel();
+  @override
+  String versionAbout() => api.versionAbout();
   @override
   List<SavedInfo> bank() => api.bank();
   @override

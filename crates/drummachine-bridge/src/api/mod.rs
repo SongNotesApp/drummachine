@@ -616,6 +616,18 @@ pub fn collab_status() -> String {
     "Not in a session. On the phone, sessions are not built yet: host or join one from the desktop drum machine with the collab app.".to_string()
 }
 
+/// The small version text the phone shows: `v1.0.1 · 1a2b3c4` (see the crate's build.rs).
+#[frb(sync)]
+pub fn version_label() -> String {
+    crate::version::LABEL.to_string()
+}
+
+/// The About text for the version: `1.0.1 · build 1a2b3c4`, with uncommitted changes or a dev build said.
+#[frb(sync)]
+pub fn version_about() -> String {
+    crate::version::ABOUT.to_string()
+}
+
 // ---- the loop bank and the arrangement (R2b) -------------------------------------------------------------------------------
 
 /// The saved loops, in the order they were saved.

@@ -15,7 +15,8 @@
 
 The window is chromeless (no title bar from the window manager, `WindowDecorations::Client`): it draws its own bar, min, max and close buttons
 and eight resize edges; a drag on the bar moves the window and a double click zooms it. Moves start on the first drag motion, not the press,
-because on X11 the move grabs the pointer and a double click would not arrive. Under a tiling manager only close is drawn.
+because on X11 the move grabs the pointer and a double click would not arrive. Under a tiling manager only close is drawn. The
+build's version sits small after the title (`v1.0.1 · 1a2b3c4`, with `-dirty` and `dev` marks), with an About tooltip; see [packaging](packaging.md).
 
 ## Keys and the mouse
 

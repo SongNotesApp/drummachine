@@ -565,7 +565,8 @@ impl DrumMachine {
         bar = bar.children(lead);
         let bar = bar
             .child(img(logo()).flex_none().ml(px(8.0)).size(px(18.0)))
-            .child(div().flex_none().pl(px(8.0)).pr(px(12.0)).text_color(rgb(DIM)).child(title))
+            .child(div().flex_none().pl(px(8.0)).text_color(rgb(DIM)).child(title))
+            .child(version_label())
             .child(div().flex_1().min_w_0().flex().flex_row().items_center().justify_end().gap_1().children(self.warning_chip(cx)));
         bar.children(trail)
     }
@@ -2159,4 +2160,17 @@ impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().px_2().py_1().rounded_md().bg(rgb(BAR_BG)).border_1().border_color(rgb(LINE)).text_xs().text_color(rgb(TEXT)).child(self.0.clone())
     }
+}
+
+/// The small version text by the title, with the About tooltip (see `version`).
+fn version_label() -> impl IntoElement {
+    div()
+        .id("version")
+        .flex_none()
+        .pl(px(8.0))
+        .pr(px(12.0))
+        .text_xs()
+        .text_color(rgb(DIM))
+        .child(drummachine_desktop::version::LABEL)
+        .tooltip(|_, cx| cx.new(|_| Tip(format!("About: SongNotes drum machine {}", drummachine_desktop::version::ABOUT).into())).into())
 }
