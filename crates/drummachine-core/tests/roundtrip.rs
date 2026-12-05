@@ -122,7 +122,7 @@ fn random_project(rng: &mut Rng, store: &mut MemoryStore) -> Project {
     }
     if saved > 0 {
         for _ in 0..rng.below(8) {
-            p.arrangement.clips.push(Clip { saved: SavedId(1 + rng.below(u64::from(saved)) as u32), bar: rng.below(40) as u16 });
+            p.arrangement.clips.push(Clip::on_bar(SavedId(1 + rng.below(u64::from(saved)) as u32), rng.below(40) as u16));
         }
     }
     if rng.chance() {
@@ -219,7 +219,7 @@ fn a_file_from_before_the_backing_track_still_opens() {
         SavedLoop { id: SavedId(2), name: "into 1".into(), beats: 4, subdivision: 4, hits: vec![] },
         SavedLoop { id: SavedId(1), name: "intro 2".into(), beats: 8, subdivision: 4, hits: vec![] },
     ];
-    p.arrangement.clips = vec![Clip { saved: SavedId(2), bar: 9 }, Clip { saved: SavedId(1), bar: 0 }];
+    p.arrangement.clips = vec![Clip::on_bar(SavedId(2), 9), Clip::on_bar(SavedId(1), 0)];
     let text = to_json(&p).unwrap();
     assert!(!text.contains("backing"));
     let back = from_json(&text).unwrap();

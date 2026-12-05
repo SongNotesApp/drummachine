@@ -34,22 +34,90 @@ impl SavedLoop {
     }
 }
 
-/// A saved loop placed on the arrangement, starting on bar `bar` (counting from 0).
+/// A saved loop placed on the arrangement, starting `at` ticks from the start (a whole bar is [`BAR_TICKS`]; t159u lets a clip start
+/// on a fraction of a bar). Files from before it hold `bar` instead: whole bars convert exactly. A clip on a whole bar is still
+/// written as `{saved, bar}`; one off the bar is written as `{saved, bar: <the bar it starts in>, at}` so an older build still reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ClipWire", into = "ClipWire")]
 pub struct Clip {
     pub saved: SavedId,
-    pub bar: u16,
+    pub at: Tick,
 }
 
-/// Saved loops lined up on bars.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl Clip {
+    /// A clip starting on bar `bar` (counting from 0).
+    pub fn on_bar(saved: SavedId, bar: u16) -> Self {
+        Clip { saved, at: u64::from(bar) * BAR_TICKS }
+    }
+
+    /// The bar it starts in (from 0), whole or not.
+    pub fn bar(&self) -> u16 {
+        u16::try_from(self.at / BAR_TICKS).unwrap_or(u16::MAX)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct ClipWire {
+    saved: SavedId,
+    #[serde(default)]
+    bar: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<Tick>,
+}
+
+impl From<ClipWire> for Clip {
+    fn from(w: ClipWire) -> Self {
+        Clip { saved: w.saved, at: w.at.unwrap_or(u64::from(w.bar) * BAR_TICKS) }
+    }
+}
+
+impl From<Clip> for ClipWire {
+    fn from(c: Clip) -> Self {
+        ClipWire { saved: c.saved, bar: c.bar(), at: (!c.at.is_multiple_of(BAR_TICKS)).then_some(c.at) }
+    }
+}
+
+/// Saved loops lined up on bars, and the division of a bar the window snaps them to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arrangement {
     pub clips: Vec<Clip>,
+    /// Steps a bar is split into for placing clips (1 = whole bars, the default; 16 = sixteenths; 12 = eighth triplets). It must divide
+    /// [`BAR_TICKS`]. Saved with the project.
+    #[serde(default = "one_step", skip_serializing_if = "is_one")]
+    pub steps_per_bar: u16,
+}
+
+fn one_step() -> u16 {
+    1
+}
+
+fn is_one(n: &u16) -> bool {
+    *n == 1
+}
+
+impl Default for Arrangement {
+    fn default() -> Self {
+        Arrangement { clips: Vec::new(), steps_per_bar: 1 }
+    }
 }
 
 impl Arrangement {
+    /// The steps a bar is split into for placing clips ("Bar" is 1).
+    pub const DIVISIONS: [u16; 7] = [1, 4, 8, 12, 16, 24, 32];
+
     pub fn is_empty(&self) -> bool {
         self.clips.is_empty()
+    }
+
+    /// One step of the division, in ticks.
+    pub fn step_ticks(&self) -> Tick {
+        BAR_TICKS / u64::from(self.steps_per_bar.max(1))
+    }
+
+    /// `at` snapped to the nearest step of the division.
+    pub fn snap(&self, at: Tick) -> Tick {
+        let step = self.step_ticks();
+        (at + step / 2) / step * step
     }
 }
 
@@ -127,18 +195,42 @@ impl Project {
 
     /// Places a saved loop on the arrangement: at `bar`, or after the last clip when None. Returns the clip's index.
     pub fn arrange(&mut self, id: SavedId, bar: Option<u16>) -> Result<usize, CoreError> {
+        self.arrange_at(id, bar.map(|b| u64::from(b) * BAR_TICKS))
+    }
+
+    /// As [`Project::arrange`], at a tick (a fraction of a bar), or after the last clip's last whole bar when None.
+    pub fn arrange_at(&mut self, id: SavedId, at: Option<Tick>) -> Result<usize, CoreError> {
         if self.saved(id).is_none() {
             return Err(no_saved(id));
         }
-        let bar = bar.unwrap_or_else(|| u16::try_from(self.arrangement_bars()).unwrap_or(u16::MAX));
-        self.arrangement.clips.push(Clip { saved: id, bar });
+        let at = at.unwrap_or_else(|| u64::from(u16::try_from(self.arrangement_bars()).unwrap_or(u16::MAX)) * BAR_TICKS);
+        self.arrangement.clips.push(Clip { saved: id, at });
         Ok(self.arrangement.clips.len() - 1)
     }
 
     /// Moves clip `index` to start on `bar`.
     pub fn move_clip(&mut self, index: usize, bar: u16) -> Result<(), CoreError> {
-        self.arrangement.clips.get_mut(index).ok_or_else(|| no_clip(index))?.bar = bar;
+        self.move_clip_to(index, u64::from(bar) * BAR_TICKS)
+    }
+
+    /// Moves clip `index` to start `at` ticks in.
+    pub fn move_clip_to(&mut self, index: usize, at: Tick) -> Result<(), CoreError> {
+        self.arrangement.clips.get_mut(index).ok_or_else(|| no_clip(index))?.at = at;
         Ok(())
+    }
+
+    /// Sets the steps a bar is split into for placing clips (one of [`Arrangement::DIVISIONS`]). Clips stay where they are.
+    pub fn set_arrangement_division(&mut self, steps_per_bar: u16) -> Result<(), CoreError> {
+        if steps_per_bar == 0 || !BAR_TICKS.is_multiple_of(u64::from(steps_per_bar)) {
+            return Err(invalid(format!("a bar cannot be split into {steps_per_bar} steps")));
+        }
+        self.arrangement.steps_per_bar = steps_per_bar;
+        Ok(())
+    }
+
+    /// Where clip `c` ends, in ticks (its loop's length).
+    pub fn clip_end(&self, c: &Clip) -> Option<Tick> {
+        Some(c.at + self.saved(c.saved)?.ticks())
     }
 
     pub fn remove_clip(&mut self, index: usize) -> Result<Clip, CoreError> {
@@ -151,7 +243,8 @@ impl Project {
     /// Where the arrangement ends, in bars (0 when it is empty). There is no fixed length cap: a clip
     /// may start on any bar a `u16` can name.
     pub fn arrangement_bars(&self) -> u32 {
-        self.arrangement.clips.iter().filter_map(|c| Some(u32::from(c.bar) + u32::from(self.saved(c.saved)?.bars()))).max().unwrap_or(0)
+        let end = self.arrangement.clips.iter().filter_map(|c| self.clip_end(c)).max().unwrap_or(0);
+        u32::try_from(end.div_ceil(BAR_TICKS)).unwrap_or(u32::MAX)
     }
 
     /// The arrangement as one pattern: every clip's hits moved to its bar, over its whole length in beats (0 when empty).
@@ -159,8 +252,7 @@ impl Project {
         let mut hits = Vec::new();
         for c in &self.arrangement.clips {
             let Some(s) = self.saved(c.saved) else { continue };
-            let at = u64::from(c.bar) * BAR_TICKS;
-            hits.extend(s.hits.iter().map(|h| shifted(h, at)));
+            hits.extend(s.hits.iter().map(|h| shifted(h, c.at)));
         }
         hits.sort_by_key(|h| (h.at, h.key));
         hits.dedup_by(|a, b| a.at == b.at && a.key == b.key);

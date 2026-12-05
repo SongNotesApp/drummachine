@@ -288,11 +288,12 @@ impl DrumApp {
     }
 
     /// Ghost clips for an edge drag in progress, on the lane: the repeats that fit, and a mark where a clip in the way stops them.
-    pub(super) fn repeat_ghosts(&self, bar: u16, bars: u16, bar_px: f32) -> Vec<gpui::AnyElement> {
+    pub(super) fn repeat_ghosts(&self, start: u64, bars: u16, bar_px: f32) -> Vec<gpui::AnyElement> {
         let Some(d) = self.repeat_drag else { return Vec::new() };
         let fits = self.session.clip_repeat_room(d.index, d.forward, d.count);
         let bars = u32::from(bars.max(1));
-        let at = |k: u32| if d.forward { i64::from(bar) + i64::from(k * bars) } else { i64::from(bar) - i64::from(k * bars) };
+        let bar = start as f64 / drummachine_core::model::BAR_TICKS as f64;
+        let at = |k: u32| if d.forward { bar + f64::from(k * bars) } else { bar - f64::from(k * bars) };
         let mut out: Vec<gpui::AnyElement> = (1..=fits)
             .map(|k| {
                 div()
@@ -311,7 +312,7 @@ impl DrumApp {
         if fits < d.count {
             // the next one would land on a clip: a warning bar where it stops
             let edge = if d.forward { at(fits + 1) } else { at(fits) };
-            out.push(div().absolute().top_0().bottom_0().left(px(edge.max(0) as f32 * bar_px - 1.0)).w(px(3.0)).bg(rgb(WARN)).into_any_element());
+            out.push(div().absolute().top_0().bottom_0().left(px(edge.max(0.0) as f32 * bar_px - 1.0)).w(px(3.0)).bg(rgb(WARN)).into_any_element());
         }
         out
     }

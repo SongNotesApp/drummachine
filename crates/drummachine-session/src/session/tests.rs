@@ -1554,7 +1554,7 @@ fn saved_loops_line_up_on_the_arrangement_play_in_its_view_move_and_remove_with_
     let two = r.session.save_loop("Two").unwrap();
     assert_eq!(r.session.arrange_saved(one).unwrap(), 0);
     assert_eq!(r.session.arrange_saved(two).unwrap(), 1);
-    assert_eq!(r.session.project().arrangement.clips[1].bar, 1, "after the one-bar clip");
+    assert_eq!(r.session.project().arrangement.clips[1].bar(), 1, "after the one-bar clip");
     assert_eq!(r.session.arrangement_bars(), 3);
     r.session.set_view(View::Arrangement).unwrap();
     assert_eq!(r.session.play_beats(), 12.0, "the arrangement plays over its three bars");
@@ -1562,7 +1562,7 @@ fn saved_loops_line_up_on_the_arrangement_play_in_its_view_move_and_remove_with_
     assert_eq!(r.session.arrangement_bars(), 6);
     assert_eq!(r.session.play_beats(), 24.0);
     r.session.undo();
-    assert_eq!(r.session.project().arrangement.clips[1].bar, 1, "undoing the move");
+    assert_eq!(r.session.project().arrangement.clips[1].bar(), 1, "undoing the move");
     r.session.remove_clip(0).unwrap();
     r.session.remove_clip(0).unwrap();
     assert_eq!(r.session.view(), View::Loop, "an empty arrangement plays the loop");
@@ -2106,7 +2106,7 @@ fn dragging_a_clip_edge_repeats_it_into_free_bars_and_stops_at_a_taken_one() {
     assert_eq!(r.session.clip_repeat_room(0, true, 10), 2, "bars 5-6 and 7-8 are free; 9-10 holds A");
     assert_eq!(r.session.repeat_clip(0, 5).unwrap(), 2);
     assert!(r.session.message().unwrap().contains("stopped"));
-    let bars: Vec<u16> = r.session.project().arrangement.clips.iter().filter(|c| c.saved == b).map(|c| c.bar).collect();
+    let bars: Vec<u16> = r.session.project().arrangement.clips.iter().filter(|c| c.saved == b).map(|c| c.bar()).collect();
     assert_eq!(bars, [2, 4, 6], "whole loop lengths, as clips of their own");
     assert_eq!(r.session.repeat_clip(0, -3).unwrap(), 1, "back: bars 1-2, then bar 1 ends it");
     r.session.remove_clip(1).unwrap();
@@ -2219,4 +2219,48 @@ fn compare_lines_another_loop_up_in_time_for_notation_only() {
     assert!(r.session.compare_target().is_none());
     assert!(r.session.set_compare(Some(empty)).is_err());
     r.session.set_compare(None).unwrap();
+}
+
+#[test]
+fn the_arrangement_division_snaps_clip_moves_and_is_saved_and_undone() {
+    use drummachine_core::model::BAR_TICKS;
+    let mut r = rig(false);
+    let one = r.session.save_loop("One").unwrap();
+    let i = r.session.arrange_saved(one).unwrap();
+    assert_eq!(r.session.arrangement_division(), 1);
+    // whole bars: a drop a third of the way into bar 2 lands on a bar line
+    r.session.move_clip_to(i, BAR_TICKS + BAR_TICKS / 3).unwrap();
+    assert_eq!(r.session.clip_blocks()[0].at, BAR_TICKS);
+    r.session.set_arrangement_division(16).unwrap();
+    assert!(r.session.set_arrangement_division(7).is_err());
+    r.session.move_clip_to(i, BAR_TICKS + BAR_TICKS / 16 * 3 + 20).unwrap();
+    let b = &r.session.clip_blocks()[0];
+    assert_eq!((b.at, b.bar, b.bars, b.len), (BAR_TICKS + BAR_TICKS / 16 * 3, 1, 1, BAR_TICKS));
+    assert!(r.session.message().unwrap().contains("bar 2 + 3/16 of a bar"), "{:?}", r.session.message());
+    r.session.nudge_clip_steps(i, -1).unwrap();
+    assert_eq!(r.session.clip_blocks()[0].at, BAR_TICKS + BAR_TICKS / 16 * 2);
+    r.session.nudge_clip_steps(i, -1000).unwrap();
+    assert_eq!(r.session.clip_blocks()[0].at, 0, "stops at the start");
+    // the arrangement plays the offset clip: its hits sit that many ticks later and the length covers it
+    r.session.move_clip_to(i, BAR_TICKS / 16 * 4).unwrap();
+    assert_eq!(r.session.arrangement_bars(), 2);
+    // the division is part of the project: saved, restored by Undo
+    let json = drummachine_core::file::to_json(r.session.project()).unwrap();
+    let back = drummachine_core::file::from_json(&json).unwrap();
+    assert_eq!(back.arrangement, r.session.project().arrangement);
+    assert_eq!(back.arrangement.steps_per_bar, 16);
+    r.session.set_arrangement_division(8).unwrap();
+    assert_eq!(r.session.arrangement_division(), 8);
+    r.session.undo();
+    assert_eq!(r.session.arrangement_division(), 16, "Undo takes the division back too");
+    // repeats keep a clip's fractional offset
+    let j = {
+        r.session.move_clip_to(i, 0).unwrap();
+        r.session.set_arrangement_division(16).unwrap();
+        r.session.move_clip_to(i, BAR_TICKS / 16 * 4).unwrap();
+        i
+    };
+    assert_eq!(r.session.repeat_clip(j, 2).unwrap(), 2);
+    let ats: Vec<u64> = r.session.clip_blocks().iter().map(|c| c.at).collect();
+    assert_eq!(ats, vec![BAR_TICKS / 4, BAR_TICKS + BAR_TICKS / 4, 2 * BAR_TICKS + BAR_TICKS / 4]);
 }

@@ -43,7 +43,7 @@ fn the_arrangement_lines_loops_up_on_bars_and_plays_them_as_one_pattern() {
     let two = p.save_loop("Two bars").unwrap();
     assert_eq!(p.arrange(one, None).unwrap(), 0);
     assert_eq!(p.arrange(two, None).unwrap(), 1, "after the last clip");
-    assert_eq!(p.arrangement.clips[1].bar, 1);
+    assert_eq!(p.arrangement.clips[1].bar(), 1);
     assert_eq!(p.arrangement_bars(), 3);
     p.move_clip(1, 4).unwrap();
     assert_eq!(p.arrangement_bars(), 6, "a gap of three bars");
@@ -88,7 +88,7 @@ fn moving_a_saved_loop_keeps_arrangement_clips_by_id() {
     p.move_saved(a, 2).unwrap();
     assert_eq!(p.bank.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["B", "C", "A"]);
     assert_eq!(p.arrangement.clips[0].saved, a, "clips follow the saved id, not the bank index");
-    assert_eq!(p.arrangement.clips[0].bar, 3);
+    assert_eq!(p.arrangement.clips[0].bar(), 3);
     p.move_saved(a, 0).unwrap();
     assert_eq!(p.bank.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
     let back = file::from_json(&file::to_json(&p).unwrap()).unwrap();
@@ -109,7 +109,7 @@ fn removing_a_pad_drops_its_hits_from_saved_loops_and_bad_references_are_refused
     assert_eq!(r.saved_hits, had);
     p.validate().unwrap();
     let mut bad = p.clone();
-    bad.arrangement.clips.push(drummachine_core::Clip { saved: SavedId(42), bar: 0 });
+    bad.arrangement.clips.push(drummachine_core::Clip::on_bar(SavedId(42), 0));
     assert!(bad.validate().is_err());
 }
 
@@ -170,4 +170,40 @@ fn a_long_arrangement_holds_a_full_song_past_five_hundred_bars() {
         }
         file::save(std::path::Path::new(&dir), &shot, &store).unwrap();
     }
+}
+
+#[test]
+fn a_clip_can_start_on_a_fraction_of_a_bar_and_overlapping_clips_mix() {
+    let (mut p, _) = starter();
+    let one = p.save_loop("One bar").unwrap();
+    // whole bars convert exactly, and a clip on a bar line still writes the old `{saved, bar}` shape
+    p.arrange(one, Some(2)).unwrap();
+    assert_eq!(p.arrangement.clips[0].at, 2 * BAR);
+    let json = serde_json::to_string(&p.arrangement).unwrap();
+    assert!(json.contains("\"bar\":2") && !json.contains("\"at\"") && !json.contains("steps_per_bar"), "{json}");
+    let old: drummachine_core::Arrangement = serde_json::from_str(&format!("{{\"clips\":[{{\"saved\":{},\"bar\":3}}]}}", one.0)).unwrap();
+    assert_eq!((old.clips[0].at, old.steps_per_bar), (3 * BAR, 1), "a file from before fractions reads as whole bars");
+    // a quarter of a bar (one beat) in, and an eighth triplet in
+    p.set_arrangement_division(12).unwrap();
+    assert_eq!(p.arrangement.step_ticks(), BAR / 12);
+    assert_eq!(p.arrangement.snap(BAR / 12 * 5 + 10), BAR / 12 * 5);
+    assert_eq!(p.arrangement.snap(BAR / 12 * 5 + BAR / 24 + 1), BAR / 12 * 6);
+    let beat = p.arrange_at(one, Some(TICKS_PER_BEAT as u64)).unwrap();
+    assert_eq!(p.arrangement.clips[beat].bar(), 0);
+    p.move_clip_to(beat, BAR + BAR / 12).unwrap();
+    assert!(p.set_arrangement_division(7).is_err() && p.set_arrangement_division(0).is_err());
+    assert_eq!(p.arrangement_bars(), 3, "the clip on bar 3 ends it");
+    p.validate().unwrap();
+    let back = file::from_json(&file::to_json(&p).unwrap()).unwrap();
+    assert_eq!(back.arrangement, p.arrangement, "the fractional start and the division round-trip");
+    // playback and export read the same pattern: hits shifted by the exact ticks, overlaps mixed
+    p.move_clip_to(beat, BAR / 12).unwrap();
+    p.move_clip(0, 0).unwrap();
+    let (hits, beats) = p.arrangement_hits();
+    let first = p.saved(one).unwrap().hits.iter().map(|h| h.at).min().unwrap();
+    assert!(hits.iter().any(|h| h.at == first), "the clip on the bar line");
+    assert!(hits.iter().any(|h| h.at == first + BAR / 12), "the clip a twelfth in");
+    assert!(hits.len() > p.saved(one).unwrap().hits.len(), "overlapping clips both sound");
+    assert_eq!(beats, 8, "two bars: the offset clip runs past bar 1");
+    assert!(hits.windows(2).all(|w| (w[0].at, w[0].key) < (w[1].at, w[1].key)), "sorted, no duplicates");
 }

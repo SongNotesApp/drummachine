@@ -504,3 +504,10 @@ m3talsmith asked for both before S1.
 
 ## Loop strip Compare (t161u, 2026-12-05)
 - `session/compare.rs`: pick a bank loop (`set_compare`) and the strip shows it for notation only. Ghost mode (default) draws a teal bar along the bottom of each cell the compared loop has a hit in (a dim fill where only it has one); "Own strip" draws it as a read-only strip under the cells with its own steps per bar and only the pads it has hits on. Aligned in time: the compared loop repeats while the strip is longer and is cut where shorter (`model::tile`); cells are matched by pad (key id, same project). Session-only UI state: not saved, not undoable, never edits/places, not audible. A loop deleted from the bank ends it. Driver: `scripts/virtual/drive-compare.sh`.
+
+## Fractional-bar arrangement grid (t159u, 2026-12-05)
+- `Clip` is now `{saved, at: Tick}` (was `bar: u16`). Serde: a clip on a bar line still writes `{saved, bar}` (identical to old files); one off the bar writes `{saved, bar: <floor>, at}` so an older build still reads it; old files convert exactly (`ClipWire`). `Clip::on_bar`, `Clip::bar()`.
+- `Arrangement.steps_per_bar` (default 1 = whole bars, skipped when 1; options `Arrangement::DIVISIONS` = Bar, 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T) is saved per project; `Session::set_arrangement_division` is one Undo.
+- Snapping: clip drags (slot per division step, sub-bar grid lines drawn), ◀ ▶ nudge a step, edge-repeat keeps the clip's offset, `move_clip_to`. Core: `arrange_at`, `move_clip_to`, `clip_end`, `arrangement_bars` (from end ticks), `arrangement_hits` (shifted by exact ticks; this one pattern feeds playback, the loop region and export, so they honour fractional starts). Overlapping clips are mixed (same key+tick dedups), as before.
+- Bridge/Flutter: `ClipInfo.bar` is still the bar a clip starts in (floor); the Flutter app does not show fractions yet.
+- NOT done: the arrangement loop region (bars) and playhead seek still snap to bars/beats, not the division; edge repeat for timeline passes. Driver: `scripts/virtual/drive-fractional.sh`.

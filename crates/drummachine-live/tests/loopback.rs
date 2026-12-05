@@ -67,7 +67,7 @@ fn join_follow_sounds_and_take_over() {
     let Incoming::Project(p, _) = wait(&m, "the bank", |i| matches!(i, Incoming::Project(p, _) if !p.bank.is_empty())) else { unreachable!() };
     assert_eq!(p.bank, project.bank);
     assert_eq!(p.arrangement, project.arrangement);
-    assert_eq!(p.arrangement.clips[1].bar, 3);
+    assert_eq!(p.arrangement.clips[1].bar(), 3);
 
     // the host leaves and the member takes over
     std::thread::sleep(Duration::from_millis(1200));

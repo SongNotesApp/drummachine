@@ -32,7 +32,7 @@ use weirdnet_audio_plugin::Registry;
 use weirdnet_media::ffmpeg::Exec;
 
 pub use backing::{BackingInfo, PEAK_BUCKETS};
-pub use bank::ClipBlock;
+pub use bank::{ClipBlock, clip_position_text};
 pub use history::MAX_UNDO;
 pub use ops::{Block, Conflict};
 pub use recording::RecState;

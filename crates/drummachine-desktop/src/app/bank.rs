@@ -1,8 +1,9 @@
 //! The loop bank (right of the loop strip and timeline) and the arrangement lane (R2b). The rules live in the session; this draws
 //! them and forwards clicks and drags.
 
-use super::{BG, BUTTON_ON, CLIP, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, STEP_OFF, SeekLane, TEXT, Tip};
-use drummachine_desktop::session::{Field, RecState, View};
+use super::{BG, BUTTON_ON, CLIP, DIM, DrumMachine, LINE, PANEL, PLAYHEAD, RULE, STEP_OFF, STEP_OFF_ALT, SeekLane, TEXT, Tip};
+use drummachine_core::model::BAR_TICKS;
+use drummachine_desktop::session::{Field, RecState, View, clip_position_text};
 use gpui::{Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Styled, div, prelude::*, px, rgb};
 use std::time::Duration;
 
@@ -169,13 +170,24 @@ impl DrumMachine {
         let clips = s.clip_blocks();
         let used = s.arrangement_bars();
         let dragging = self.clip_drag;
-        let hover = dragging.and_then(|(_, b)| b).map(|b| u32::from(b).saturating_add(8));
+        let hover = dragging.and_then(|(_, t)| t).map(|t| u32::try_from(t / BAR_TICKS).unwrap_or(u32::MAX).saturating_add(8));
         let total = used.saturating_add(8).max(hover.unwrap_or(0)).max(s.backing_bars().saturating_add(2)).max(16);
         let bar_px = self.arrangement_bar_px();
         let width = total as f32 * bar_px;
         let playhead =
             (s.view() == View::Arrangement && s.selected_pass().is_none()).then(|| s.playhead_beats()).flatten().map(|b| (b as f32 / 4.0) * bar_px);
         let mut lane = div().id("arrangement-lane").relative().h(px(self.session.arrangement_height())).w(px(width)).rounded_sm().bg(rgb(STEP_OFF));
+        let division = u32::from(s.arrangement_division());
+        // sub-bar grid lines at the chosen division (fainter than the bar lines; left out when the lane is so long they would swamp it)
+        if division > 1 && total.saturating_mul(division) <= 4000 {
+            for b in 0..total {
+                for k in 1..division {
+                    let x = (b as f32 + k as f32 / division as f32) * bar_px;
+                    let beat = (k * u32::from(drummachine_core::BEATS_PER_BAR)) % division == 0;
+                    lane = lane.child(div().absolute().top_0().bottom_0().left(px(x)).w(px(1.0)).bg(rgb(if beat { RULE } else { STEP_OFF_ALT })));
+                }
+            }
+        }
         for b in 0..total {
             lane = lane.child(div().absolute().top_0().bottom_0().left(px(b as f32 * bar_px)).w(px(1.0)).bg(rgb(LINE)));
         }
@@ -183,7 +195,7 @@ impl DrumMachine {
             let index = c.index;
             let at = match dragging {
                 Some((i, Some(to))) if i == index => to,
-                _ => c.bar,
+                _ => c.at,
             };
             let picked = self.clip_sel == Some(index);
             lane = lane.child(
@@ -192,7 +204,7 @@ impl DrumMachine {
                     .absolute()
                     .top(px(2.0))
                     .bottom(px(2.0))
-                    .left(px(f32::from(at) * bar_px))
+                    .left(px(at as f32 / BAR_TICKS as f32 * bar_px))
                     .w(px((f32::from(c.bars) * bar_px - 2.0).max(8.0)))
                     .rounded_sm()
                     .border_2()
@@ -207,7 +219,7 @@ impl DrumMachine {
                     .tooltip({
                         let tip = {
                             let len = if c.bars == 1 { "1 bar".to_string() } else { format!("{} bars", c.bars) };
-                            format!("{}, {}, starts at bar {}", c.name, len, c.bar + 1)
+                            format!("{}, {}, starts at {}", c.name, len, clip_position_text(c.at))
                         };
                         move |_, cx| cx.new(|_| Tip(tip.clone().into())).into()
                     })
@@ -226,24 +238,32 @@ impl DrumMachine {
                     .children(self.clip_edges(index, c.bars, bar_px, cx)),
             );
             if self.repeat_drag.is_some_and(|d| d.index == index) {
-                lane = lane.children(self.repeat_ghosts(c.bar, c.bars, bar_px));
+                lane = lane.children(self.repeat_ghosts(c.at, c.bars, bar_px));
             }
         }
-        // While a clip is dragged, a slot per bar on top says where it would go; dragging past the end grows the lane.
+        // While a clip is dragged, a slot per step of the division on top says where it would go; dragging past the end grows the lane.
         if dragging.is_some() {
-            for b in 0..total {
-                let bar = b as u16;
-                lane =
-                    lane.child(div().id(("slot", b as usize)).absolute().top_0().bottom_0().left(px(b as f32 * bar_px)).w(px(bar_px)).on_mouse_move(
-                        cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+            let per = if total.saturating_mul(division) <= 4000 { division } else { 1 };
+            let step = BAR_TICKS / u64::from(per);
+            for n in 0..total * per {
+                let at = u64::from(n) * step;
+                lane = lane.child(
+                    div()
+                        .id(("slot", n as usize))
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(n as f32 * bar_px / per as f32))
+                        .w(px(bar_px / per as f32))
+                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                             if let Some((i, to)) = this.clip_drag
-                                && to != Some(bar)
+                                && to != Some(at)
                             {
-                                this.clip_drag = Some((i, Some(bar)));
+                                this.clip_drag = Some((i, Some(at)));
                                 cx.notify();
                             }
-                        }),
-                    ));
+                        })),
+                );
             }
         }
         if let Some(x) = playhead {
@@ -258,10 +278,10 @@ impl DrumMachine {
                     .items_center()
                     .gap_2()
                     .text_xs()
-                    .child(div().text_color(rgb(TEXT)).child(format!("Clip {} · {} · bar {}", index + 1, c.name, c.bar + 1)))
+                    .child(div().text_color(rgb(TEXT)).child(format!("Clip {} · {} · {}", index + 1, c.name, clip_position_text(c.at))))
                     .child(
                         self.button("clip-left", "◀", false, BUTTON_ON, cx, move |t, _| {
-                            let r = t.session.nudge_clip(index, -1);
+                            let r = t.session.nudge_clip_steps(index, -1);
                             t.session.note(r);
                         })
                         .text_xs()
@@ -269,7 +289,7 @@ impl DrumMachine {
                     )
                     .child(
                         self.button("clip-right", "▶", false, BUTTON_ON, cx, move |t, _| {
-                            let r = t.session.nudge_clip(index, 1);
+                            let r = t.session.nudge_clip_steps(index, 1);
                             t.session.note(r);
                         })
                         .text_xs()
@@ -353,9 +373,36 @@ impl DrumMachine {
                     .child(self.loop_controls(cx))
                     .children(self.session.backing().is_none().then_some(load)),
             )
+            .child(self.arrangement_division_row(cx))
             .children(self.backing_controls(cx))
             .child(scroll)
             .child(self.arrangement_handle(cx))
+    }
+
+    /// Steps per bar for placing clips, the loop strip's control: Bar (whole bars, the default) and the same divisions the strip
+    /// offers. Clip drags, edge repeats and nudges snap to it; it is saved with the project.
+    fn arrangement_division_row(&self, cx: &mut Context<Self>) -> Div {
+        let now = self.session.arrangement_division();
+        let mut row =
+            div().flex().flex_row().flex_wrap().items_center().gap_1().mt_1().child(div().text_xs().text_color(rgb(DIM)).child("Steps per bar"));
+        let mut options: Vec<(String, u16)> = vec![("Bar · 1".to_string(), 1)];
+        options.extend(drummachine_core::Grid::ALL.into_iter().map(|g| {
+            (
+                format!("{} · {}", g.name(), u32::from(g.steps_per_beat()) * u32::from(drummachine_core::BEATS_PER_BAR)),
+                (u32::from(g.steps_per_beat()) * u32::from(drummachine_core::BEATS_PER_BAR)) as u16,
+            )
+        }));
+        for (i, (label, steps)) in options.into_iter().enumerate() {
+            row = row.child(
+                self.button(("arrangement-division", i), label, now == steps, BUTTON_ON, cx, move |t, _| {
+                    let r = t.session.set_arrangement_division(steps);
+                    t.session.note(r);
+                })
+                .text_xs()
+                .py(px(0.0)),
+            );
+        }
+        row
     }
 
     fn arrangement_ruler(&self, bars: u32, bar_px: f32) -> impl IntoElement {
@@ -412,8 +459,8 @@ impl DrumMachine {
 
     /// Ends a clip drag: the clip moves where it was dropped (one change for undo).
     pub(super) fn finish_clip_drag(&mut self) {
-        if let Some((index, Some(bar))) = self.clip_drag.take() {
-            let r = self.session.move_clip(index, bar);
+        if let Some((index, Some(at))) = self.clip_drag.take() {
+            let r = self.session.move_clip_to(index, at);
             self.session.note(r);
         }
         self.clip_drag = None;
