@@ -65,6 +65,9 @@ const GHOST_BG: u32 = 0x0C4A5C;
 const GHOST_MARK: u32 = theme::TEAL_BLUE;
 /// Off steps of every other beat, so beats read apart at 32 steps a bar.
 const STEP_OFF_ALT: u32 = theme::STEP_OFF_ALT;
+/// Cells of the bars picked as a section (a cobalt tint, the colour of the picked bar numbers).
+const SECTION_BG: u32 = 0x183058;
+const SECTION_BG_ALT: u32 = 0x203C6C;
 const PLAYHEAD: u32 = theme::PLAYHEAD;
 const WARN: u32 = theme::WARN;
 const WARN_BG: u32 = theme::WARN_SURFACE;
@@ -1385,6 +1388,7 @@ impl DrumMachine {
                 let on = s.strip_is_on(i, step);
                 let ghosted = ghost && s.compare_lit(i, step, loop_.subdivision);
                 let beat = step / per_beat;
+                let picked = selected.is_none() && s.bar_in_section(u16::try_from(step / per_bar.max(1)).unwrap_or(u16::MAX));
                 cells = cells.child(
                     div()
                         .id(("step", i * 1000 + step as usize))
@@ -1398,6 +1402,8 @@ impl DrumMachine {
                             STEP_ON
                         } else if ghosted {
                             GHOST_BG
+                        } else if picked {
+                            if beat % 2 == 1 { SECTION_BG_ALT } else { SECTION_BG }
                         } else if beat % 2 == 1 {
                             STEP_OFF_ALT
                         } else {
@@ -1439,8 +1445,9 @@ impl DrumMachine {
                 ),
             );
         }
+        let section_row = self.section_row(cx);
         let rows_h = match fill {
-            Some(h) => (h - 96.0).max(48.0),
+            Some(h) => (h - 96.0 - if section_row.is_some() { 26.0 } else { 0.0 }).max(48.0),
             None => strip_h,
         };
         // A wheel over the names scrolls the rows too.
@@ -1496,7 +1503,13 @@ impl DrumMachine {
             strip.flex_initial().overflow_hidden().min_h(px(150.0))
         };
         let compare_strip = (!ghost && compare_name.is_some()).then(|| self.compare_strip(label_w, sx, grid_min_w));
-        strip.child(steps_row).children(self.loop_backing_row(cx)).child(body).children(compare_strip).child(self.strip_handle(cx))
+        strip
+            .child(steps_row)
+            .children(self.loop_backing_row(cx))
+            .children(section_row)
+            .child(body)
+            .children(compare_strip)
+            .child(self.strip_handle(cx))
     }
 
     /// The compared loop as a strip of its own under the cells: read-only (no clicks), its own steps per bar, lined up in time with
@@ -1539,8 +1552,9 @@ impl DrumMachine {
             )
     }
 
-    /// A clone button over each bar of the loop strip: it copies that bar into a new bar right after it (Bars grows by one, up to
-    /// 16; Undo takes it back). Each sits at the start of its bar, lined up with the cells under it.
+    /// The header over each bar of the loop strip, lined up with the cells under it: the bar's number, which picks it as a section
+    /// (Shift+click stretches the section to it), and a clone button that puts a copy of the bar on the end (Bars grows by one, up to
+    /// 16; Undo takes it back).
     fn clone_row(&self, bars: u32, cx: &mut Context<Self>) -> Div {
         let full = bars >= u32::from(drummachine_core::Loop::MAX_BARS);
         let mut row = div().flex().flex_row().flex_1();
@@ -1548,37 +1562,133 @@ impl DrumMachine {
             let tip: SharedString = if full {
                 format!("Clone bar {}: the loop is at its 16 bars", bar + 1).into()
             } else {
-                format!("Clone bar {}: a copy goes right after it, and Bars grows by one (Undo takes it back)", bar + 1).into()
+                format!("Clone bar {}: a copy goes on the end as bar {}, and Bars grows by one (Undo takes it back)", bar + 1, bars + 1).into()
             };
+            let picked = self.session.bar_in_section(bar as u16);
+            let pick_tip: SharedString = format!(
+                "Bar {}: click to pick it, Shift+click to stretch the picked section to it. Picked bars can be moved, saved to the bank or deleted",
+                bar + 1
+            )
+            .into();
             row = row.child(
-                div().flex_1().when(bar > 0, |d| d.ml(px(3.0))).child(
-                    div()
-                        .id(("clone-bar", bar as usize))
-                        .w(px(18.0))
-                        .h(px(14.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .text_xs()
-                        .bg(rgb(BUTTON))
-                        .text_color(rgb(if full { DIM } else { TEXT }))
-                        .cursor(if full { CursorStyle::Arrow } else { CursorStyle::PointingHand })
-                        .child("\u{29C9}")
-                        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                let r = this.session.clone_bar(bar as u16);
-                                this.session.note(r);
-                                cx.notify();
-                            }),
-                        ),
-                ),
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_row()
+                    .gap(px(2.0))
+                    .when(bar > 0, |d| d.ml(px(3.0)))
+                    .child(
+                        div()
+                            .id(("pick-bar", bar as usize))
+                            .min_w(px(18.0))
+                            .px(px(3.0))
+                            .h(px(14.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_sm()
+                            .text_size(px(10.0))
+                            .bg(rgb(if picked { BUTTON_ON } else { BUTTON }))
+                            .text_color(rgb(if picked { theme::text_on(BUTTON_ON) } else { DIM }))
+                            .cursor(CursorStyle::PointingHand)
+                            .child((bar + 1).to_string())
+                            .tooltip(move |_, cx| cx.new(|_| Tip(pick_tip.clone())).into())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.session.pick_bar(bar as u16, ev.modifiers.shift);
+                                    cx.notify();
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(("clone-bar", bar as usize))
+                            .w(px(18.0))
+                            .h(px(14.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_sm()
+                            .text_xs()
+                            .bg(rgb(BUTTON))
+                            .text_color(rgb(if full { DIM } else { TEXT }))
+                            .cursor(if full { CursorStyle::Arrow } else { CursorStyle::PointingHand })
+                            .child("\u{29C9}")
+                            .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let r = this.session.clone_bar(bar as u16);
+                                    this.session.note(r);
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
             );
         }
         row
+    }
+
+    /// What can be done with the picked section of bars, under the strip's controls: move it a bar earlier or later, save it to the
+    /// bank as a loop of its own, delete it, or let go of it. None when no bars are picked.
+    fn section_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (start, count) = self.session.bar_section()?;
+        let bars = self.session.bars();
+        let text = if count == 1 { format!("Bar {} picked", start + 1) } else { format!("Bars {}\u{2013}{} picked", start + 1, start + count) };
+        let tip = |t: &'static str| move |_: &mut Window, cx: &mut App| cx.new(|_| Tip(t.into())).into();
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .mt_1()
+                .child(div().text_xs().text_color(rgb(BUTTON_ON)).child(text))
+                .child(div().w(px(8.0)))
+                .child(
+                    self.button("section-earlier", "\u{25C0} Earlier", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.move_bar_section(-1);
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .when(start == 0, |d| d.text_color(rgb(DIM)))
+                    .tooltip(tip("Move the picked bars one bar earlier (Undo takes it back)")),
+                )
+                .child(
+                    self.button("section-later", "Later \u{25B6}", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.move_bar_section(1);
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .when(start + count >= bars, |d| d.text_color(rgb(DIM)))
+                    .tooltip(tip("Move the picked bars one bar later (Undo takes it back)")),
+                )
+                .child(
+                    self.button("section-save", "Save to bank", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.save_bar_section("");
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .tooltip(tip("Save the picked bars to the loop bank as a loop of their own; the strip stays as it is")),
+                )
+                .child(
+                    self.button("section-delete", "Delete", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.delete_bar_section();
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .when(count >= bars, |d| d.text_color(rgb(DIM)))
+                    .tooltip(tip("Delete the picked bars: the bars after them move up and the loop gets shorter (Undo brings them back)")),
+                )
+                .child(
+                    self.button("section-clear", "\u{00D7}", false, BUTTON_ON, cx, |t, _| t.session.clear_bar_section())
+                        .text_xs()
+                        .tooltip(tip("Let go of the picked bars")),
+                ),
+        )
     }
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
