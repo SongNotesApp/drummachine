@@ -50,7 +50,8 @@ impl Session {
             Some((start, count)) => {
                 let mut t = bars_text(start, count);
                 t.replace_range(..1, &t[..1].to_uppercase());
-                format!("{t} picked: move them, save them to the bank or delete them")
+                let them = if count == 1 { "it" } else { "them" };
+                format!("{t} picked: move {them}, save {them} to the bank or delete {them}")
             }
             None => "No bars picked".into(),
         });
