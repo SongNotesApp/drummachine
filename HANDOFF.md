@@ -2,6 +2,15 @@
 
 Running notes, newest first.
 
+## 2026-12-08: bars: clones go on the end, sections move, save and delete
+
+- Ask (m3talsmith): "Duplicating a bar should put it at the end of the bars", reposition bar sections, "save section of bars as a saved bar", delete sections of bars.
+- Clone (⧉): `Project::clone_bar` now appends the copy as the new last bar (the other bars stay put; still up to 16, still "cloning the bar" for Undo). This replaces the 2026-12-03 decision below (copy right after the bar).
+- Sections: `drummachine_core::bars` has `move_bars(start, count, to)`, `delete_bars(start, count)` (a loop keeps one bar) and `save_bars(start, count, name)`. Only the step loop changes; a bar's hits move by whole bars with their `raw_at` and gate length, so they stay on the same steps. Passes, the timeline, pads, sounds and the tempo are untouched. All need a loop of whole bars. No file format change.
+- "Saved bar" = a loop in the bank (the bank is where saved things live, and a saved loop is already N bars of steps at a grid). The section is saved as its own loop, its bars from the start, named "Bars 3–4" (or "Bar 2"; " (2)" when taken), and can be loaded, compared or arranged like any saved loop. The strip is unchanged.
+- Picking (`session/bars.rs`): window state like the pass selection (not saved, not undone, not sent). The bar numbers over the strip pick a bar; Shift+click stretches from the bar picked first; the picked bar again lets go. Hidden while a pass is selected or the loop is not whole bars. Desktop: picked numbers and cells take a cobalt tint, and a row under the controls has Earlier, Later (a bar at a time, stops at the ends, the section follows), Save to bank, Delete and ×. Undo labels: "moving the bars", "saving the bars", "deleting the bars".
+- Checked: core `tests/bars.rs` (8), session tests (6), fmt, clippy `-D warnings`, workspace tests.
+
 ## 2026-12-05: the desktop opens and writes .songnotes files
 
 - Ask: open the phone's `.songnotes` files on the desktop, and write them, so a project moves both ways ("Yes please").
