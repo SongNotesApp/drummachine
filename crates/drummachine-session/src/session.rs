@@ -7,6 +7,7 @@
 mod audition;
 mod backing;
 mod bank;
+mod bars;
 mod compare;
 mod follow;
 mod history;
@@ -100,6 +101,8 @@ pub struct Session {
     view: View,
     /// The pass picked on the timeline (R2a): it plays alone and the loop strip shows it. See `selection`.
     selected: Option<drummachine_core::model::PassId>,
+    /// The section of bars picked on the loop strip, as the bar clicked first and the bar it was stretched to (from 0). See `bars`.
+    bar_pick: Option<(u16, u16)>,
     /// A saved loop clicked in too late for the recording in progress: it starts the next one (R2b).
     pending_saved: Option<drummachine_core::bank::SavedId>,
     /// Pads held on by audition (a plugin is being edited), a pad waiting for a retrigger and when the last one went out.
@@ -171,6 +174,7 @@ impl Session {
             locate_request: None,
             view: View::Loop,
             selected: None,
+            bar_pick: None,
             pending_saved: None,
             auditioning: BTreeSet::new(),
             retrigger_pad: None,

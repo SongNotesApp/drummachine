@@ -1,6 +1,7 @@
 //! SongNotes drum machine core: everything the app does, with no UI and no platform code.
 //!
 //! * [`model`]: [`Project`], [`Instrument`], [`PatternKey`], the [`Loop`], [`Pass`]es and the [`Timeline`], with their rules.
+//! * [`bars`]: bars of the loop strip: cloning one onto the end, and sections moved, saved to the bank or deleted.
 //! * [`backing`]: the backing track that plays under the arrangement and the song.
 //! * [`tempo`]: the BPM of a sound with a beat, for imports.
 //! * [`time`]: ticks (960 a beat) and the [`Tempo`] that turns them into frames.
@@ -14,6 +15,7 @@
 
 pub mod backing;
 pub mod bank;
+pub mod bars;
 pub mod bundle;
 pub mod content;
 pub mod edit;

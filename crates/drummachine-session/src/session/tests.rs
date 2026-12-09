@@ -1475,13 +1475,138 @@ fn cloning_a_bar_grows_the_loop_after_it_and_undo_takes_it_back() {
     let before = r.session.project().loop_.clone();
     r.session.clone_bar(1).unwrap();
     assert_eq!(r.session.bars(), 3);
-    assert_eq!(r.session.message(), Some("Cloned bar 2 into bar 3 (the loop is 3 bars)"));
+    assert_eq!(r.session.message(), Some("Cloned bar 2 to the end as bar 3 (the loop is 3 bars)"));
     assert_eq!(r.session.undo_label(), Some("cloning the bar"));
     assert!(r.session.undo());
     assert_eq!(r.session.project().loop_, before);
     r.session.set_bars(16).unwrap();
     assert!(r.session.clone_bar(0).is_err());
     assert_eq!(r.session.bars(), 16);
+}
+
+#[test]
+fn a_cloned_bar_goes_on_the_end_of_the_loop() {
+    let mut r = rig(false);
+    r.session.set_bars(1).unwrap();
+    r.session.clear_loop_strip().unwrap();
+    r.session.set_bars(3).unwrap();
+    let per = r.session.project().loop_.steps_per_bar();
+    r.session.toggle_step(0, 2).unwrap(); // bar 1 only
+    r.session.clone_bar(0).unwrap();
+    assert_eq!(r.session.bars(), 4);
+    assert!(r.session.step_is_on(0, 3 * per + 2), "the copy is the new last bar");
+    assert!(!r.session.step_is_on(0, per + 2), "bar 2 is as it was");
+    assert_eq!(r.session.message(), Some("Cloned bar 1 to the end as bar 4 (the loop is 4 bars)"));
+}
+
+/// A rig with a loop of `bars` bars where pad 0 has a step on step `b` of bar `b` only, so the bars can be told apart.
+fn marked_bars(bars: u16) -> Rig {
+    let mut r = rig(false);
+    r.session.clear_loop_strip().unwrap();
+    r.session.set_bars(bars).unwrap();
+    let per = r.session.project().loop_.steps_per_bar();
+    for b in 0..u32::from(bars) {
+        r.session.toggle_step(0, b * per + b).unwrap();
+    }
+    r
+}
+
+/// Which bar's mark each bar of the loop holds.
+fn bar_marks(r: &Rig) -> Vec<Option<u32>> {
+    let per = r.session.project().loop_.steps_per_bar();
+    (0..u32::from(r.session.bars())).map(|b| (0..per).find(|s| r.session.step_is_on(0, b * per + s))).collect()
+}
+
+#[test]
+fn bars_are_picked_one_at_a_time_or_stretched_into_a_section() {
+    let mut r = marked_bars(4);
+    assert_eq!(r.session.bar_section(), None);
+    assert!(r.session.pick_bar(1, false));
+    assert_eq!(r.session.bar_section(), Some((1, 1)));
+    assert!(r.session.pick_bar(3, true));
+    assert_eq!(r.session.bar_section(), Some((1, 3)));
+    assert!(r.session.message().unwrap().starts_with("Bars 2\u{2013}4 picked"));
+    assert!(r.session.pick_bar(0, true), "stretching goes from the bar picked first");
+    assert_eq!(r.session.bar_section(), Some((0, 2)));
+    assert!(r.session.bar_in_section(1) && !r.session.bar_in_section(2));
+    assert!(r.session.pick_bar(2, false));
+    assert_eq!(r.session.bar_section(), Some((2, 1)));
+    assert!(r.session.pick_bar(2, false), "the picked bar again lets go");
+    assert_eq!(r.session.bar_section(), None);
+    assert!(!r.session.pick_bar(4, false), "there is no bar 5");
+    r.session.pick_bar(3, false);
+    r.session.set_bars(2).unwrap();
+    assert_eq!(r.session.bar_section(), None, "a section past a shorter loop's end is gone");
+    assert!(r.session.move_bar_section(1).is_err(), "nothing picked");
+}
+
+#[test]
+fn a_section_moves_a_bar_at_a_time_and_stays_picked_and_undo_takes_it_back() {
+    let mut r = marked_bars(4);
+    let before = r.session.project().loop_.clone();
+    r.session.pick_bar(0, false);
+    r.session.pick_bar(1, true);
+    r.session.move_bar_section(1).unwrap();
+    assert_eq!(bar_marks(&r), vec![Some(2), Some(0), Some(1), Some(3)]);
+    assert_eq!(r.session.bar_section(), Some((1, 2)), "the section follows its bars");
+    assert_eq!(r.session.message(), Some("Moved bars 1\u{2013}2 to bars 2\u{2013}3"));
+    assert_eq!(r.session.undo_label(), Some("moving the bars"));
+    r.session.move_bar_section(5).unwrap();
+    assert_eq!(bar_marks(&r), vec![Some(2), Some(3), Some(0), Some(1)], "it stops at the end");
+    r.session.move_bar_section(1).unwrap();
+    assert!(r.session.message().unwrap().contains("cannot move later"));
+    assert_eq!(bar_marks(&r), vec![Some(2), Some(3), Some(0), Some(1)]);
+    assert!(r.session.undo());
+    assert!(r.session.undo());
+    assert_eq!(r.session.project().loop_, before);
+}
+
+#[test]
+fn a_deleted_section_shortens_the_loop_and_undo_brings_it_back() {
+    let mut r = marked_bars(4);
+    let before = r.session.project().loop_.clone();
+    r.session.pick_bar(1, false);
+    r.session.pick_bar(2, true);
+    r.session.delete_bar_section().unwrap();
+    assert_eq!(r.session.bars(), 2);
+    assert_eq!(bar_marks(&r), vec![Some(0), Some(3)]);
+    assert_eq!(r.session.bar_section(), None);
+    assert_eq!(r.session.message(), Some("Deleted bars 2\u{2013}3 (the loop is 2 bars)"));
+    assert_eq!(r.session.undo_label(), Some("deleting the bars"));
+    assert!(r.session.undo());
+    assert_eq!(r.session.project().loop_, before);
+    r.session.pick_bar(0, false);
+    r.session.pick_bar(3, true);
+    assert!(r.session.delete_bar_section().is_err(), "a loop keeps one bar");
+    assert_eq!(r.session.bars(), 4);
+}
+
+#[test]
+fn a_saved_section_lands_in_the_bank_and_loads_as_a_loop_of_its_bars() {
+    let mut r = marked_bars(4);
+    let before = r.session.project().loop_.clone();
+    let bank = r.session.bank().len();
+    r.session.pick_bar(2, false);
+    r.session.pick_bar(3, true);
+    let id = r.session.save_bar_section("").unwrap();
+    assert_eq!(r.session.bank().len(), bank + 1);
+    assert_eq!(r.session.project().loop_, before, "the strip is unchanged");
+    assert_eq!(r.session.message(), Some("Saved bars 3\u{2013}4 to the bank as \"Bars 3\u{2013}4\""));
+    assert_eq!(r.session.undo_label(), Some("saving the bars"));
+    let saved = r.session.bank().iter().find(|s| s.id == id).unwrap().clone();
+    assert_eq!(saved.beats, 8);
+    r.session.click_saved(id).unwrap();
+    assert_eq!(bar_marks(&r), vec![Some(2), Some(3)], "it loads as two bars");
+    assert!(r.session.undo());
+    assert!(r.session.undo());
+    assert_eq!(r.session.bank().len(), bank);
+}
+
+#[test]
+fn sections_are_hidden_while_a_pass_is_selected() {
+    let (mut r, _) = rig_with_selected_pass();
+    assert!(!r.session.pick_bar(0, false));
+    assert_eq!(r.session.bar_section(), None);
 }
 
 // ---- the loop bank and the arrangement (R2b) -----------------------------------------------------------------------------------

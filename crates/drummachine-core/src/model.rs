@@ -518,43 +518,6 @@ impl Project {
         Ok(())
     }
 
-    /// Clones bar `bar` (counting from 0) into a new bar right after it: the bars after it move one later and the loop grows by a
-    /// bar. Refused at [`Loop::MAX_BARS`] and on a loop that is not whole bars.
-    pub fn clone_bar(&mut self, bar: u16) -> Result<(), CoreError> {
-        let beats = self.loop_.beats;
-        if !beats.is_multiple_of(BEATS_PER_BAR) {
-            return Err(invalid(format!("the loop is {beats} beats, not whole bars: set Bars first")));
-        }
-        let bars = beats / BEATS_PER_BAR;
-        if bar >= bars {
-            return Err(invalid(format!("the loop has {bars} bars, no bar {}", bar + 1)));
-        }
-        if bars >= Loop::MAX_BARS {
-            return Err(invalid(format!("a loop has at most {} bars", Loop::MAX_BARS)));
-        }
-        Loop::check_shape(beats + BEATS_PER_BAR, self.loop_.subdivision)?;
-        let (start, end) = (u64::from(bar) * BAR_TICKS, u64::from(bar + 1) * BAR_TICKS);
-        let mut out = Vec::with_capacity(self.loop_.hits.len() * 2);
-        for h in &self.loop_.hits {
-            let mut c = *h;
-            if h.at >= end {
-                c.at += BAR_TICKS;
-                c.raw_at = h.raw_at.map(|r| r + BAR_TICKS);
-            }
-            out.push(c);
-            if h.at >= start && h.at < end {
-                let mut copy = *h;
-                copy.at += BAR_TICKS;
-                copy.raw_at = h.raw_at.map(|r| r + BAR_TICKS);
-                out.push(copy);
-            }
-        }
-        out.sort_by_key(|h| (h.at, h.key));
-        self.loop_.hits = out;
-        self.loop_.beats = beats + BEATS_PER_BAR;
-        Ok(())
-    }
-
     /// Sets the step resolution: the loop's steps per beat follow `grid` (1/8 is 8 steps a bar, 1/32 is 32), and so does the snap
     /// grid for recorded presses. A finer grid keeps every step where it is. A coarser one moves each loop step that is off the new
     /// grid to its nearest step (a tie goes to the later one, the loop end wraps to the start), and two steps of one pad that land

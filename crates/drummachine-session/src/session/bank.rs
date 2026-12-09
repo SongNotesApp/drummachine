@@ -313,7 +313,7 @@ impl Session {
         }
     }
 
-    fn saved_name(&self, id: SavedId) -> String {
+    pub(super) fn saved_name(&self, id: SavedId) -> String {
         self.project.saved(id).map(|s| s.name.clone()).unwrap_or_default()
     }
 }

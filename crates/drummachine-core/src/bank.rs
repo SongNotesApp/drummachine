@@ -303,7 +303,7 @@ pub fn shifted(h: &Hit, by: Tick) -> Hit {
     c
 }
 
-fn clean_name(name: &str) -> Option<String> {
+pub(crate) fn clean_name(name: &str) -> Option<String> {
     let t: String = name.trim().chars().take(MAX_NAME).collect();
     (!t.is_empty()).then_some(t)
 }
