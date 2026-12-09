@@ -333,6 +333,11 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       rowHeight: landscape && !tablet ? 26 : 34,
       onToggle: (p, s) => act(() => be.toggleStep(p, s)),
       onClone: (b) => act(() => be.cloneBar(b)),
+      onPickBar: (b, extend) => act(() => be.pickBar(b, extend: extend)),
+      onMoveSection: (by) => act(() => be.moveBarSection(by)),
+      onSaveSection: () => act(() => be.saveBarSection()),
+      onDeleteSection: () => act(() => be.deleteBarSection()),
+      onClearSection: () => act(() => be.clearBarSection()),
     );
     final timeline = TimelinePage(
       blocks: blocks,
@@ -609,6 +614,8 @@ bool sameSnapshot(Snapshot a, Snapshot b) =>
     a.readOnly == b.readOnly &&
     a.maxPads == b.maxPads &&
     a.stripPass == b.stripPass &&
+    a.sectionStart == b.sectionStart &&
+    a.sectionBars == b.sectionBars &&
     listEquals(a.pads, b.pads) &&
     listEquals(a.grid, b.grid);
 

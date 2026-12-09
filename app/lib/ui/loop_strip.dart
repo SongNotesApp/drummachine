@@ -6,6 +6,9 @@ import 'package:drummachine_app/backend.dart';
 /// The narrowest a step cell gets; a longer loop (more bars or finer steps) scrolls sideways inside the strip.
 const double minCell = 14;
 
+/// An off cell in a picked bar: a cobalt tint, the colour of the picked bar numbers.
+const Color kSectionCell = Color(0xFF183058);
+
 /// The step grid: a row per pad, a cell per step, a tap toggles it. The playhead is a line over the cells. Rows scroll when they do not
 /// fit, and steps scroll sideways when a long loop would make them too narrow. [rowHeight] is smaller in the thin landscape strip.
 class LoopStrip extends StatelessWidget {
@@ -14,14 +17,100 @@ class LoopStrip extends StatelessWidget {
     required this.snap,
     required this.onToggle,
     this.onClone,
+    this.onPickBar,
+    this.onMoveSection,
+    this.onSaveSection,
+    this.onDeleteSection,
+    this.onClearSection,
     this.rowHeight = 34,
   });
   final Snapshot snap;
   final void Function(int pad, int step) onToggle;
 
-  /// Clones a bar (from 0) into a new bar after it; the strip shows a clone button over each bar when set and the loop shows.
+  /// Clones a bar (from 0) onto the end of the loop; the strip shows a clone button over each bar when set and the loop shows.
   final void Function(int bar)? onClone;
+
+  /// A tap on a bar's number picks it as the section (or lets go of it); a long press stretches the section to it ([extend]).
+  final void Function(int bar, bool extend)? onPickBar;
+
+  /// What the bar shown over a picked section does: move it [by] bars, save it to the bank, delete it, let go of it.
+  final void Function(int by)? onMoveSection;
+  final VoidCallback? onSaveSection;
+  final VoidCallback? onDeleteSection;
+  final VoidCallback? onClearSection;
   final double rowHeight;
+
+  /// Whether bar [bar] (from 0) is in the picked section.
+  bool _picked(int bar) =>
+      snap.sectionBars > 0 &&
+      bar >= snap.sectionStart &&
+      bar < snap.sectionStart + snap.sectionBars;
+
+  /// The row over a picked section: its bars and what can be done with them.
+  Widget _sectionBar() {
+    final start = snap.sectionStart, count = snap.sectionBars;
+    final label = count == 1
+        ? 'Bar ${start + 1} picked'
+        : 'Bars ${start + 1}\u2013${start + count} picked';
+    Widget act(String key, IconData icon, String tip, VoidCallback? onTap) =>
+        Tooltip(
+          message: tip,
+          child: InkWell(
+            key: Key(key),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Icon(icon, size: 20, color: onTap == null ? kLine : kText),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              key: const Key('section-label'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: kCobalt),
+            ),
+          ),
+          act(
+            'section-earlier',
+            Icons.chevron_left,
+            'Move the picked bars one bar earlier',
+            start > 0 ? () => onMoveSection?.call(-1) : null,
+          ),
+          act(
+            'section-later',
+            Icons.chevron_right,
+            'Move the picked bars one bar later',
+            start + count < snap.bars ? () => onMoveSection?.call(1) : null,
+          ),
+          act(
+            'section-save',
+            Icons.bookmark_add_outlined,
+            'Save the picked bars to the bank as a loop of their own',
+            onSaveSection,
+          ),
+          act(
+            'section-delete',
+            Icons.delete_outline,
+            'Delete the picked bars (the loop gets shorter)',
+            count < snap.bars ? onDeleteSection : null,
+          ),
+          act(
+            'section-clear',
+            Icons.close,
+            'Let go of the picked bars',
+            onClearSection,
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +165,11 @@ class LoopStrip extends StatelessWidget {
                             3,
                           ),
                           decoration: BoxDecoration(
-                            color: snap.grid[p * steps + s] ? kLit : kSurface,
+                            color: snap.grid[p * steps + s]
+                                ? kLit
+                                : (perBar > 0 && _picked(s ~/ perBar)
+                                      ? kSectionCell
+                                      : kSurface),
                             borderRadius: BorderRadius.circular(3),
                           ),
                         ),
@@ -107,22 +200,56 @@ class LoopStrip extends StatelessWidget {
                       left: labelW + b * perBar * cell,
                       top: 0,
                       height: cloneH,
-                      child: Tooltip(
-                        message: full
-                            ? 'Clone bar ${b + 1}: the loop is at its 16 bars'
-                            : 'Clone bar ${b + 1}: a copy goes right after it',
-                        child: InkWell(
-                          key: Key('clone-bar-$b'),
-                          onTap: full ? null : () => onClone!(b),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Icon(
-                              Icons.copy_all,
-                              size: 16,
-                              color: full ? kLine : kTextDim,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (onPickBar != null)
+                            Tooltip(
+                              message:
+                                  'Bar ${b + 1}: tap to pick it, long-press to stretch the picked bars to it',
+                              child: InkWell(
+                                key: Key('pick-bar-$b'),
+                                onTap: () => onPickBar!(b, false),
+                                onLongPress: () => onPickBar!(b, true),
+                                child: Container(
+                                  margin: const EdgeInsets.only(left: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _picked(b) ? kCobalt : kSurface,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '${b + 1}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: _picked(b) ? kText : kTextDim,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Tooltip(
+                            message: full
+                                ? 'Clone bar ${b + 1}: the loop is at its 16 bars'
+                                : 'Clone bar ${b + 1}: a copy goes on the end',
+                            child: InkWell(
+                              key: Key('clone-bar-$b'),
+                              onTap: full ? null : () => onClone!(b),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                child: Icon(
+                                  Icons.copy_all,
+                                  size: 16,
+                                  color: full ? kLine : kTextDim,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                 if (snap.playhead >= 0)
@@ -154,7 +281,15 @@ class LoopStrip extends StatelessWidget {
         },
       ),
     );
-    if (snap.stripPass == 0) return strip;
+    if (snap.stripPass == 0) {
+      if (snap.sectionBars == 0 || onPickBar == null) return strip;
+      return Column(
+        children: [
+          _sectionBar(),
+          Expanded(child: strip),
+        ],
+      );
+    }
     // A selected pass: its hits; a tap on a cell toggles one in the pass.
     return Column(
       children: [

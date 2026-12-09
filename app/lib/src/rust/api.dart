@@ -199,9 +199,27 @@ void setParamChoice({
 /// The recorded passes in timeline order.
 List<PassBlock> timeline() => RustLib.instance.api.crateApiTimeline();
 
-/// Clones bar `bar` (from 0) of the loop into a new bar right after it (Bars grows by one, up to 16; undoable).
+/// Clones bar `bar` (from 0) of the loop onto the end as a new last bar (Bars grows by one, up to 16; undoable).
 void cloneBar({required int bar}) =>
     RustLib.instance.api.crateApiCloneBar(bar: bar);
+
+/// Picks bar `bar` (from 0) as the section, or lets go of it when it is the whole section; with `extend` the section stretches
+/// from the bar picked first to this one (a long press on the phone).
+void pickBar({required int bar, required bool extend}) =>
+    RustLib.instance.api.crateApiPickBar(bar: bar, extend: extend);
+
+/// Lets go of the picked section of bars.
+void clearBarSection() => RustLib.instance.api.crateApiClearBarSection();
+
+/// Moves the picked section `by` bars (negative is earlier), stopping at the ends; it stays picked (undoable).
+void moveBarSection({required int by}) =>
+    RustLib.instance.api.crateApiMoveBarSection(by: by);
+
+/// Saves the picked section to the bank as a loop of its own, named after its bars (undoable).
+void saveBarSection() => RustLib.instance.api.crateApiSaveBarSection();
+
+/// Deletes the picked section: later bars move up and the loop gets shorter, keeping one bar (undoable).
+void deleteBarSection() => RustLib.instance.api.crateApiDeleteBarSection();
 
 /// Selects a pass (it plays alone and the loop strip shows it and edits it); the selected one again, or None, clears it.
 void selectPass({int? id}) => RustLib.instance.api.crateApiSelectPass(id: id);
@@ -616,6 +634,10 @@ class Snapshot {
   /// The timeline number of the selected pass the loop strip shows (its hits are edited there); 0 when it shows the step loop.
   final int stripPass;
 
+  /// The section of bars picked on the strip: its first bar (from 0) and how many bars; `section_bars` is 0 when none is picked.
+  final int sectionStart;
+  final int sectionBars;
+
   const Snapshot({
     required this.bpm,
     required this.playing,
@@ -641,6 +663,8 @@ class Snapshot {
     required this.readOnly,
     required this.maxPads,
     required this.stripPass,
+    required this.sectionStart,
+    required this.sectionBars,
   });
 
   @override
@@ -668,7 +692,9 @@ class Snapshot {
       latencyMs.hashCode ^
       readOnly.hashCode ^
       maxPads.hashCode ^
-      stripPass.hashCode;
+      stripPass.hashCode ^
+      sectionStart.hashCode ^
+      sectionBars.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -698,5 +724,7 @@ class Snapshot {
           latencyMs == other.latencyMs &&
           readOnly == other.readOnly &&
           maxPads == other.maxPads &&
-          stripPass == other.stripPass;
+          stripPass == other.stripPass &&
+          sectionStart == other.sectionStart &&
+          sectionBars == other.sectionBars;
 }

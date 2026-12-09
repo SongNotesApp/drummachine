@@ -27,6 +27,8 @@ class FakeBackend implements DrumBackend {
   final Map<int, String> names = {};
   final List<PassBlock> passes = [];
   int stripPass = 0;
+  int sectionStart = 0;
+  int sectionBars = 0;
   final List<PluginInfo> chain = [
     PluginInfo(
       id: 'weirdnet.gain',
@@ -121,6 +123,8 @@ class FakeBackend implements DrumBackend {
     readOnly: '',
     maxPads: 64,
     stripPass: stripPass,
+    sectionStart: sectionStart,
+    sectionBars: sectionBars,
   );
 
   @override
@@ -179,6 +183,42 @@ class FakeBackend implements DrumBackend {
   void cloneBar(int bar) {
     calls.add('cloneBar $bar');
     if (bars < 16) bars++;
+  }
+
+  @override
+  void pickBar(int bar, {bool extend = false}) {
+    calls.add('pickBar $bar $extend');
+    if (extend && sectionBars > 0) {
+      final first = sectionStart;
+      sectionStart = bar < first ? bar : first;
+      sectionBars = (bar < first ? first - bar : bar - first) + 1;
+    } else if (sectionBars == 1 && sectionStart == bar) {
+      sectionBars = 0;
+    } else {
+      sectionStart = bar;
+      sectionBars = 1;
+    }
+  }
+
+  @override
+  void moveBarSection(int by) {
+    calls.add('moveBarSection $by');
+    sectionStart = (sectionStart + by).clamp(0, bars - sectionBars);
+  }
+
+  @override
+  void saveBarSection() => calls.add('saveBarSection');
+  @override
+  void deleteBarSection() {
+    calls.add('deleteBarSection');
+    bars -= sectionBars;
+    sectionBars = 0;
+  }
+
+  @override
+  void clearBarSection() {
+    calls.add('clearBarSection');
+    sectionBars = 0;
   }
 
   @override
@@ -728,6 +768,52 @@ void main() {
       be.stripPass = 1;
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.byKey(const Key('clone-bar-0')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'bar numbers pick a section that moves, saves to the bank and deletes',
+    (tester) async {
+      final be = await pump(tester);
+      be.bars = 3;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('section-label')), findsNothing);
+      await tester.tap(find.byKey(const Key('pick-bar-0')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'pickBar 0 false');
+      expect(find.text('Bar 1 picked'), findsOneWidget);
+      await tester.longPress(find.byKey(const Key('pick-bar-1')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'pickBar 1 true');
+      expect(find.text('Bars 1\u20132 picked'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('section-earlier')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        be.calls.last,
+        'pickBar 1 true',
+        reason: 'the section is at the start: Earlier is off',
+      );
+      await tester.tap(find.byKey(const Key('section-later')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'moveBarSection 1');
+      expect(find.text('Bars 2\u20133 picked'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('section-save')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'saveBarSection');
+      await tester.tap(find.byKey(const Key('section-delete')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'deleteBarSection');
+      expect(be.bars, 1);
+      expect(find.byKey(const Key('section-label')), findsNothing);
+      await tester.tap(find.byKey(const Key('pick-bar-0')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const Key('section-clear')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'clearBarSection');
+      expect(find.byKey(const Key('section-label')), findsNothing);
+      be.stripPass = 1;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('pick-bar-0')), findsNothing);
     },
   );
 

@@ -129,6 +129,28 @@ fn the_phone_panels_drive_the_session() {
     assert_eq!(snapshot().unwrap().bars, bars + 1);
     assert!(undo().unwrap());
     assert_eq!(snapshot().unwrap().bars, bars);
+    // A section of bars: pick bars 1-2 of a three-bar loop, move it later, save it, delete it; Undo takes each back.
+    nudge_bars(2).unwrap();
+    let bars = snapshot().unwrap().bars;
+    assert_eq!(bars, 3);
+    pick_bar(0, false).unwrap();
+    pick_bar(1, true).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.section_start, s.section_bars), (0, 2));
+    move_bar_section(1).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.section_start, s.section_bars, s.undo_label.as_str()), (1, 2, "moving the bars"));
+    save_bar_section().unwrap();
+    assert_eq!(snapshot().unwrap().undo_label, "saving the bars");
+    delete_bar_section().unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.bars, s.section_bars), (1, 0));
+    assert!(undo().unwrap() && undo().unwrap() && undo().unwrap());
+    assert_eq!(snapshot().unwrap().bars, 3);
+    pick_bar(2, false).unwrap();
+    clear_bar_section().unwrap();
+    assert_eq!(snapshot().unwrap().section_bars, 0);
+    nudge_bars(-2).unwrap();
     // Selecting a pass that does not exist leaves the strip on the step loop, and it still edits it.
     select_pass(Some(7)).unwrap();
     let s = snapshot().unwrap();

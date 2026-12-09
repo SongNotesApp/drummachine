@@ -59,6 +59,9 @@ pub struct Snapshot {
     pub max_pads: u32,
     /// The timeline number of the selected pass the loop strip shows (its hits are edited there); 0 when it shows the step loop.
     pub strip_pass: u32,
+    /// The section of bars picked on the strip: its first bar (from 0) and how many bars; `section_bars` is 0 when none is picked.
+    pub section_start: u32,
+    pub section_bars: u32,
 }
 
 /// A pad's settings, for the pad sheet.
@@ -181,6 +184,8 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
         read_only: s.read_only().unwrap_or("").to_string(),
         max_pads: MAX_KEYS as u32,
         strip_pass: s.selected_pass().and_then(|id| s.pass_number(id)).unwrap_or(0) as u32,
+        section_start: s.bar_section().map_or(0, |(start, _)| u32::from(start)),
+        section_bars: s.bar_section().map_or(0, |(_, count)| u32::from(count)),
     }
 }
 
@@ -637,11 +642,53 @@ pub fn timeline() -> Result<Vec<PassBlock>, String> {
     })
 }
 
-/// Clones bar `bar` (from 0) of the loop into a new bar right after it (Bars grows by one, up to 16; undoable).
+/// Clones bar `bar` (from 0) of the loop onto the end as a new last bar (Bars grows by one, up to 16; undoable).
 #[frb(sync)]
 pub fn clone_bar(bar: u32) -> Result<(), String> {
     host::call(move |h| {
         let r = h.session.clone_bar(bar.min(u32::from(u16::MAX)) as u16);
+        h.session.note(r);
+    })
+}
+
+/// Picks bar `bar` (from 0) as the section, or lets go of it when it is the whole section; with `extend` the section stretches
+/// from the bar picked first to this one (a long press on the phone).
+#[frb(sync)]
+pub fn pick_bar(bar: u32, extend: bool) -> Result<(), String> {
+    host::call(move |h| {
+        h.session.pick_bar(bar.min(u32::from(u16::MAX)) as u16, extend);
+    })
+}
+
+/// Lets go of the picked section of bars.
+#[frb(sync)]
+pub fn clear_bar_section() -> Result<(), String> {
+    host::call(|h| h.session.clear_bar_section())
+}
+
+/// Moves the picked section `by` bars (negative is earlier), stopping at the ends; it stays picked (undoable).
+#[frb(sync)]
+pub fn move_bar_section(by: i32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.move_bar_section(by);
+        h.session.note(r);
+    })
+}
+
+/// Saves the picked section to the bank as a loop of its own, named after its bars (undoable).
+#[frb(sync)]
+pub fn save_bar_section() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.save_bar_section("");
+        h.session.note(r);
+    })
+}
+
+/// Deletes the picked section: later bars move up and the loop gets shorter, keeping one bar (undoable).
+#[frb(sync)]
+pub fn delete_bar_section() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.delete_bar_section();
         h.session.note(r);
     })
 }

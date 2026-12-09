@@ -29,8 +29,23 @@ abstract class DrumBackend {
   bool setBpmText(String text);
   void toggleStep(int pad, int step);
 
-  /// Clones bar [bar] (from 0) into a new bar right after it (Bars grows by one, up to 16; undoable).
+  /// Clones bar [bar] (from 0) onto the end as a new last bar (Bars grows by one, up to 16; undoable).
   void cloneBar(int bar);
+
+  /// Picks bar [bar] (from 0) as the section, or lets go of it; with [extend] the section stretches to it from the bar picked first.
+  void pickBar(int bar, {bool extend = false});
+
+  /// Moves the picked section [by] bars (negative is earlier); it stays picked (undoable).
+  void moveBarSection(int by);
+
+  /// Saves the picked section to the bank as a loop of its own (undoable).
+  void saveBarSection();
+
+  /// Deletes the picked section; later bars move up (undoable).
+  void deleteBarSection();
+
+  /// Lets go of the picked section.
+  void clearBarSection();
   void toggleGate(int pad);
   void toggleFollow(int pad);
 
@@ -150,6 +165,17 @@ class RustBackend implements DrumBackend {
   void toggleStep(int pad, int step) => api.toggleStep(pad: pad, step: step);
   @override
   void cloneBar(int bar) => api.cloneBar(bar: bar);
+  @override
+  void pickBar(int bar, {bool extend = false}) =>
+      api.pickBar(bar: bar, extend: extend);
+  @override
+  void moveBarSection(int by) => api.moveBarSection(by: by);
+  @override
+  void saveBarSection() => api.saveBarSection();
+  @override
+  void deleteBarSection() => api.deleteBarSection();
+  @override
+  void clearBarSection() => api.clearBarSection();
   @override
   void toggleGate(int pad) => api.toggleGate(pad: pad);
   @override
