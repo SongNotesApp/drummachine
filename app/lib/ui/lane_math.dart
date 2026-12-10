@@ -4,10 +4,10 @@ library;
 /// Ticks in a bar (960 a beat, four beats): the unit clips start and end in, on the Rust side too.
 const int kBarTicks = 3840;
 
-/// Which way two fingers zoom the arrangement lane. Michael asked for it this way round, which is the opposite of most apps:
-/// fingers moving TOGETHER (a pinch) zoom IN, fingers moving APART (a spread) zoom OUT. Set this to false for the usual way
-/// (spread zooms in, pinch zooms out); nothing else needs to change.
-const bool kPinchZoomsIn = true;
+/// Which way two fingers zoom the arrangement lane. false (as shipped, Michael's correction of 2026-12-10) is the usual phone way:
+/// fingers moving APART (a spread) zoom IN, fingers moving TOGETHER (a pinch) zoom OUT. Set this to true for the other way round
+/// (pinch zooms in, spread zooms out); nothing else needs to change.
+const bool kPinchZoomsIn = false;
 
 /// How far the lane zooms out and in (1 is 44 px a bar). At 64 a 1/64 step is as wide as a bar is at 1.
 const double kLaneZoomMin = 0.5;

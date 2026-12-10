@@ -1121,7 +1121,7 @@ void main() {
       test(
         'the two-finger zoom factor follows the flag and stays in range',
         () {
-          // fingers moving together (scale below 1): in, as asked, unless the flag is flipped
+          // fingers moving together (scale below 1) zoom in only when the flag says so; as shipped a spread (scale above 1) zooms in
           expect(laneZoomFactor(0.5, pinchZoomsIn: true), 2);
           expect(laneZoomFactor(2, pinchZoomsIn: true), 0.5);
           expect(laneZoomFactor(0.5, pinchZoomsIn: false), 0.5);
@@ -1131,10 +1131,12 @@ void main() {
           expect(clampLaneZoom(1000), kLaneZoomMax);
           expect(clampLaneZoom(0.001), kLaneZoomMin);
           expect(kLaneZoomMax, greaterThanOrEqualTo(64));
+          expect(laneZoomFactor(2), 2, reason: 'as shipped a spread zooms in');
+          expect(laneZoomFactor(0.5), 0.5, reason: 'and a pinch zooms out');
           expect(
             kPinchZoomsIn,
-            isTrue,
-            reason: 'shipped the way Michael asked: pinch zooms in, spread out',
+            isFalse,
+            reason: 'Michael corrected it: spread zooms in, pinch zooms out',
           );
         },
       );
@@ -1154,7 +1156,7 @@ void main() {
         expect(positionText(2 * 3840 + 320), 'bar 3 + 1/12 of a bar');
       });
 
-      testWidgets('a pinch zooms the lane in and a spread zooms it out', (
+      testWidgets('a spread zooms the lane in and a pinch zooms it out', (
         tester,
       ) async {
         await laneWith(tester, [bar]);
@@ -1162,26 +1164,22 @@ void main() {
           find.byKey(const Key('arrangement-scroll')),
         );
         final w0 = clipWidth(tester, 0);
-        await twoFingers(tester, centre, 200, 100); // together: a pinch
+        await twoFingers(tester, centre, 100, 200); // apart: a spread
         final w1 = clipWidth(tester, 0);
         expect(
-          w1 > w0,
-          kPinchZoomsIn,
-          reason: 'a pinch zooms in (the clip grows) as asked',
+          w1,
+          greaterThan(w0),
+          reason: 'a spread zooms in (the clip grows)',
         );
         expect(
           (w1 + 3) / (w0 + 3),
           closeTo(2, 0.05),
-          reason: 'halving the distance doubles the zoom',
+          reason: 'doubling the distance doubles the zoom',
         );
-        await twoFingers(tester, centre, 100, 400); // apart: a spread
+        await twoFingers(tester, centre, 160, 40); // together: a pinch
         final w2 = clipWidth(tester, 0);
-        expect(
-          w2 < w1,
-          kPinchZoomsIn,
-          reason: 'a spread zooms out, the other way',
-        );
-        expect(w2, lessThan(w0), reason: 'four times the distance, a quarter');
+        expect(w2, lessThan(w1), reason: 'a pinch zooms out, the other way');
+        expect(w2, lessThan(w0), reason: 'a quarter of the distance, a quarter');
       });
 
       testWidgets('the zoom is kept within its range', (tester) async {
@@ -1189,16 +1187,16 @@ void main() {
         final centre = tester.getCenter(
           find.byKey(const Key('arrangement-scroll')),
         );
-        await twoFingers(tester, centre, 160, 8); // 20 times
-        await twoFingers(tester, centre, 160, 8); // and again: past 64 times
+        await twoFingers(tester, centre, 8, 160); // spread: 20 times in
+        await twoFingers(tester, centre, 8, 160); // and again: past 64 times
         expect(
           (clipWidth(tester, 0) + 3) / 44,
           closeTo(kLaneZoomMax, 0.5),
           reason: 'at the most, 64 times',
         );
-        await twoFingers(tester, centre, 8, 160);
-        await twoFingers(tester, centre, 8, 160);
-        await twoFingers(tester, centre, 8, 160);
+        await twoFingers(tester, centre, 160, 8); // pinches zoom out
+        await twoFingers(tester, centre, 160, 8);
+        await twoFingers(tester, centre, 160, 8);
         expect(
           (clipWidth(tester, 0) + 3) / 44,
           closeTo(kLaneZoomMin, 0.01),
@@ -1228,7 +1226,7 @@ void main() {
         final focal = Offset(view.left + 150, view.center.dy);
         final before = tester.getTopLeft(find.byKey(const Key('clip-1'))).dx;
         final w0 = clipWidth(tester, 1);
-        await twoFingers(tester, focal, 120, 60);
+        await twoFingers(tester, focal, 60, 120); // a spread
         final after = tester.getTopLeft(find.byKey(const Key('clip-1'))).dx;
         final z = (clipWidth(tester, 1) + 3) / (w0 + 3);
         expect(z, closeTo(2, 0.1));
