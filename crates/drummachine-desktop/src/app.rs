@@ -134,6 +134,8 @@ pub struct DrumMachine {
     status: SharedString,
     latency_log: bool,
     bar_pressed: bool,
+    /// A drag over the bar header picking beats: the beat it began on and the last beat it reached.
+    beat_drag: Option<(u16, u16)>,
     /// A drag of the loop strip's bottom edge: the pointer y and the rows height where it began.
     strip_drag: Option<(f32, f32)>,
     panel: Option<Panel>,
@@ -195,6 +197,7 @@ fn grid_name(g: Grid) -> &'static str {
         Grid::Eighth => "1/8",
         Grid::Sixteenth => "1/16",
         Grid::ThirtySecond => "1/32",
+        Grid::SixtyFourth => "1/64",
         Grid::EighthTriplet => "1/8T",
         Grid::SixteenthTriplet => "1/16T",
     }
@@ -210,6 +213,7 @@ impl DrumMachine {
             status: status.into(),
             latency_log,
             bar_pressed: false,
+            beat_drag: None,
             strip_drag: None,
             panel: None,
             menu: None,
@@ -1388,10 +1392,12 @@ impl DrumMachine {
                 let on = s.strip_is_on(i, step);
                 let ghosted = ghost && s.compare_lit(i, step, loop_.subdivision);
                 let beat = step / per_beat;
-                let picked = selected.is_none() && s.bar_in_section(u16::try_from(step / per_bar.max(1)).unwrap_or(u16::MAX));
+                let picked = selected.is_none()
+                    && (s.bar_in_section(u16::try_from(step / per_bar.max(1)).unwrap_or(u16::MAX))
+                        || s.beat_in_section(u16::try_from(beat).unwrap_or(u16::MAX)));
                 cells = cells.child(
                     div()
-                        .id(("step", i * 1000 + step as usize))
+                        .id(("step", i * 4096 + step as usize))
                         .flex_1()
                         .min_w(px(3.0))
                         .h(px(14.0))
@@ -1566,17 +1572,62 @@ impl DrumMachine {
             };
             let picked = self.session.bar_in_section(bar as u16);
             let pick_tip: SharedString = format!(
-                "Bar {}: click to pick it, Shift+click to stretch the picked section to it. Picked bars can be moved, saved to the bank or deleted",
+                "Bar {}: click to pick it, Shift+click to stretch the picked section to it. Picked bars can be moved, saved to the bank or deleted. Drag over the header to pick beats for a shorter loop",
                 bar + 1
             )
             .into();
+            let per_bar_beats = u32::from(drummachine_core::BEATS_PER_BAR);
+            let mut beats_under = div().absolute().top_0().bottom_0().left_0().right_0().flex().flex_row();
+            for k in 0..per_bar_beats {
+                let beat = (bar * per_bar_beats + k) as u16;
+                let lit = self.session.beat_in_section(beat);
+                beats_under = beats_under.child(
+                    div()
+                        .id(("pick-beat", beat as usize))
+                        .flex_1()
+                        .h_full()
+                        .rounded_sm()
+                        .when(lit, |d| d.bg(rgb(SECTION_BG_ALT)))
+                        .when(!lit && k > 0, |d| d.border_l_1().border_color(rgb(STEP_OFF)))
+                        .cursor(CursorStyle::Crosshair)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                let anchor = match (ev.modifiers.shift, this.session.beat_section()) {
+                                    (true, Some((start, _))) => start,
+                                    _ => beat,
+                                };
+                                this.beat_drag = Some((anchor, beat));
+                                this.session.pick_beats(anchor, beat);
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                            if ev.pressed_button != Some(MouseButton::Left) {
+                                return;
+                            }
+                            if let Some((anchor, last)) = this.beat_drag
+                                && last != beat
+                            {
+                                this.beat_drag = Some((anchor, beat));
+                                this.session.pick_beats(anchor, beat);
+                                cx.notify();
+                            }
+                        })),
+                );
+            }
             row = row.child(
                 div()
                     .flex_1()
+                    .relative()
+                    .h(px(16.0))
                     .flex()
                     .flex_row()
+                    .items_center()
                     .gap(px(2.0))
                     .when(bar > 0, |d| d.ml(px(3.0)))
+                    .child(beats_under)
                     .child(
                         div()
                             .id(("pick-bar", bar as usize))
@@ -1635,7 +1686,22 @@ impl DrumMachine {
     /// What can be done with the picked section of bars, under the strip's controls: move it a bar earlier or later, save it to the
     /// bank as a loop of its own, delete it, or let go of it. None when no bars are picked.
     fn section_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (start, count) = self.session.bar_section()?;
+        if let Some((start, count)) = self.session.beat_section() {
+            return Some(self.beat_section_row(start, count, cx));
+        }
+        let Some((start, count)) = self.session.bar_section() else {
+            // Nothing picked: a hint in the same place, so the strip does not jump when a pick starts (a drag over the header
+            // would otherwise slide away from under the pointer). Only where bars can be picked: the step loop in whole bars.
+            let whole = self.session.selected_pass().is_none() && self.session.project().loop_.beats.is_multiple_of(drummachine_core::BEATS_PER_BAR);
+            return whole.then(|| {
+                div().flex().flex_row().items_center().h(px(22.0)).mt_1().child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(DIM))
+                        .child("Click a bar number to pick bars (Shift+click stretches), or drag over the header to pick beats for a shorter loop"),
+                )
+            });
+        };
         let bars = self.session.bars();
         let text = if count == 1 { format!("Bar {} picked", start + 1) } else { format!("Bars {}\u{2013}{} picked", start + 1, start + count) };
         let tip = |t: &'static str| move |_: &mut Window, cx: &mut App| cx.new(|_| Tip(t.into())).into();
@@ -1644,6 +1710,7 @@ impl DrumMachine {
                 .flex()
                 .flex_row()
                 .items_center()
+                .h(px(22.0))
                 .gap_1()
                 .mt_1()
                 .child(div().text_xs().text_color(rgb(BUTTON_ON)).child(text))
@@ -1689,6 +1756,34 @@ impl DrumMachine {
                         .tooltip(tip("Let go of the picked bars")),
                 ),
         )
+    }
+
+    /// What can be done with beats picked by dragging over the bar header: save them to the bank as a shorter loop, or let go.
+    fn beat_section_row(&self, start: u16, count: u16, cx: &mut Context<Self>) -> Div {
+        let text = format!("{} picked \u{00B7} {count} beat{}", drummachine_core::bars::beats_text(start, count), if count == 1 { "" } else { "s" });
+        let tip = |t: &'static str| move |_: &mut Window, cx: &mut App| cx.new(|_| Tip(t.into())).into();
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .h(px(22.0))
+            .gap_1()
+            .mt_1()
+            .child(div().text_xs().text_color(rgb(BUTTON_ON)).child(text))
+            .child(div().w(px(8.0)))
+            .child(
+                self.button("beats-save", "Save to bank", false, BUTTON_ON, cx, |t, _| {
+                    let r = t.session.save_beat_section("");
+                    t.session.note(r);
+                })
+                .text_xs()
+                .tooltip(tip("Save the picked beats to the loop bank as a shorter loop of their own; the strip stays as it is")),
+            )
+            .child(
+                self.button("beats-clear", "\u{00D7}", false, BUTTON_ON, cx, |t, _| t.session.clear_bar_section())
+                    .text_xs()
+                    .tooltip(tip("Let go of the picked beats")),
+            )
     }
 
     /// The tempo: click the number to type one (Enter applies, Escape cancels).
@@ -2310,6 +2405,7 @@ impl Render for DrumMachine {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
                     this.scroll_drag = None;
+                    this.beat_drag = None;
                     if this.strip_drag.take().is_some() {
                         this.session.finish_loop_strip_resize();
                     }

@@ -2,6 +2,14 @@
 
 Running notes, newest first.
 
+## 2026-12-10: 1/64 steps, and shorter loops from picked beats
+
+- Ask (m3talsmith): "Where we have the timestamp add 1/64"; save a run of steps shorter than a bar (a beat) to the bank as its own loop. Worked on a fresh clone on the agent's box while the dev box was offline.
+- 1/64: `Grid::SixtyFourth` (16 steps a beat, 60 ticks a step) in `Grid::ALL`, so it is in the Snap menu, the loop strip's and the arrangement's Steps per bar (`Arrangement::DIVISIONS` has 64), and the phone's resolution list. Playback, snapping, recording, export and the bar edits work on 60-tick steps; the bar limit stays 16 (1024 steps a loop). The desktop strip keeps its 10 px minimum cell and scrolls sideways; step element ids are now `pad * 4096 + step` (1000 collided past 999 steps). Compatibility: older files open unchanged; a project saved with 1/64 picked is not readable by builds before this one (serde enum variant).
+- Short loops: `Project::save_beats(start, count, name)` saves any run of whole beats (any loop length) as a saved loop that many beats long, named "Bar 2 beat 3", "Bar 2 beats 1–2" or "Bars 1.3–2.2" (whole bars keep "Bars 2–3"); `save_bars` now goes through it. A saved loop is whole beats by format (`beats: u16`), so picks are whole beats, not single steps. Short loops already play, load, loop, arrange (clip length is its ticks; the arrangement still plays whole bars) and export; a test renders a one-beat loop on the strip and twice on the arrangement.
+- Picking beats: `Session::pick_beats(from, to)` (a single picked beat again lets go), `beat_section`, `save_beat_section` ("saving the beats" for Undo). Beats and bars take each other's place. Desktop: drag over the bar header (the row with the bar numbers and ⧉; Shift+drag stretches) tints the beats and the cells; the row above the strip then reads "Bar 2 beats 2–3 picked · 2 beats" with Save to bank and ×. That row is now always there (a hint when nothing is picked), so the strip no longer jumps when a pick starts.
+- Checked: core tests (quantize 1/64, resolution list, bar edits at 1/64 and the limit, `save_beats` names and ranges, one-beat render and arrangement), session tests (1/64 strip and a recorded press on the 1/64 grid, beat picking and saving with Undo), fmt, clippy `-D warnings`, workspace tests (`follow_net` failed once under load, passed 3 of 3 alone), `DRIVER=drive-bars.sh` 15 of 15 in the virtual X server on the box (coordinates updated for the always-there row).
+
 ## 2026-12-08: bars: clones go on the end, sections move, save and delete
 
 - Ask (m3talsmith): "Duplicating a bar should put it at the end of the bars", reposition bar sections, "save section of bars as a saved bar", delete sections of bars.
