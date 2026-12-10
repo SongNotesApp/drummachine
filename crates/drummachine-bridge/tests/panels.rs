@@ -32,7 +32,7 @@ fn the_phone_panels_drive_the_session() {
     assert_eq!(snapshot().unwrap().bars, 1);
 
     // Steps per bar.
-    assert_eq!(resolutions(), ["1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T"]);
+    assert_eq!(resolutions(), ["1/4", "1/8", "1/16", "1/32", "1/64", "1/8T", "1/16T"]);
     set_resolution("1/8T".into()).unwrap();
     let s = snapshot().unwrap();
     assert_eq!((s.resolution.as_str(), s.steps), ("1/8T", 12));

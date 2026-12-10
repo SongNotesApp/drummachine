@@ -41,6 +41,7 @@ impl Session {
             return false;
         }
         let current = self.bar_section();
+        self.beat_pick = None;
         self.bar_pick = match (extend, current, self.bar_pick) {
             (true, Some(_), Some((anchor, _))) => Some((anchor, bar)),
             (false, Some((start, 1)), _) if start == bar => None,
@@ -58,9 +59,62 @@ impl Session {
         true
     }
 
-    /// Lets go of the picked section.
+    /// Lets go of the picked section (bars or beats).
     pub fn clear_bar_section(&mut self) {
         self.bar_pick = None;
+        self.beat_pick = None;
+    }
+
+    /// The picked run of beats as its first beat (from 0, through the loop) and how many beats, when one fits the step loop.
+    pub fn beat_section(&self) -> Option<(u16, u16)> {
+        if self.selected_pass().is_some() {
+            return None;
+        }
+        let (a, b) = self.beat_pick?;
+        let (start, end) = (a.min(b), a.max(b));
+        (end < self.project.loop_.beats).then_some((start, end - start + 1))
+    }
+
+    /// Whether beat `beat` (from 0, through the loop) is in the picked run of beats.
+    pub fn beat_in_section(&self, beat: u16) -> bool {
+        self.beat_section().is_some_and(|(start, count)| beat >= start && beat < start + count)
+    }
+
+    /// Picks the beats from `from` to `to` (from 0, either order, through the loop): a drag over the bar header, or a long-press drag
+    /// on the phone. Picking the one picked beat again lets go of it. Takes the place of a picked run of bars.
+    pub fn pick_beats(&mut self, from: u16, to: u16) -> bool {
+        if self.selected_pass().is_some() {
+            self.message = Some("Pick beats of the step loop: with a pass selected the strip shows the pass".into());
+            return false;
+        }
+        let beats = self.project.loop_.beats;
+        if from.max(to) >= beats {
+            self.message = Some(format!("The loop has {beats} beats"));
+            return false;
+        }
+        self.bar_pick = None;
+        self.beat_pick = if from == to && self.beat_section() == Some((from, 1)) { None } else { Some((from, to)) };
+        self.message = Some(match self.beat_section() {
+            Some((start, count)) => format!(
+                "{} picked ({count} beat{}): save to the bank as a shorter loop",
+                drummachine_core::bars::beats_text(start, count),
+                if count == 1 { "" } else { "s" }
+            ),
+            None => "No beats picked".into(),
+        });
+        true
+    }
+
+    /// Saves the picked run of beats to the bank as a shorter loop of its own, named `name` (or after its place when empty). Undoable.
+    pub fn save_beat_section(&mut self, name: &str) -> Result<SavedId, CoreError> {
+        let (start, count) =
+            self.beat_section().ok_or_else(|| CoreError::Invalid("pick beats first: drag over the bar header above the loop strip".into()))?;
+        let id = self.edit("saving the beats", |s| s.project.save_beats(start, count, name))?;
+        let name = self.saved_name(id);
+        let place = drummachine_core::bars::beats_text(start, count);
+        let place = format!("{}{}", place[..1].to_lowercase(), &place[1..]);
+        self.message = Some(format!("Saved {place} to the bank as \"{name}\""));
+        Ok(id)
     }
 
     /// Clones bar `bar` (from 0) onto the end of the loop, so the loop grows by one bar (up to 16). Undoable.

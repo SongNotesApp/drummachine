@@ -1,4 +1,5 @@
-//! Bars of the loop strip: cloning a bar onto the end, and sections (a run of whole bars) moved, saved to the bank or deleted.
+//! Bars of the loop strip: cloning a bar onto the end, and sections (a run of whole bars) moved, saved to the bank or deleted; any run
+//! of whole beats saves to the bank as a shorter loop.
 //!
 //! Only the step loop changes. Its hits are stored in ticks, so a bar's hits travel with it by whole bars (their recorded `raw_at` and
 //! gate lengths with them) and stay on the same steps of the grid. Recorded passes, the timeline, pads, sounds and the tempo are not
@@ -7,11 +8,24 @@
 use crate::bank::{MAX_SAVED, SavedId, SavedLoop, clean_name};
 use crate::error::{CoreError, invalid};
 use crate::model::{BAR_TICKS, BEATS_PER_BAR, Hit, Loop, Project};
-use crate::time::Tick;
+use crate::time::{TICKS_PER_BEAT, Tick};
 
 /// Bars as a range for messages and names: "bar 3" or "bars 2-4" (an en dash).
 pub fn bars_text(start: u16, count: u16) -> String {
     if count <= 1 { format!("bar {}", start + 1) } else { format!("bars {}\u{2013}{}", start + 1, start + count) }
+}
+
+/// Beats as a place in the loop, bar by bar: "Bar 2 beat 3", "Bar 2 beats 1–2", or across bars "Bars 2.3–3.2" (bar.beat, from 1).
+pub fn beats_text(start: u16, count: u16) -> String {
+    let at = |b: u16| (b / BEATS_PER_BAR + 1, b % BEATS_PER_BAR + 1);
+    let ((b0, k0), (b1, k1)) = (at(start), at(start + count.max(1) - 1));
+    if count <= 1 {
+        format!("Bar {b0} beat {k0}")
+    } else if b0 == b1 {
+        format!("Bar {b0} beats {k0}\u{2013}{k1}")
+    } else {
+        format!("Bars {b0}.{k0}\u{2013}{b1}.{k1}")
+    }
 }
 
 /// `h` moved by `by` ticks, its recorded time with it (never before the start).
@@ -110,22 +124,50 @@ impl Project {
     /// bar, named `name` (or "Bars 2–3" when empty, made unique). The loop strip is unchanged. Returns the saved loop's id.
     pub fn save_bars(&mut self, start: u16, count: u16, name: &str) -> Result<SavedId, CoreError> {
         self.section_bars(start, count)?;
+        let mut base = bars_text(start, count);
+        base.replace_range(..1, &base[..1].to_uppercase());
+        self.save_span(start * BEATS_PER_BAR, count * BEATS_PER_BAR, name, base)
+    }
+
+    /// Saves the `count` beats from beat `start` (from 0, counted through the loop) to the bank as a shorter loop of its own: `count`
+    /// beats long (one beat at least, so a single beat or half a bar works) with the loop's steps per beat, named `name` (or after
+    /// its beats, "Bar 2 beats 1–2", when empty, made unique). Any loop length works, whole bars or not. The strip is unchanged.
+    pub fn save_beats(&mut self, start: u16, count: u16, name: &str) -> Result<SavedId, CoreError> {
+        let beats = self.loop_.beats;
+        if count == 0 {
+            return Err(invalid("a section has at least one beat"));
+        }
+        if u32::from(start) + u32::from(count) > u32::from(beats) {
+            return Err(invalid(format!("the loop has {beats} beats, no {}", beats_text(start, count))));
+        }
+        let base = if start.is_multiple_of(BEATS_PER_BAR) && count.is_multiple_of(BEATS_PER_BAR) {
+            let mut t = bars_text(start / BEATS_PER_BAR, count / BEATS_PER_BAR);
+            t.replace_range(..1, &t[..1].to_uppercase());
+            t
+        } else {
+            beats_text(start, count)
+        };
+        self.save_span(start, count, name, base)
+    }
+
+    /// Saves `count` beats from beat `start` (checked) to the bank under `name`, or `base` made unique.
+    fn save_span(&mut self, start: u16, count: u16, name: &str, base: String) -> Result<SavedId, CoreError> {
         if self.bank.len() >= MAX_SAVED {
             return Err(invalid(format!("the bank holds at most {MAX_SAVED} loops")));
         }
+        Loop::check_shape(count, self.loop_.subdivision)?;
         let id = SavedId(self.bank.iter().map(|s| s.id.0 + 1).max().unwrap_or(1));
         let name = clean_name(name).unwrap_or_else(|| {
-            let mut base = bars_text(start, count);
-            base.replace_range(..1, &base[..1].to_uppercase());
             (1..)
                 .map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") })
                 .find(|n| !self.bank.iter().any(|s| &s.name == n))
                 .expect("a free name")
         });
-        let by = -(i64::from(start) * BAR_TICKS as i64);
-        let end = start + count;
-        let hits = self.loop_.hits.iter().filter(|h| (start..end).contains(&bar_of(h))).map(|h| moved(h, by)).collect();
-        self.bank.push(SavedLoop { id, name, beats: count * BEATS_PER_BAR, subdivision: self.loop_.subdivision, hits });
+        let beat = u64::from(TICKS_PER_BEAT);
+        let (from, to) = (u64::from(start) * beat, u64::from(start + count) * beat);
+        let by = -i64::try_from(from).unwrap_or(i64::MAX);
+        let hits = self.loop_.hits.iter().filter(|h| h.at >= from && h.at < to).map(|h| moved(h, by)).collect();
+        self.bank.push(SavedLoop { id, name, beats: count, subdivision: self.loop_.subdivision, hits });
         Ok(id)
     }
 }

@@ -103,6 +103,8 @@ pub struct Session {
     selected: Option<drummachine_core::model::PassId>,
     /// The section of bars picked on the loop strip, as the bar clicked first and the bar it was stretched to (from 0). See `bars`.
     bar_pick: Option<(u16, u16)>,
+    /// A run of beats picked by dragging over the bar header (from 0, through the loop): the beat the drag began on and where it is.
+    beat_pick: Option<(u16, u16)>,
     /// A saved loop clicked in too late for the recording in progress: it starts the next one (R2b).
     pending_saved: Option<drummachine_core::bank::SavedId>,
     /// Pads held on by audition (a plugin is being edited), a pad waiting for a retrigger and when the last one went out.
@@ -175,6 +177,7 @@ impl Session {
             view: View::Loop,
             selected: None,
             bar_pick: None,
+            beat_pick: None,
             pending_saved: None,
             auditioning: BTreeSet::new(),
             retrigger_pad: None,

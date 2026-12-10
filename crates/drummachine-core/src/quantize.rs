@@ -10,13 +10,16 @@ pub enum Grid {
     Eighth,
     Sixteenth,
     ThirtySecond,
+    /// 1/64: 16 steps a beat, 64 a bar (added 2026-12-10; older builds cannot read a project set to it).
+    SixtyFourth,
     EighthTriplet,
     SixteenthTriplet,
 }
 
 impl Grid {
     /// Every grid, coarsest first: the order the step resolution is offered in.
-    pub const ALL: [Grid; 6] = [Grid::Quarter, Grid::Eighth, Grid::Sixteenth, Grid::ThirtySecond, Grid::EighthTriplet, Grid::SixteenthTriplet];
+    pub const ALL: [Grid; 7] =
+        [Grid::Quarter, Grid::Eighth, Grid::Sixteenth, Grid::ThirtySecond, Grid::SixtyFourth, Grid::EighthTriplet, Grid::SixteenthTriplet];
 
     /// Steps in one beat (a quarter note) at this grid: 1/8 is 2, 1/16 is 4, 1/8T is 3.
     pub fn steps_per_beat(self) -> u8 {
@@ -28,13 +31,14 @@ impl Grid {
         Grid::ALL.into_iter().find(|g| g.steps_per_beat() == n)
     }
 
-    /// The usual name: "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T".
+    /// The usual name: "1/4", "1/8", "1/16", "1/32", "1/64", "1/8T", "1/16T".
     pub fn name(self) -> &'static str {
         match self {
             Grid::Quarter => "1/4",
             Grid::Eighth => "1/8",
             Grid::Sixteenth => "1/16",
             Grid::ThirtySecond => "1/32",
+            Grid::SixtyFourth => "1/64",
             Grid::EighthTriplet => "1/8T",
             Grid::SixteenthTriplet => "1/16T",
         }
@@ -48,6 +52,7 @@ impl Grid {
             Grid::Eighth => beat / 2,
             Grid::Sixteenth => beat / 4,
             Grid::ThirtySecond => beat / 8,
+            Grid::SixtyFourth => beat / 16,
             Grid::EighthTriplet => beat / 3,
             Grid::SixteenthTriplet => beat / 6,
         }
@@ -169,11 +174,23 @@ mod tests {
             (Grid::Eighth, 2),
             (Grid::Sixteenth, 4),
             (Grid::ThirtySecond, 8),
+            (Grid::SixtyFourth, 16),
             (Grid::EighthTriplet, 3),
             (Grid::SixteenthTriplet, 6),
         ] {
             assert_eq!(g.ticks() * n, 960, "{g:?}");
         }
+    }
+
+    #[test]
+    fn sixty_fourths_snap_to_sixty_ticks() {
+        let g = q(Grid::SixtyFourth, 1.0);
+        assert_eq!(Grid::SixtyFourth.steps_per_beat(), 16);
+        assert_eq!(Grid::from_steps_per_beat(16), Some(Grid::SixtyFourth));
+        assert_eq!(snap(89, &g, LOOP).tick, 60);
+        assert_eq!(snap(90, &g, LOOP).tick, 120, "a tie goes later");
+        assert_eq!(snap(3_810, &g, LOOP), Snapped { tick: 0, wrapped: true });
+        assert_eq!(snap(3_809, &g, LOOP).tick, 3_780);
     }
 
     #[test]

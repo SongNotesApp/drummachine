@@ -229,3 +229,31 @@ fn steps_at_every_resolution_render_on_their_exact_frames() {
         assert_eq!(first_sound_frame(&w) as u64, Tempo::new(120.0).unwrap().tick_to_frame(at, common::RATE), "{}", grid.name());
     }
 }
+
+#[test]
+fn a_one_beat_saved_loop_plays_loops_arranges_and_exports_at_its_own_length() {
+    let (mut p, store) = single_hit(120.0, 0);
+    p.loop_.hits.clear();
+    p.set_loop_bars(2).unwrap();
+    p.loop_.hits.push(Hit::new(KeyId(0), 4 * 960 + 960 + 240)); // bar 2, beat 2, its second 1/16
+    let id = p.save_beats(5, 1, "").unwrap();
+    let s = p.saved(id).unwrap().clone();
+    assert_eq!((s.name.as_str(), s.beats, s.hits[0].at), ("Bar 2 beat 2", 1, 240));
+    // loaded onto the strip it is a one-beat loop; two repeats sound twice, a beat apart
+    p.load_saved(id).unwrap();
+    assert_eq!(p.loop_.beats, 1);
+    let w = run(&p, &store, Target::Loop { repeats: 2 }, Tail::Cut);
+    let tempo = Tempo::new(120.0).unwrap();
+    assert_eq!(w.frames() as u64, tempo.tick_to_frame(2 * 960, common::RATE));
+    assert_eq!(first_sound_frame(&w) as u64, tempo.tick_to_frame(240, common::RATE));
+    // on the arrangement, twice in a row a beat apart: both hits are where the clips put them
+    p.arrangement.steps_per_bar = 4;
+    p.arrange_at(id, Some(0)).unwrap();
+    p.arrange_at(id, Some(960)).unwrap();
+    let (hits, beats) = p.arrangement_hits();
+    assert_eq!(hits.iter().map(|h| h.at).collect::<Vec<_>>(), vec![240, 1200]);
+    assert_eq!(beats, 4, "the arrangement still plays a whole bar");
+    let w = run(&p, &store, Target::Arrangement, Tail::Cut);
+    assert_eq!(first_sound_frame(&w) as u64, tempo.tick_to_frame(240, common::RATE));
+    p.validate().unwrap();
+}

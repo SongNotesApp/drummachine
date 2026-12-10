@@ -104,7 +104,7 @@ fn random_project(rng: &mut Rng, store: &mut MemoryStore) -> Project {
         }
     }
     p.quantize.enabled = rng.chance();
-    p.quantize.grid = Grid::ALL[rng.below(6) as usize];
+    p.quantize.grid = Grid::ALL[rng.below(Grid::ALL.len() as u64) as usize];
     p.quantize.strength = rng.below(101) as f32 / 100.0;
     p.quantize.snap_length = rng.chance();
     let saved = rng.below(5) as u32;

@@ -103,7 +103,7 @@ impl Default for Arrangement {
 
 impl Arrangement {
     /// The steps a bar is split into for placing clips ("Bar" is 1).
-    pub const DIVISIONS: [u16; 7] = [1, 4, 8, 12, 16, 24, 32];
+    pub const DIVISIONS: [u16; 8] = [1, 4, 8, 12, 16, 24, 32, 64];
 
     pub fn is_empty(&self) -> bool {
         self.clips.is_empty()

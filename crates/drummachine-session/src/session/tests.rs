@@ -1083,6 +1083,59 @@ fn a_press_recorded_at_thirty_two_steps_a_bar_snaps_to_that_grid() {
 }
 
 #[test]
+fn sixty_four_steps_a_bar_show_on_the_strip_and_a_press_snaps_to_that_grid() {
+    let mut r = rig_with(false, true);
+    r.session.set_resolution(Grid::SixtyFourth).unwrap();
+    assert_eq!(r.session.message(), Some("1/64: 64 steps a bar"));
+    assert_eq!((r.session.strip_steps(), r.session.project().quantize.grid), (64, Grid::SixtyFourth));
+    assert!(r.session.toggle_step(0, 63).unwrap(), "the last 1/64 of the bar");
+    assert!(r.session.toggle_step(0, 63).is_ok());
+    r.session.toggle_arm();
+    r.session.toggle_play();
+    r.run(32_000);
+    r.tap("a");
+    r.run(LOOP_FRAMES + 2_000);
+    let hit = r.session.project().passes[0].hits.iter().copied().find(|h| h.raw_at.is_some()).expect("the press");
+    let raw = hit.raw_at.unwrap();
+    assert_eq!(hit.at % 60, 0, "on the 1/64 grid: {hit:?}");
+    assert!(hit.at.abs_diff(raw) <= 30, "the nearest 1/64 step: {hit:?}");
+}
+
+#[test]
+fn beats_dragged_over_the_header_save_as_a_shorter_loop_and_undo_takes_it_back() {
+    let mut r = marked_bars(2);
+    let bank = r.session.bank().len();
+    assert!(r.session.pick_beats(5, 5));
+    assert_eq!(r.session.beat_section(), Some((5, 1)));
+    assert_eq!(r.session.message(), Some("Bar 2 beat 2 picked (1 beat): save to the bank as a shorter loop"));
+    assert!(r.session.pick_beats(6, 4), "a drag back from beat 7 to beat 5");
+    assert_eq!(r.session.beat_section(), Some((4, 3)));
+    assert!(r.session.beat_in_section(6) && !r.session.beat_in_section(7));
+    let id = r.session.save_beat_section("").unwrap();
+    assert_eq!(r.session.message(), Some("Saved bar 2 beats 1\u{2013}3 to the bank as \"Bar 2 beats 1\u{2013}3\""));
+    assert_eq!(r.session.undo_label(), Some("saving the beats"));
+    let saved = r.session.bank().iter().find(|s| s.id == id).unwrap().clone();
+    assert_eq!(saved.beats, 3);
+    r.session.click_saved(id).unwrap();
+    assert_eq!(r.session.project().loop_.beats, 3, "it loads as a three-beat loop");
+    assert!(r.session.undo() && r.session.undo());
+    assert_eq!(r.session.bank().len(), bank);
+    // picking bars takes the place of picked beats, and the other way round
+    r.session.pick_beats(1, 2);
+    r.session.pick_bar(0, false);
+    assert_eq!((r.session.beat_section(), r.session.bar_section()), (None, Some((0, 1))));
+    r.session.pick_beats(1, 1);
+    assert_eq!((r.session.beat_section(), r.session.bar_section()), (Some((1, 1)), None));
+    assert!(r.session.pick_beats(1, 1), "the picked beat again lets go");
+    assert_eq!(r.session.beat_section(), None);
+    assert!(!r.session.pick_beats(0, 8), "past the end");
+    r.session.pick_beats(2, 3);
+    r.session.clear_bar_section();
+    assert_eq!(r.session.beat_section(), None);
+    assert!(r.session.save_beat_section("").is_err(), "nothing picked");
+}
+
+#[test]
 fn an_added_pad_gets_a_free_key_and_one_from_a_wav_gets_its_sound_and_name() {
     let dir = temp_dir("addpad");
     let mut r = rig(false);
@@ -1607,6 +1660,8 @@ fn sections_are_hidden_while_a_pass_is_selected() {
     let (mut r, _) = rig_with_selected_pass();
     assert!(!r.session.pick_bar(0, false));
     assert_eq!(r.session.bar_section(), None);
+    assert!(!r.session.pick_beats(0, 1));
+    assert_eq!(r.session.beat_section(), None);
 }
 
 // ---- the loop bank and the arrangement (R2b) -----------------------------------------------------------------------------------

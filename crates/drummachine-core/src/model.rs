@@ -903,9 +903,14 @@ mod tests {
     fn the_step_resolution_sets_the_steps_per_bar_and_the_snap_grid() {
         let mut p = project();
         assert_eq!((p.loop_.resolution(), p.loop_.steps_per_bar(), p.loop_.steps()), (Some(Grid::Sixteenth), 16, 16));
-        for (grid, per_bar) in
-            [(Grid::Quarter, 4), (Grid::Eighth, 8), (Grid::ThirtySecond, 32), (Grid::EighthTriplet, 12), (Grid::SixteenthTriplet, 24)]
-        {
+        for (grid, per_bar) in [
+            (Grid::Quarter, 4),
+            (Grid::Eighth, 8),
+            (Grid::ThirtySecond, 32),
+            (Grid::SixtyFourth, 64),
+            (Grid::EighthTriplet, 12),
+            (Grid::SixteenthTriplet, 24),
+        ] {
             p.set_resolution(grid).unwrap();
             assert_eq!((p.loop_.resolution(), p.loop_.steps_per_bar(), p.quantize.grid), (Some(grid), per_bar, grid));
             assert_eq!(p.loop_.steps(), per_bar * u32::from(p.loop_.beats) / u32::from(BEATS_PER_BAR));
