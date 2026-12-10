@@ -179,8 +179,8 @@ fn placement(project: &Project, target: &Target) -> Result<Placement, CoreError>
             Ok(Placement { hits, span_ticks: span })
         }
         Target::Arrangement => {
-            let (hits, beats) = project.arrangement_hits();
-            Ok(Placement { hits: hits.into_iter().map(|h| (0, h)).collect(), span_ticks: u64::from(beats) * u64::from(crate::time::TICKS_PER_BEAT) })
+            let (hits, ticks) = project.arrangement_hits();
+            Ok(Placement { hits: hits.into_iter().map(|h| (0, h)).collect(), span_ticks: ticks })
         }
         Target::Key(_) => Err(invalid("a key has no hits to place")),
     }

@@ -262,9 +262,9 @@ impl DrumApp {
     }
 
     /// The handles on a clip's ends, and while one is dragged the ghost repeats (and where they stop).
-    pub(super) fn clip_edges(&self, index: usize, bars: u16, bar_px: f32, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+    pub(super) fn clip_edges(&self, index: usize, len: u64, bar_px: f32, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let handle = |forward: bool, cx: &mut Context<Self>| {
-            let step_px = f32::from(bars.max(1)) * bar_px;
+            let step_px = len.max(1) as f32 / drummachine_core::model::BAR_TICKS as f32 * bar_px;
             let d = div()
                 .id((if forward { "clip-repeat-right" } else { "clip-repeat-left" }, index))
                 .absolute()
@@ -300,12 +300,12 @@ impl DrumApp {
     }
 
     /// Ghost clips for an edge drag in progress, on the lane: the repeats that fit, and a mark where a clip in the way stops them.
-    pub(super) fn repeat_ghosts(&self, start: u64, bars: u16, bar_px: f32) -> Vec<gpui::AnyElement> {
+    pub(super) fn repeat_ghosts(&self, start: u64, len: u64, bar_px: f32) -> Vec<gpui::AnyElement> {
         let Some(d) = self.repeat_drag else { return Vec::new() };
         let fits = self.session.clip_repeat_room(d.index, d.forward, d.count);
-        let bars = u32::from(bars.max(1));
+        let bars = len.max(1) as f64 / drummachine_core::model::BAR_TICKS as f64;
         let bar = start as f64 / drummachine_core::model::BAR_TICKS as f64;
-        let at = |k: u32| if d.forward { bar + f64::from(k * bars) } else { bar - f64::from(k * bars) };
+        let at = |k: u32| if d.forward { bar + f64::from(k) * bars } else { bar - f64::from(k) * bars };
         let mut out: Vec<gpui::AnyElement> = (1..=fits)
             .map(|k| {
                 div()
@@ -313,7 +313,7 @@ impl DrumApp {
                     .top(px(2.0))
                     .bottom(px(2.0))
                     .left(px(at(k) as f32 * bar_px))
-                    .w(px((bars as f32 * bar_px - 2.0).max(8.0)))
+                    .w(px((bars as f32 * bar_px - 2.0).max(4.0)))
                     .rounded_sm()
                     .border_1()
                     .border_color(rgb(TEXT))

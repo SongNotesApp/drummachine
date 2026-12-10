@@ -160,8 +160,8 @@ impl Session {
     /// Where clip `index` starts (ticks), how many bars it takes (a whole number of them) and the saved loop it plays.
     fn clip_span(&self, index: usize) -> Option<(Tick, Tick, drummachine_core::SavedId)> {
         let c = self.project.arrangement.clips.get(index)?;
-        let bars = u64::from(self.project.saved(c.saved)?.bars()).max(1);
-        Some((c.at, bars * BAR_TICKS, c.saved))
+        let len = self.project.saved(c.saved)?.ticks().max(1);
+        Some((c.at, len, c.saved))
     }
 
     /// How many repeats of clip `index` fit straight after it (`forward`) or straight before it, up to `want`: they stop at the first

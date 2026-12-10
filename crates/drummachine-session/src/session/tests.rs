@@ -1820,6 +1820,37 @@ fn saved_loops_line_up_on_the_arrangement_play_in_its_view_move_and_remove_with_
 }
 
 #[test]
+fn short_clips_added_to_the_arrangement_sit_back_to_back_and_it_plays_to_the_exact_end_of_the_last() {
+    let mut r = marked_bars(1);
+    r.session.set_resolution(Grid::SixtyFourth).unwrap();
+    let bar = r.session.save_loop("Bar").unwrap();
+    assert!(r.session.pick_steps(8, 10));
+    let short = r.session.save_step_section("").unwrap();
+    assert_eq!(r.session.bank().iter().find(|s| s.id == short).unwrap().length, 180);
+    // a bar, then the three-step clip twice: each goes right after the last one's exact end
+    r.session.arrange_saved(bar).unwrap();
+    r.session.arrange_saved(short).unwrap();
+    assert_eq!(r.session.message(), Some("\"Bar 1 beat 1 step 9 \u{b7} 1/64 \u{d7}3\" is on the arrangement at bar 2"));
+    r.session.arrange_saved(short).unwrap();
+    let ats: Vec<u64> = r.session.project().arrangement.clips.iter().map(|c| c.at).collect();
+    assert_eq!(ats, vec![0, 3840, 3840 + 180]);
+    assert!(r.session.message().unwrap().ends_with("at bar 2 + 3/64 of a bar"), "{:?}", r.session.message());
+    assert_eq!(r.session.arrangement_bars(), 2, "the lane still shows whole bars");
+    r.session.set_view(View::Arrangement).unwrap();
+    assert_eq!(r.session.play_beats(), (3840.0 + 360.0) / 960.0, "it plays to the tick its last clip ends");
+    // the clips show at their exact length, and repeating one fills straight after it
+    let blocks = r.session.clip_blocks();
+    assert_eq!((blocks[2].at, blocks[2].len, blocks[2].bars), (4020, 180, 1));
+    assert_eq!(r.session.clip_repeat_room(2, true, 4), 4, "four more fit after it");
+    assert_eq!(r.session.repeat_clip(2, 2).unwrap(), 2);
+    let ats: Vec<u64> = r.session.project().arrangement.clips.iter().map(|c| c.at).collect();
+    assert_eq!(ats, vec![0, 3840, 4020, 4200, 4380]);
+    assert_eq!(r.session.play_beats(), (4380.0 + 180.0) / 960.0);
+    assert!(r.session.undo());
+    assert_eq!(r.session.play_beats(), (3840.0 + 360.0) / 960.0);
+}
+
+#[test]
 fn the_arrangement_view_exports_the_arrangement() {
     let dir = temp_dir("arrangement");
     let mut r = rig(false);

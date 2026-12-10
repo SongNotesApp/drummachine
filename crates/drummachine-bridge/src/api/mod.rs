@@ -115,6 +115,8 @@ pub struct SavedInfo {
     pub id: u32,
     pub name: String,
     pub bars: u32,
+    /// Its exact length as words: "2 bars", "3 beats", "3 × 1/64".
+    pub length: String,
 }
 
 /// A clip on the arrangement (R2b): a saved loop starting on a bar.
@@ -125,6 +127,11 @@ pub struct ClipInfo {
     /// The bar it starts on (from 0) and how many bars it lasts.
     pub bar: u32,
     pub bars: u32,
+    /// Where it starts and how long it plays, in bars with fractions (a clip may start and end off the bar line).
+    pub at: f64,
+    pub len: f64,
+    /// Its exact length as words.
+    pub length: String,
 }
 
 /// A recorded pass on the timeline.
@@ -765,7 +772,9 @@ pub fn version_about() -> String {
 /// The saved loops, in the order they were saved.
 #[frb(sync)]
 pub fn bank() -> Result<Vec<SavedInfo>, String> {
-    host::call(|h| h.session.bank().iter().map(|s| SavedInfo { id: s.id.0, name: s.name.clone(), bars: u32::from(s.bars()) }).collect())
+    host::call(|h| {
+        h.session.bank().iter().map(|s| SavedInfo { id: s.id.0, name: s.name.clone(), bars: u32::from(s.bars()), length: s.length_label() }).collect()
+    })
 }
 
 /// Saves the loop strip to the bank (an empty name gets "Loop N").
@@ -819,7 +828,20 @@ pub fn arrangement() -> Result<Vec<ClipInfo>, String> {
         h.session
             .clip_blocks()
             .into_iter()
-            .map(|c| ClipInfo { index: c.index as u32, saved: c.saved.0, name: c.name, bar: u32::from(c.bar), bars: u32::from(c.bars) })
+            .map(|c| {
+                let bar = drummachine_core::model::BAR_TICKS as f64;
+                let length = h.session.bank().iter().find(|s| s.id == c.saved).map(|s| s.length_label()).unwrap_or_default();
+                ClipInfo {
+                    index: c.index as u32,
+                    saved: c.saved.0,
+                    name: c.name,
+                    bar: u32::from(c.bar),
+                    bars: u32::from(c.bars),
+                    at: c.at as f64 / bar,
+                    len: c.len as f64 / bar,
+                    length,
+                }
+            })
             .collect()
     })
 }

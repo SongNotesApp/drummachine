@@ -47,8 +47,8 @@ fn the_arrangement_lines_loops_up_on_bars_and_plays_them_as_one_pattern() {
     assert_eq!(p.arrangement_bars(), 3);
     p.move_clip(1, 4).unwrap();
     assert_eq!(p.arrangement_bars(), 6, "a gap of three bars");
-    let (hits, beats) = p.arrangement_hits();
-    assert_eq!(beats, 24);
+    let (hits, ticks) = p.arrangement_hits();
+    assert_eq!(ticks, 6 * BAR, "whole bars end on a bar line, as before");
     let n1 = p.saved(one).unwrap().hits.len();
     assert_eq!(hits.iter().filter(|h| h.at < BAR).count(), n1);
     assert!(hits.iter().all(|h| h.at < BAR || h.at >= 4 * BAR), "nothing in the gap");
@@ -144,8 +144,8 @@ fn a_long_arrangement_holds_a_full_song_past_five_hundred_bars() {
     p.validate().unwrap();
     assert!(p.arrangement.clips.len() > 256, "no clip-count cap");
     assert_eq!(p.arrangement_bars(), 1001);
-    let (hits, beats) = p.arrangement_hits();
-    assert_eq!(beats, 1001 * 4);
+    let (hits, ticks) = p.arrangement_hits();
+    assert_eq!(ticks, 1001 * BAR);
     assert!(!hits.is_empty());
     let far = hits.iter().any(|h| h.at >= 1000 * BAR);
     assert!(far, "hits reach the clip that starts at bar 1000");
@@ -199,12 +199,12 @@ fn a_clip_can_start_on_a_fraction_of_a_bar_and_overlapping_clips_mix() {
     // playback and export read the same pattern: hits shifted by the exact ticks, overlaps mixed
     p.move_clip_to(beat, BAR / 12).unwrap();
     p.move_clip(0, 0).unwrap();
-    let (hits, beats) = p.arrangement_hits();
+    let (hits, ticks) = p.arrangement_hits();
     let first = p.saved(one).unwrap().hits.iter().map(|h| h.at).min().unwrap();
     assert!(hits.iter().any(|h| h.at == first), "the clip on the bar line");
     assert!(hits.iter().any(|h| h.at == first + BAR / 12), "the clip a twelfth in");
     assert!(hits.len() > p.saved(one).unwrap().hits.len(), "overlapping clips both sound");
-    assert_eq!(beats, 8, "two bars: the offset clip runs past bar 1");
+    assert_eq!(ticks, BAR + BAR / 12, "the offset clip runs a twelfth of a bar past bar 1, and the arrangement ends exactly there");
     assert!(hits.windows(2).all(|w| (w[0].at, w[0].key) < (w[1].at, w[1].key)), "sorted, no duplicates");
 }
 

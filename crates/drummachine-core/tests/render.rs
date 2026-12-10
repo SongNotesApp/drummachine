@@ -250,9 +250,9 @@ fn a_one_beat_saved_loop_plays_loops_arranges_and_exports_at_its_own_length() {
     p.arrangement.steps_per_bar = 4;
     p.arrange_at(id, Some(0)).unwrap();
     p.arrange_at(id, Some(960)).unwrap();
-    let (hits, beats) = p.arrangement_hits();
+    let (hits, ticks) = p.arrangement_hits();
     assert_eq!(hits.iter().map(|h| h.at).collect::<Vec<_>>(), vec![240, 1200]);
-    assert_eq!(beats, 4, "the arrangement still plays a whole bar");
+    assert_eq!(ticks, 2 * 960, "the arrangement ends where its last clip does");
     let w = run(&p, &store, Target::Arrangement, Tail::Cut);
     assert_eq!(first_sound_frame(&w) as u64, tempo.tick_to_frame(240, common::RATE));
     p.validate().unwrap();
@@ -301,9 +301,9 @@ fn a_one_step_sixty_fourth_loop_plays_loops_arranges_and_exports_at_sixty_ticks(
     }
     let ends: Vec<u64> = p.arrangement.clips.iter().map(|c| p.clip_end(c).unwrap()).collect();
     assert_eq!(ends, vec![60, 120, 180, 3900]);
-    let (hits, beats) = p.arrangement_hits();
+    let (hits, ticks) = p.arrangement_hits();
     assert_eq!(hits.iter().map(|h| h.at).collect::<Vec<_>>(), vec![0, 60, 120, 3840]);
-    assert_eq!(beats, 8, "the arrangement plays to the end of the bar its last clip ends in");
+    assert_eq!(ticks, 3900, "the arrangement ends where its last clip does");
     let w = run(&p, &store, Target::Arrangement, Tail::Cut);
     assert_eq!(onsets(&w), [0, 60, 120, 3840].map(|t| tempo.tick_to_frame(t, common::RATE)).to_vec());
     // exported: the strip's WAV is the loop's exact length
@@ -341,4 +341,87 @@ fn a_triplet_pick_off_the_beat_keeps_its_exact_length() {
     }
     let w = run(&p, &store, Target::Arrangement, Tail::Cut);
     assert_eq!(onsets(&w), (0..3).map(|k| tempo.tick_to_frame(k * 320, common::RATE)).collect::<Vec<_>>());
+}
+
+#[test]
+fn one_step_sixty_fourth_clips_appended_in_a_row_play_seamlessly_and_export_at_exactly_their_length() {
+    use drummachine_core::Grid;
+    use drummachine_core::render::{LoopSource, looping_scene};
+    let (mut p, store) = clicks(Grid::SixtyFourth);
+    let tempo = Tempo::new(120.0).unwrap();
+    p.toggle_step(KeyId(0), 5).unwrap();
+    let id = p.save_steps(5, 1, "").unwrap();
+    // Add to arrangement five times: each goes right after the last one's exact end, not after the last whole bar
+    for k in 0..5u64 {
+        let i = p.arrange(id, None).unwrap();
+        assert_eq!(p.arrangement.clips[i].at, k * 60, "clip {}", k + 1);
+    }
+    assert_eq!((p.arrangement_ticks(), p.arrangement_bars()), (300, 1));
+    let (hits, ticks) = p.arrangement_hits();
+    assert_eq!((hits.iter().map(|h| h.at).collect::<Vec<_>>(), ticks), (vec![0, 60, 120, 180, 240], 300));
+    // played once: the click on every 60 ticks, and the render is exactly 300 ticks long
+    let w = run(&p, &store, Target::Arrangement, Tail::Cut);
+    assert_eq!(w.frames() as u64, tempo.tick_to_frame(300, common::RATE));
+    assert_eq!(onsets(&w), (0..5).map(|k| tempo.tick_to_frame(k * 60, common::RATE)).collect::<Vec<_>>());
+    // exported as a WAV: the file holds exactly those frames
+    let bytes = drummachine_core::render::to_wav(&w, WavFormat::Pcm16);
+    assert_eq!(decode_wav(&bytes).unwrap().frames() as u64, tempo.tick_to_frame(300, common::RATE));
+    // looped: the scene's loop is those 300 ticks, so the next trip's first click follows the last one a step later
+    let scene = looping_scene(&p, &store, &Registry::with_builtins(), &spec(), &LoopSource::Arrangement).unwrap();
+    assert_eq!((scene.loop_ticks, scene.loop_frames), (300, tempo.tick_to_frame(300, common::RATE)));
+    let (last, wrap) = (tempo.tick_to_frame(240, common::RATE), scene.loop_frames);
+    assert_eq!(wrap - last, tempo.tick_to_frame(60, common::RATE), "the gap over the loop point is one more step, like the others");
+    // a sixth clip extends it by exactly 60 ticks
+    p.arrange(id, None).unwrap();
+    assert_eq!(p.arrangement_ticks(), 360);
+    assert_eq!(run(&p, &store, Target::Arrangement, Tail::Cut).frames() as u64, tempo.tick_to_frame(360, common::RATE));
+    p.validate().unwrap();
+}
+
+#[test]
+fn a_bar_followed_by_a_sixteenth_triplet_clip_sits_back_to_back_off_the_bar_line() {
+    use drummachine_core::Grid;
+    let (mut p, store) = clicks(Grid::SixteenthTriplet);
+    let tempo = Tempo::new(120.0).unwrap();
+    // a bar with a click on its first step, and two 1/16T steps (320 ticks) with a click on the first
+    p.toggle_step(KeyId(0), 0).unwrap();
+    let bar = p.save_bars(0, 1, "").unwrap();
+    p.toggle_step(KeyId(0), 7).unwrap();
+    let short = p.save_steps(7, 2, "").unwrap();
+    assert_eq!(p.saved(short).unwrap().length, 320);
+    p.arrange(bar, None).unwrap();
+    let a = p.arrange(short, None).unwrap();
+    assert_eq!(p.arrangement.clips[a].at, 3840, "right after the bar");
+    let b = p.arrange(short, None).unwrap();
+    assert_eq!(p.arrangement.clips[b].at, 3840 + 320, "right after the 1/16T clip, off the bar line");
+    assert_eq!(p.arrangement_ticks(), 3840 + 640);
+    let w = run(&p, &store, Target::Arrangement, Tail::Cut);
+    assert_eq!(w.frames() as u64, tempo.tick_to_frame(3840 + 640, common::RATE));
+    let at = [0, 3840, 3840 + 320].map(|t| tempo.tick_to_frame(t, common::RATE));
+    assert_eq!(onsets(&w), at.to_vec());
+    // moving a clip snaps to the division, and the end follows the clip that ends last
+    p.set_arrangement_division(12).unwrap();
+    p.move_clip_to(b, 3840 + 640 + 320).unwrap();
+    assert_eq!(p.arrangement_ticks(), 3840 + 640 + 320 + 320);
+}
+
+#[test]
+fn an_arrangement_of_whole_bars_plays_and_exports_as_it_did_before_clips_could_end_off_the_bar() {
+    use drummachine_core::model::BAR_TICKS;
+    let (mut p, store) = single_hit(120.0, 0);
+    p.set_loop_bars(2).unwrap();
+    let id = p.save_loop("two bars").unwrap();
+    p.arrange(id, None).unwrap();
+    p.arrange(id, None).unwrap();
+    p.move_clip(1, 4).unwrap();
+    // the old rule: the length in bars rounded up, times a bar. For whole bars the exact end is the same number.
+    let old = u64::from(p.arrangement_bars()) * BAR_TICKS;
+    assert_eq!((p.arrangement_ticks(), old), (6 * BAR_TICKS, 6 * BAR_TICKS));
+    let w = run(&p, &store, Target::Arrangement, Tail::Cut);
+    assert_eq!(w.frames() as u64, Tempo::new(120.0).unwrap().tick_to_frame(old, common::RATE));
+    // and a file written before ticks and exact ends read the same (no `ticks` in what it writes for whole beats)
+    let text = drummachine_core::file::to_json(&p).unwrap();
+    assert!(!text.contains("\"ticks\"") && !text.contains("loop_ticks"), "whole-bar content is written as before");
+    let back = drummachine_core::file::from_json(&text).unwrap();
+    assert_eq!(back.arrangement_ticks(), old);
 }

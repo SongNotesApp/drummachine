@@ -66,17 +66,10 @@ impl DrumMachine {
                     .child(if s.typed(Field::SavedName { id }).is_some() {
                         self.name_field(("saved-name", n), Field::SavedName { id }, saved.name.clone(), cx).into_any_element()
                     } else {
-                        self.button(
-                            ("saved", n),
-                            format!("{} · {} bar{}", saved.name, saved.bars(), if saved.bars() == 1 { "" } else { "s" }),
-                            false,
-                            BUTTON_ON,
-                            cx,
-                            move |t, _| {
-                                let r = t.session.click_saved(id);
-                                t.session.note(r);
-                            },
-                        )
+                        self.button(("saved", n), format!("{} · {}", saved.name, saved.length_label()), false, BUTTON_ON, cx, move |t, _| {
+                            let r = t.session.click_saved(id);
+                            t.session.note(r);
+                        })
                         .flex_1()
                         .overflow_hidden()
                         .whitespace_nowrap()
@@ -205,7 +198,7 @@ impl DrumMachine {
                     .top(px(2.0))
                     .bottom(px(2.0))
                     .left(px(at as f32 / BAR_TICKS as f32 * bar_px))
-                    .w(px((f32::from(c.bars) * bar_px - 2.0).max(8.0)))
+                    .w(px((c.len as f32 / BAR_TICKS as f32 * bar_px - 2.0).max(4.0)))
                     .rounded_sm()
                     .border_2()
                     .border_color(rgb(if picked { PLAYHEAD } else { BG }))
@@ -218,7 +211,12 @@ impl DrumMachine {
                     .cursor(CursorStyle::OpenHand)
                     .tooltip({
                         let tip = {
-                            let len = if c.bars == 1 { "1 bar".to_string() } else { format!("{} bars", c.bars) };
+                            let len = if c.len.is_multiple_of(BAR_TICKS) {
+                                let n = c.len / BAR_TICKS;
+                                if n == 1 { "1 bar".to_string() } else { format!("{n} bars") }
+                            } else {
+                                drummachine_core::model::length_text(c.len)
+                            };
                             format!("{}, {}, starts at {}", c.name, len, clip_position_text(c.at))
                         };
                         move |_, cx| cx.new(|_| Tip(tip.clone().into())).into()
@@ -235,10 +233,10 @@ impl DrumMachine {
                         }),
                     )
                     .child(c.name.clone())
-                    .children(self.clip_edges(index, c.bars, bar_px, cx)),
+                    .children(self.clip_edges(index, c.len, bar_px, cx)),
             );
             if self.repeat_drag.is_some_and(|d| d.index == index) {
-                lane = lane.children(self.repeat_ghosts(c.at, c.bars, bar_px));
+                lane = lane.children(self.repeat_ghosts(c.at, c.len, bar_px));
             }
         }
         // While a clip is dragged, a slot per step of the division on top says where it would go; dragging past the end grows the lane.

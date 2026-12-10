@@ -1721,7 +1721,19 @@ impl SseDecode for crate::api::ClipInfo {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_bar = <u32>::sse_decode(deserializer);
         let mut var_bars = <u32>::sse_decode(deserializer);
-        return crate::api::ClipInfo { index: var_index, saved: var_saved, name: var_name, bar: var_bar, bars: var_bars };
+        let mut var_at = <f64>::sse_decode(deserializer);
+        let mut var_len = <f64>::sse_decode(deserializer);
+        let mut var_length = <String>::sse_decode(deserializer);
+        return crate::api::ClipInfo {
+            index: var_index,
+            saved: var_saved,
+            name: var_name,
+            bar: var_bar,
+            bars: var_bars,
+            at: var_at,
+            len: var_len,
+            length: var_length,
+        };
     }
 }
 
@@ -1980,7 +1992,8 @@ impl SseDecode for crate::api::SavedInfo {
         let mut var_id = <u32>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_bars = <u32>::sse_decode(deserializer);
-        return crate::api::SavedInfo { id: var_id, name: var_name, bars: var_bars };
+        let mut var_length = <String>::sse_decode(deserializer);
+        return crate::api::SavedInfo { id: var_id, name: var_name, bars: var_bars, length: var_length };
     }
 }
 
@@ -2177,6 +2190,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::ClipInfo {
             self.name.into_into_dart().into_dart(),
             self.bar.into_into_dart().into_dart(),
             self.bars.into_into_dart().into_dart(),
+            self.at.into_into_dart().into_dart(),
+            self.len.into_into_dart().into_dart(),
+            self.length.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2292,7 +2308,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::PluginInfo> for crate::api::P
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::SavedInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.id.into_into_dart().into_dart(), self.name.into_into_dart().into_dart(), self.bars.into_into_dart().into_dart()].into_dart()
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.bars.into_into_dart().into_dart(),
+            self.length.into_into_dart().into_dart(),
+        ]
+        .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SavedInfo {}
@@ -2367,6 +2389,9 @@ impl SseEncode for crate::api::ClipInfo {
         <String>::sse_encode(self.name, serializer);
         <u32>::sse_encode(self.bar, serializer);
         <u32>::sse_encode(self.bars, serializer);
+        <f64>::sse_encode(self.at, serializer);
+        <f64>::sse_encode(self.len, serializer);
+        <String>::sse_encode(self.length, serializer);
     }
 }
 
@@ -2579,6 +2604,7 @@ impl SseEncode for crate::api::SavedInfo {
         <u32>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
         <u32>::sse_encode(self.bars, serializer);
+        <String>::sse_encode(self.length, serializer);
     }
 }
 

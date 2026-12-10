@@ -314,12 +314,22 @@ class ClipInfo {
   final int bar;
   final int bars;
 
+  /// Where it starts and how long it plays, in bars with fractions (a clip may start and end off the bar line).
+  final double at;
+  final double len;
+
+  /// Its exact length as words.
+  final String length;
+
   const ClipInfo({
     required this.index,
     required this.saved,
     required this.name,
     required this.bar,
     required this.bars,
+    required this.at,
+    required this.len,
+    required this.length,
   });
 
   @override
@@ -328,7 +338,10 @@ class ClipInfo {
       saved.hashCode ^
       name.hashCode ^
       bar.hashCode ^
-      bars.hashCode;
+      bars.hashCode ^
+      at.hashCode ^
+      len.hashCode ^
+      length.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -339,7 +352,10 @@ class ClipInfo {
           saved == other.saved &&
           name == other.name &&
           bar == other.bar &&
-          bars == other.bars;
+          bars == other.bars &&
+          at == other.at &&
+          len == other.len &&
+          length == other.length;
 }
 
 /// A pad's settings, for the pad sheet.
@@ -574,10 +590,19 @@ class SavedInfo {
   final String name;
   final int bars;
 
-  const SavedInfo({required this.id, required this.name, required this.bars});
+  /// Its exact length as words: "2 bars", "3 beats", "3 × 1/64".
+  final String length;
+
+  const SavedInfo({
+    required this.id,
+    required this.name,
+    required this.bars,
+    required this.length,
+  });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ bars.hashCode;
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ bars.hashCode ^ length.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -586,7 +611,8 @@ class SavedInfo {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
-          bars == other.bars;
+          bars == other.bars &&
+          length == other.length;
 }
 
 /// Everything the UI draws, read in one call.

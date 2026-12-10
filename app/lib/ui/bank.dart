@@ -109,7 +109,7 @@ class BankPage extends StatelessWidget {
                                       child: Tooltip(
                                         message: s.name,
                                         child: Text(
-                                          '${s.name} · ${s.bars} bar${s.bars == 1 ? '' : 's'}',
+                                          '${s.name} · ${s.length}',
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(fontSize: 13),
                                         ),
@@ -234,10 +234,10 @@ class _ArrangementLaneState extends State<ArrangementLane> {
   @override
   Widget build(BuildContext context) {
     final clips = widget.clips;
-    final used = clips.fold<int>(
-      0,
-      (m, c) => c.bar + c.bars > m ? c.bar + c.bars : m,
-    );
+    final used = clips.fold<int>(0, (m, c) {
+      final end = (c.at + c.len).ceil();
+      return end > m ? end : m;
+    });
     final extent = math.max(used, _dragEnd ?? 0) + 16;
     return Padding(
       key: const Key('arrangement-lane'),
@@ -302,8 +302,8 @@ class _ArrangementLaneState extends State<ArrangementLane> {
                           ),
                           for (final c in clips)
                             Positioned(
-                              left: c.bar * perBar,
-                              width: c.bars * perBar - 3,
+                              left: c.at * perBar,
+                              width: math.max(c.len * perBar - 3, 4),
                               top: 0,
                               bottom: 0,
                               child: _Clip(
@@ -454,8 +454,10 @@ class _ArrangementLaneState extends State<ArrangementLane> {
 }
 
 String clipTooltip(ClipInfo c) {
-  final len = c.bars == 1 ? '1 bar' : '${c.bars} bars';
-  return '${c.name}, $len, starts at bar ${c.bar + 1}';
+  final start = c.at == c.bar
+      ? 'bar ${c.bar + 1}'
+      : 'bar ${c.bar + 1} + ${((c.at - c.bar) * 4).toStringAsFixed(2)} beats';
+  return '${c.name}, ${c.length}, starts at $start';
 }
 
 /// One clip on the arrangement lane: a tap opens its actions, a sideways drag moves it (it follows the finger, shows the bar it

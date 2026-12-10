@@ -4,7 +4,7 @@
 //! it like every other change.
 
 use crate::error::{CoreError, invalid};
-use crate::model::{BAR_TICKS, BEATS_PER_BAR, Hit, KeyId, Loop, Project, length_from_wire, length_to_wire};
+use crate::model::{BAR_TICKS, Hit, KeyId, Loop, Project, length_from_wire, length_to_wire};
 use crate::quantize::Grid;
 use crate::time::{TICKS_PER_BEAT, Tick};
 use serde::{Deserialize, Serialize};
@@ -65,7 +65,17 @@ impl SavedLoop {
         u32::try_from(self.length / u64::from(TICKS_PER_BEAT / u32::from(self.subdivision.max(1)))).unwrap_or(u32::MAX)
     }
 
-    /// Its length in bars, rounded up (what it takes on the arrangement).
+    /// Its length as words: "2 bars", "1 bar", else as [`crate::model::length_text`] ("3 beats", "3 × 1/64").
+    pub fn length_label(&self) -> String {
+        if self.length.is_multiple_of(BAR_TICKS) {
+            let n = self.length / BAR_TICKS;
+            format!("{n} bar{}", if n == 1 { "" } else { "s" })
+        } else {
+            crate::model::length_text(self.length)
+        }
+    }
+
+    /// Its length in bars, rounded up (the bars its clip's lane shows; the arrangement itself uses the exact [`SavedLoop::ticks`]).
     pub fn bars(&self) -> u16 {
         u16::try_from(self.length.div_ceil(BAR_TICKS)).unwrap_or(u16::MAX)
     }
@@ -235,12 +245,13 @@ impl Project {
         self.arrange_at(id, bar.map(|b| u64::from(b) * BAR_TICKS))
     }
 
-    /// As [`Project::arrange`], at a tick (a fraction of a bar), or after the last clip's last whole bar when None.
+    /// As [`Project::arrange`], at a tick (a fraction of a bar), or right after the last clip's exact end when None (a clip of a
+    /// beat, or one 1/64 step, ends where the next one starts; after whole bars that is a bar line, as before).
     pub fn arrange_at(&mut self, id: SavedId, at: Option<Tick>) -> Result<usize, CoreError> {
         if self.saved(id).is_none() {
             return Err(no_saved(id));
         }
-        let at = at.unwrap_or_else(|| u64::from(u16::try_from(self.arrangement_bars()).unwrap_or(u16::MAX)) * BAR_TICKS);
+        let at = at.unwrap_or_else(|| self.arrangement_ticks().min(u64::from(u16::MAX) * BAR_TICKS));
         self.arrangement.clips.push(Clip { saved: id, at });
         Ok(self.arrangement.clips.len() - 1)
     }
@@ -277,15 +288,21 @@ impl Project {
         Ok(self.arrangement.clips.remove(index))
     }
 
-    /// Where the arrangement ends, in bars (0 when it is empty). There is no fixed length cap: a clip
-    /// may start on any bar a `u16` can name.
-    pub fn arrangement_bars(&self) -> u32 {
-        let end = self.arrangement.clips.iter().filter_map(|c| self.clip_end(c)).max().unwrap_or(0);
-        u32::try_from(end.div_ceil(BAR_TICKS)).unwrap_or(u32::MAX)
+    /// Where the arrangement ends, in ticks: the end of its last clip, exactly (0 when it is empty). This is how long it plays and
+    /// loops, and how long its export is.
+    pub fn arrangement_ticks(&self) -> Tick {
+        self.arrangement.clips.iter().filter_map(|c| self.clip_end(c)).max().unwrap_or(0)
     }
 
-    /// The arrangement as one pattern: every clip's hits moved to its bar, over its whole length in beats (0 when empty).
-    pub fn arrangement_hits(&self) -> (Vec<Hit>, u32) {
+    /// Where the arrangement ends, in bars rounded up (0 when it is empty): the bars the lane shows. There is no fixed length cap: a clip
+    /// may start on any bar a `u16` can name.
+    pub fn arrangement_bars(&self) -> u32 {
+        u32::try_from(self.arrangement_ticks().div_ceil(BAR_TICKS)).unwrap_or(u32::MAX)
+    }
+
+    /// The arrangement as one pattern: every clip's hits moved to where it starts, and its exact length in ticks (0 when empty; since
+    /// 2026-12-10 not rounded up to a whole bar).
+    pub fn arrangement_hits(&self) -> (Vec<Hit>, Tick) {
         let mut hits = Vec::new();
         for c in &self.arrangement.clips {
             let Some(s) = self.saved(c.saved) else { continue };
@@ -293,7 +310,7 @@ impl Project {
         }
         hits.sort_by_key(|h| (h.at, h.key));
         hits.dedup_by(|a, b| a.at == b.at && a.key == b.key);
-        (hits, self.arrangement_bars().saturating_mul(u32::from(BEATS_PER_BAR)))
+        (hits, self.arrangement_ticks())
     }
 
     /// Drops a removed pad's hits from every saved loop (with the loop and the passes, in `remove_pad`).

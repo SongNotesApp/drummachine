@@ -344,7 +344,12 @@ class FakeBackend implements DrumBackend {
       case 'saved':
         final i = saved.indexWhere((s) => s.id == pad);
         if (i < 0) return false;
-        saved[i] = SavedInfo(id: pad, name: text, bars: saved[i].bars);
+        saved[i] = SavedInfo(
+          id: pad,
+          name: text,
+          bars: saved[i].bars,
+          length: saved[i].length,
+        );
     }
     return true;
   }
@@ -429,6 +434,7 @@ class FakeBackend implements DrumBackend {
         id: saved.length + 1,
         name: 'Loop ${saved.length + 1}',
         bars: bars,
+        length: '$bars bar${bars == 1 ? '' : 's'}',
       ),
     );
   }
@@ -458,6 +464,9 @@ class FakeBackend implements DrumBackend {
         name: s.name,
         bar: end,
         bars: s.bars,
+        at: end.toDouble(),
+        len: s.bars.toDouble(),
+        length: s.length,
       ),
     );
   }
@@ -985,7 +994,16 @@ void main() {
   ) async {
     final be = await pump(tester);
     be.clips.add(
-      const ClipInfo(index: 0, saved: 1, name: 'Verse', bar: 500, bars: 1),
+      const ClipInfo(
+        index: 0,
+        saved: 1,
+        name: 'Verse',
+        bar: 500,
+        bars: 1,
+        at: 500,
+        len: 1,
+        length: '1 bar',
+      ),
     );
     await tester.pump(const Duration(milliseconds: 50));
     final scrollable = find.descendant(
@@ -1002,6 +1020,51 @@ void main() {
   });
 
   testWidgets(
+    'a short clip off the bar line is drawn at its exact place and width and named by its exact length',
+    (tester) async {
+      final be = await pump(tester);
+      // a bar, then a three-step 1/64 clip right after it: 3/64 of a bar long, starting at bar 2
+      be.clips.addAll(const [
+        ClipInfo(
+          index: 0,
+          saved: 1,
+          name: 'Bar',
+          bar: 0,
+          bars: 1,
+          at: 0,
+          len: 1,
+          length: '1 bar',
+        ),
+        ClipInfo(
+          index: 1,
+          saved: 2,
+          name: 'Short',
+          bar: 1,
+          bars: 1,
+          at: 1,
+          len: 3 / 64,
+          length: '3 \u00d7 1/64',
+        ),
+      ]);
+      await tester.pump(const Duration(milliseconds: 50));
+      final bar = tester.getRect(find.byKey(const Key('clip-0')));
+      final short = tester.getRect(find.byKey(const Key('clip-1')));
+      expect(
+        short.left,
+        closeTo(bar.left + 44, 0.5),
+        reason: 'right after bar 1',
+      );
+      expect(short.width, lessThan(8), reason: 'not a whole bar wide');
+      await tester.longPress(find.byKey(const Key('clip-1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Short, 3 \u00d7 1/64, starts at bar 2'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'a long press on an arrangement clip shows its name, length and start bar',
     (tester) async {
       final be = await pump(tester);
@@ -1012,6 +1075,9 @@ void main() {
           name: 'Verse Groove',
           bar: 2,
           bars: 4,
+          at: 2,
+          len: 4,
+          length: '4 bars',
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));
@@ -1029,7 +1095,16 @@ void main() {
   ) async {
     final be = await pump(tester);
     be.clips.add(
-      const ClipInfo(index: 0, saved: 1, name: 'Verse', bar: 0, bars: 4),
+      const ClipInfo(
+        index: 0,
+        saved: 1,
+        name: 'Verse',
+        bar: 0,
+        bars: 4,
+        at: 0,
+        len: 4,
+        length: '4 bars',
+      ),
     );
     await tester.pump(const Duration(milliseconds: 50));
     final ruler = tester.getRect(find.byKey(const Key('arrangement-ruler')));
@@ -1047,7 +1122,16 @@ void main() {
   ) async {
     final be = await pump(tester);
     be.clips.add(
-      const ClipInfo(index: 0, saved: 1, name: 'Verse', bar: 0, bars: 4),
+      const ClipInfo(
+        index: 0,
+        saved: 1,
+        name: 'Verse',
+        bar: 0,
+        bars: 4,
+        at: 0,
+        len: 4,
+        length: '4 bars',
+      ),
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byKey(const Key('clip-remove')), findsNothing);
@@ -1064,8 +1148,8 @@ void main() {
     await tester.tap(find.byKey(const Key('page-1')));
     await tester.pumpAndSettle();
     be.saved.addAll(const [
-      SavedInfo(id: 1, name: 'One', bars: 1),
-      SavedInfo(id: 2, name: 'Two', bars: 1),
+      SavedInfo(id: 1, name: 'One', bars: 1, length: '1 bar'),
+      SavedInfo(id: 2, name: 'Two', bars: 1, length: '1 bar'),
     ]);
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('One · 1 bar'), findsOneWidget);

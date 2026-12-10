@@ -1998,14 +1998,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ClipInfo dco_decode_clip_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ClipInfo(
       index: dco_decode_u_32(arr[0]),
       saved: dco_decode_u_32(arr[1]),
       name: dco_decode_String(arr[2]),
       bar: dco_decode_u_32(arr[3]),
       bars: dco_decode_u_32(arr[4]),
+      at: dco_decode_f_64(arr[5]),
+      len: dco_decode_f_64(arr[6]),
+      length: dco_decode_String(arr[7]),
     );
   }
 
@@ -2191,12 +2194,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SavedInfo dco_decode_saved_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return SavedInfo(
       id: dco_decode_u_32(arr[0]),
       name: dco_decode_String(arr[1]),
       bars: dco_decode_u_32(arr[2]),
+      length: dco_decode_String(arr[3]),
     );
   }
 
@@ -2290,12 +2294,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_name = sse_decode_String(deserializer);
     var var_bar = sse_decode_u_32(deserializer);
     var var_bars = sse_decode_u_32(deserializer);
+    var var_at = sse_decode_f_64(deserializer);
+    var var_len = sse_decode_f_64(deserializer);
+    var var_length = sse_decode_String(deserializer);
     return ClipInfo(
       index: var_index,
       saved: var_saved,
       name: var_name,
       bar: var_bar,
       bars: var_bars,
+      at: var_at,
+      len: var_len,
+      length: var_length,
     );
   }
 
@@ -2563,7 +2573,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_u_32(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_bars = sse_decode_u_32(deserializer);
-    return SavedInfo(id: var_id, name: var_name, bars: var_bars);
+    var var_length = sse_decode_String(deserializer);
+    return SavedInfo(
+      id: var_id,
+      name: var_name,
+      bars: var_bars,
+      length: var_length,
+    );
   }
 
   @protected
@@ -2683,6 +2699,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.name, serializer);
     sse_encode_u_32(self.bar, serializer);
     sse_encode_u_32(self.bars, serializer);
+    sse_encode_f_64(self.at, serializer);
+    sse_encode_f_64(self.len, serializer);
+    sse_encode_String(self.length, serializer);
   }
 
   @protected
@@ -2908,6 +2927,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.id, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_u_32(self.bars, serializer);
+    sse_encode_String(self.length, serializer);
   }
 
   @protected
