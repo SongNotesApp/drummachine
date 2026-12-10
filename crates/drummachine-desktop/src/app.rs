@@ -147,6 +147,8 @@ pub struct DrumMachine {
     collab: Collab,
     /// A clip of the arrangement being dragged, and the bar it would go to.
     clip_drag: Option<(usize, Option<drummachine_core::time::Tick>)>,
+    /// How far into the clip being dragged it was picked up, in ticks (measured at the press).
+    clip_grab: Option<drummachine_core::time::Tick>,
     /// Where the text of the open edit field was last laid out (for a click that places the caret).
     field_bounds: Bounds<gpui::Pixels>,
     /// A loop range being drawn or moved on a loop bar.
@@ -222,6 +224,7 @@ impl DrumMachine {
             pending_logged: 0,
             collab,
             clip_drag: None,
+            clip_grab: None,
             field_bounds: Bounds::default(),
             loop_drag: None,
             repeat_drag: None,

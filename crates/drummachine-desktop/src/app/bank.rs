@@ -225,11 +225,18 @@ impl DrumMachine {
                     .tooltip_show_delay(Duration::from_millis(1500))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                             this.menu = None;
                             this.clip_sel = Some(index);
                             this.clip_drag = Some((index, None));
+                            // how far into the clip it was picked up, so a drag keeps that distance (a long clip, or one zoomed in
+                            // far, does not jump to put its start under the pointer)
+                            let h = this.scroll_handle(super::scroll::ScrollPane::Arrangement).clone();
+                            let content_x = f32::from(ev.position.x) - f32::from(h.bounds().origin.x) - f32::from(h.offset().x);
+                            let picked = (f64::from(content_x) / f64::from(this.arrangement_bar_px()) * BAR_TICKS as f64).max(0.0) as u64;
+                            let start = this.session.project().arrangement.clips.get(index).map_or(0, |c| c.at);
+                            this.clip_grab = Some(picked.saturating_sub(start));
                             cx.notify();
                         }),
                     )
@@ -255,11 +262,13 @@ impl DrumMachine {
                         .left(px(n as f32 * bar_px / per as f32))
                         .w(px(bar_px / per as f32))
                         .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                            if let Some((i, to)) = this.clip_drag
-                                && to != Some(at)
-                            {
-                                this.clip_drag = Some((i, Some(at)));
-                                cx.notify();
+                            if let Some((i, to)) = this.clip_drag {
+                                // the clip keeps the distance between its start and where it was picked up
+                                let at = this.session.snap_arrangement(at.saturating_sub(this.clip_grab.unwrap_or(0)));
+                                if to != Some(at) {
+                                    this.clip_drag = Some((i, Some(at)));
+                                    cx.notify();
+                                }
                             }
                         })),
                 );
@@ -388,19 +397,25 @@ impl DrumMachine {
 
     /// Zooms a lane (the arrangement, or the timeline when `timeline`) by `factor`, saved for the project, and scrolls so the place at
     /// window x `anchor_x` stays where it is: the pointer for the wheel, the middle of the view (`None`) for the buttons.
-    pub(super) fn zoom_lane(&mut self, timeline: bool, factor: f32, anchor_x: Option<f32>) {
+    /// `scrolled_by_wheel` is how far the wheel event that asks for this zoom has already scrolled the lane sideways (0 for buttons).
+    pub(super) fn zoom_lane(&mut self, timeline: bool, factor: f32, anchor_x: Option<f32>, scrolled_by_wheel: f32) {
         let pane = if timeline { super::scroll::ScrollPane::Timeline } else { super::scroll::ScrollPane::Arrangement };
         let before = self.session.lane_zoom(timeline);
         self.session.set_lane_zoom(timeline, before * factor);
         let after = self.session.lane_zoom(timeline);
-        if (after - before).abs() < 1e-6 {
-            return;
-        }
         let h = self.scroll_handle(pane).clone();
         let bounds = h.bounds();
-        let x = anchor_x.map_or(f32::from(bounds.size.width) / 2.0, |x| x - f32::from(bounds.origin.x));
         let mut off = h.offset();
-        let content_x = x - f32::from(off.x);
+        // the lane's own scroll view has already taken this wheel event as a sideways scroll (it runs first); take that back
+        let before_x = f32::from(off.x) - scrolled_by_wheel;
+        if (after - before).abs() < 1e-6 {
+            // at the end of the zoom range: nothing zooms, and Ctrl+wheel does not scroll either
+            off.x = px(before_x);
+            h.set_offset(off);
+            return;
+        }
+        let x = anchor_x.map_or(f32::from(bounds.size.width) / 2.0, |x| x - f32::from(bounds.origin.x));
+        let content_x = x - before_x;
         off.x = px((x - content_x * after / before).min(0.0));
         h.set_offset(off);
     }
@@ -421,22 +436,25 @@ impl DrumMachine {
             .items_center()
             .gap_1()
             .child(
-                self.button(out, "\u{2212}", false, BUTTON_ON, cx, move |t, _| t.zoom_lane(timeline, 1.0 / f, None)).text_xs().py(px(0.0)).tooltip(
-                    |_, cx| {
+                self.button(out, "\u{2212}", false, BUTTON_ON, cx, move |t, _| t.zoom_lane(timeline, 1.0 / f, None, 0.0))
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| {
                         cx.new(|_| {
                             Tip("Zoom out around the middle of the view (Ctrl+wheel over the lane zooms at the pointer; saved with this project)"
                                 .into())
                         })
                         .into()
-                    },
-                ),
+                    }),
             )
-            .child(self.button(inn, "+", false, BUTTON_ON, cx, move |t, _| t.zoom_lane(timeline, f, None)).text_xs().py(px(0.0)).tooltip(|_, cx| {
-                cx.new(|_| {
-                    Tip("Zoom in around the middle of the view (Ctrl+wheel over the lane zooms at the pointer; saved with this project)".into())
-                })
-                .into()
-            }))
+            .child(self.button(inn, "+", false, BUTTON_ON, cx, move |t, _| t.zoom_lane(timeline, f, None, 0.0)).text_xs().py(px(0.0)).tooltip(
+                |_, cx| {
+                    cx.new(|_| {
+                        Tip("Zoom in around the middle of the view (Ctrl+wheel over the lane zooms at the pointer; saved with this project)".into())
+                    })
+                    .into()
+                },
+            ))
     }
 
     /// Ctrl (or Cmd) with the wheel over a lane zooms it, keeping the place under the pointer put; a plain wheel still scrolls.
@@ -450,7 +468,9 @@ impl DrumMachine {
             if d == 0.0 {
                 return;
             }
-            this.zoom_lane(timeline, 1.0 + (d / 400.0).clamp(-0.5, 0.5), Some(f32::from(ev.position.x)));
+            // the arrangement's pane scrolls sideways only, so its scroll view has taken the wheel as a sideways scroll already
+            let taken = if timeline { 0.0 } else { d };
+            this.zoom_lane(timeline, 1.0 + (d / 400.0).clamp(-0.5, 0.5), Some(f32::from(ev.position.x)), taken);
             cx.notify();
         }))
     }
