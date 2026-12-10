@@ -168,6 +168,38 @@ fn the_phone_panels_drive_the_session() {
     clear_bar_section().unwrap();
     assert_eq!(snapshot().unwrap().section_bars, 0);
     nudge_bars(-2).unwrap();
+    // The arrangement: a bar, its exact length, the divisions to choose from, and clips moved to the division by ticks.
+    save_loop(String::new()).unwrap();
+    let bar_id = bank().unwrap()[0].id;
+    arrange_saved(bar_id).unwrap();
+    let a = arrangement_info().unwrap();
+    assert_eq!((a.division, a.length.as_str(), a.ticks), (1, "1 bar", 3840));
+    let labels: Vec<_> = a.divisions.iter().map(|d| (d.steps, d.label.as_str())).collect();
+    assert_eq!(
+        labels,
+        [
+            (1, "Bar \u{b7} 1"),
+            (4, "1/4 \u{b7} 4"),
+            (8, "1/8 \u{b7} 8"),
+            (12, "1/8T \u{b7} 12"),
+            (16, "1/16 \u{b7} 16"),
+            (24, "1/16T \u{b7} 24"),
+            (32, "1/32 \u{b7} 32"),
+            (64, "1/64 \u{b7} 64")
+        ]
+    );
+    set_arrangement_division(64).unwrap();
+    assert_eq!(arrangement_info().unwrap().division, 64);
+    move_clip_to(0, 3840 + 89).unwrap(); // a raw tick: it snaps to 60
+    assert!((arrangement().unwrap()[0].at - (3840.0 + 60.0) / 3840.0).abs() < 1e-9);
+    let a = arrangement_info().unwrap();
+    assert_eq!((a.length.as_str(), a.ticks), ("2 bars + 1/64", 3840 + 60 + 3840));
+    nudge_clip_steps(0, 2).unwrap();
+    assert_eq!(arrangement_info().unwrap().length, "2 bars + 3 \u{d7} 1/64");
+    nudge_clip_steps(0, -1000).unwrap();
+    assert_eq!(arrangement_info().unwrap().length, "1 bar");
+    set_arrangement_division(0).unwrap(); // refused, said in the status line, nothing changes
+    assert_eq!(arrangement_info().unwrap().division, 64);
     // Selecting a pass that does not exist leaves the strip on the step loop, and it still edits it.
     select_pass(Some(7)).unwrap();
     let s = snapshot().unwrap();

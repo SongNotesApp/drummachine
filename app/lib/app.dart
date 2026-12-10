@@ -57,6 +57,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   List<PassBlock> blocks = const [];
   List<SavedInfo> saved = const [];
   List<ClipInfo> clips = const [];
+  late ArrangementInfo arrInfo;
   PadDetail? detail;
   Timer? timer;
   String lastMessage = '';
@@ -78,6 +79,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     blocks = be.timeline();
     saved = be.bank();
     clips = be.arrangement();
+    arrInfo = be.arrangementInfo();
     timer = Timer.periodic(widget.pollInterval, (_) => refresh());
   }
 
@@ -111,12 +113,14 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     final d = pad == null ? null : be.padDetail(pad);
     final sv = be.bank();
     final cl = be.arrangement();
+    final ar = be.arrangementInfo();
     // Redraw only when something changed: an idle screen stays idle (less battery, and uiautomator can read it).
     if (mounted &&
         !(sameSnapshot(s, snap) &&
             listEquals(b, blocks) &&
             listEquals(sv, saved) &&
             listEquals(cl, clips) &&
+            ar == arrInfo &&
             pad == sheetPad &&
             sameDetail(d, detail))) {
       setState(() {
@@ -124,6 +128,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
         blocks = b;
         saved = sv;
         clips = cl;
+        arrInfo = ar;
         sheetPad = pad;
         detail = d;
       });
@@ -361,7 +366,10 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
     final arrangement = ArrangementLane(
       clips: clips,
       arrangementPlays: snap.view == 'arrangement',
-      onNudge: (i, by) => act(() => be.nudgeClip(i, by)),
+      info: arrInfo,
+      onNudgeSteps: (i, by) => act(() => be.nudgeClipSteps(i, by)),
+      onMoveClip: (i, at) => act(() => be.moveClipTo(i, at)),
+      onDivision: (steps) => act(() => be.setArrangementDivision(steps)),
       onRemoveClip: (i) => act(() => be.removeClip(i)),
       onPlayArrangement: () => act(() => be.setView('arrangement')),
       onClear: () => confirmClearArrangement(context),

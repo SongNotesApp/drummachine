@@ -134,6 +134,23 @@ pub struct ClipInfo {
     pub length: String,
 }
 
+/// One choice of Steps per bar for placing clips: "Bar · 1", "1/4 · 4" ... "1/64 · 64".
+pub struct DivisionInfo {
+    pub steps: u32,
+    pub label: String,
+}
+
+/// The arrangement as a whole: how clips snap, how long it is (exactly), and the divisions to choose from.
+pub struct ArrangementInfo {
+    /// Steps a bar is split into when a clip is moved (1 is whole bars); clips, nudges and the loop range snap to it.
+    pub division: u32,
+    pub divisions: Vec<DivisionInfo>,
+    /// Its exact length as words: "2 bars", "2 bars + 3 \u{d7} 1/64", "empty".
+    pub length: String,
+    /// Its exact length in ticks (3840 a bar).
+    pub ticks: i64,
+}
+
 /// A recorded pass on the timeline.
 pub struct PassBlock {
     pub id: u32,
@@ -843,6 +860,58 @@ pub fn arrangement() -> Result<Vec<ClipInfo>, String> {
                 }
             })
             .collect()
+    })
+}
+
+/// How the arrangement snaps clips, how long it is, and the divisions offered.
+#[frb(sync)]
+pub fn arrangement_info() -> Result<ArrangementInfo, String> {
+    host::call(|h| {
+        let divisions = drummachine_core::bank::Arrangement::DIVISIONS
+            .into_iter()
+            .map(|steps| {
+                let label = match drummachine_core::Grid::ALL.into_iter().find(|g| u32::from(g.steps_per_beat()) * 4 == u32::from(steps)) {
+                    Some(g) => format!("{} \u{b7} {steps}", g.name()),
+                    None => "Bar \u{b7} 1".to_string(),
+                };
+                DivisionInfo { steps: u32::from(steps), label }
+            })
+            .collect();
+        ArrangementInfo {
+            division: u32::from(h.session.arrangement_division()),
+            divisions,
+            length: h.session.arrangement_length_text(),
+            ticks: h.session.arrangement_ticks() as i64,
+        }
+    })
+}
+
+/// Sets the Steps per bar clips snap to (1 is whole bars); one Undo, clips stay put.
+#[frb(sync)]
+pub fn set_arrangement_division(steps: u32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = u16::try_from(steps)
+            .map_err(|_| drummachine_core::CoreError::Invalid("not a division".into()))
+            .and_then(|s| h.session.set_arrangement_division(s));
+        h.session.note(r);
+    })
+}
+
+/// Moves clip `index` to start `at` ticks in (3840 a bar), snapped to the arrangement's division; one Undo.
+#[frb(sync)]
+pub fn move_clip_to(index: u32, at: i64) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.move_clip_to(index as usize, at.max(0) as u64);
+        h.session.note(r);
+    })
+}
+
+/// Moves clip `index` by `steps` of the arrangement's division (left when negative).
+#[frb(sync)]
+pub fn nudge_clip_steps(index: u32, steps: i32) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.nudge_clip_steps(index as usize, steps);
+        h.session.note(r);
     })
 }
 

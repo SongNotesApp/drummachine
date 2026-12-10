@@ -2,11 +2,13 @@ import 'dart:typed_data';
 
 import 'package:drummachine_app/src/rust/api.dart' as api;
 import 'package:drummachine_app/src/rust/api.dart'
-    show ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
+    show ArrangementInfo, ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
 
 export 'package:drummachine_app/src/rust/api.dart'
     show
+        ArrangementInfo,
         ClipInfo,
+        DivisionInfo,
         PadDetail,
         PadInfo,
         ParamInfo,
@@ -125,6 +127,18 @@ abstract class DrumBackend {
   void clickSaved(int id);
   void arrangeSaved(int id);
   List<ClipInfo> arrangement();
+
+  /// How clips snap (steps per bar), the divisions to choose from, and the arrangement's exact length as words.
+  ArrangementInfo arrangementInfo();
+
+  /// Sets the steps per bar clips snap to (1 is whole bars).
+  void setArrangementDivision(int steps);
+
+  /// Moves clip [index] to start [at] ticks in (3840 a bar); the engine snaps it to the division.
+  void moveClipTo(int index, int at);
+
+  /// Moves clip [index] by [steps] of the division (left when negative).
+  void nudgeClipSteps(int index, int steps);
   void nudgeClip(int index, int bars);
   void removeClip(int index);
   void newProject();
@@ -287,6 +301,16 @@ class RustBackend implements DrumBackend {
   void arrangeSaved(int id) => api.arrangeSaved(id: id);
   @override
   List<ClipInfo> arrangement() => api.arrangement();
+  @override
+  ArrangementInfo arrangementInfo() => api.arrangementInfo();
+  @override
+  void setArrangementDivision(int steps) =>
+      api.setArrangementDivision(steps: steps);
+  @override
+  void moveClipTo(int index, int at) => api.moveClipTo(index: index, at: at);
+  @override
+  void nudgeClipSteps(int index, int steps) =>
+      api.nudgeClipSteps(index: index, steps: steps);
   @override
   void nudgeClip(int index, int bars) =>
       api.nudgeClip(index: index, bars: bars);

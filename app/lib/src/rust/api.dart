@@ -273,6 +273,22 @@ void arrangeSaved({required int id}) =>
 /// The arrangement's clips, in the order they were placed.
 List<ClipInfo> arrangement() => RustLib.instance.api.crateApiArrangement();
 
+/// How the arrangement snaps clips, how long it is, and the divisions offered.
+ArrangementInfo arrangementInfo() =>
+    RustLib.instance.api.crateApiArrangementInfo();
+
+/// Sets the Steps per bar clips snap to (1 is whole bars); one Undo, clips stay put.
+void setArrangementDivision({required int steps}) =>
+    RustLib.instance.api.crateApiSetArrangementDivision(steps: steps);
+
+/// Moves clip `index` to start `at` ticks in (3840 a bar), snapped to the arrangement's division; one Undo.
+void moveClipTo({required int index, required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiMoveClipTo(index: index, at: at);
+
+/// Moves clip `index` by `steps` of the arrangement's division (left when negative).
+void nudgeClipSteps({required int index, required int steps}) =>
+    RustLib.instance.api.crateApiNudgeClipSteps(index: index, steps: steps);
+
 /// Moves clip `index` by `bars` bars (left when negative).
 void nudgeClip({required int index, required int bars}) =>
     RustLib.instance.api.crateApiNudgeClip(index: index, bars: bars);
@@ -303,6 +319,40 @@ void clearBank() => RustLib.instance.api.crateApiClearBank();
 /// Moves the saved loop `id` so it sits at index `to` in the bank (0 is first). One Undo. Clips keep their ids.
 void moveSaved({required int id, required int to}) =>
     RustLib.instance.api.crateApiMoveSaved(id: id, to: to);
+
+/// The arrangement as a whole: how clips snap, how long it is (exactly), and the divisions to choose from.
+class ArrangementInfo {
+  /// Steps a bar is split into when a clip is moved (1 is whole bars); clips, nudges and the loop range snap to it.
+  final int division;
+  final List<DivisionInfo> divisions;
+
+  /// Its exact length as words: "2 bars", "2 bars + 3 \u{d7} 1/64", "empty".
+  final String length;
+
+  /// Its exact length in ticks (3840 a bar).
+  final PlatformInt64 ticks;
+
+  const ArrangementInfo({
+    required this.division,
+    required this.divisions,
+    required this.length,
+    required this.ticks,
+  });
+
+  @override
+  int get hashCode =>
+      division.hashCode ^ divisions.hashCode ^ length.hashCode ^ ticks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ArrangementInfo &&
+          runtimeType == other.runtimeType &&
+          division == other.division &&
+          divisions == other.divisions &&
+          length == other.length &&
+          ticks == other.ticks;
+}
 
 /// A clip on the arrangement (R2b): a saved loop starting on a bar.
 class ClipInfo {
@@ -356,6 +406,25 @@ class ClipInfo {
           at == other.at &&
           len == other.len &&
           length == other.length;
+}
+
+/// One choice of Steps per bar for placing clips: "Bar · 1", "1/4 · 4" ... "1/64 · 64".
+class DivisionInfo {
+  final int steps;
+  final String label;
+
+  const DivisionInfo({required this.steps, required this.label});
+
+  @override
+  int get hashCode => steps.hashCode ^ label.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DivisionInfo &&
+          runtimeType == other.runtimeType &&
+          steps == other.steps &&
+          label == other.label;
 }
 
 /// A pad's settings, for the pad sheet.

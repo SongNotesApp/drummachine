@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drummachine_app/app.dart';
 import 'package:drummachine_app/backend.dart';
+import 'package:drummachine_app/ui/lane_math.dart';
 import 'package:drummachine_app/files.dart';
 
 /// A backend that records calls and holds a snapshot, so the UI is tested without the engine.
@@ -475,6 +476,50 @@ class FakeBackend implements DrumBackend {
   List<ClipInfo> arrangement() => List.of(clips);
   @override
   void nudgeClip(int index, int bars) => calls.add('nudge $index $bars');
+  int division = 1;
+  @override
+  ArrangementInfo arrangementInfo() {
+    final ticks = clips.fold<int>(
+      0,
+      (m, c) => ((c.at + c.len) * 3840).round() > m
+          ? ((c.at + c.len) * 3840).round()
+          : m,
+    );
+    final bars = ticks ~/ 3840;
+    final rest = ticks % 3840;
+    final length = ticks == 0
+        ? 'empty'
+        : rest == 0
+        ? '$bars bar${bars == 1 ? '' : 's'}'
+        : '${bars == 0 ? '' : '$bars bar${bars == 1 ? '' : 's'} + '}${rest ~/ 60} \u00d7 1/64';
+    return ArrangementInfo(
+      division: division,
+      divisions: [
+        for (final (n, l) in [
+          (1, 'Bar'),
+          (4, '1/4'),
+          (12, '1/8T'),
+          (24, '1/16T'),
+          (64, '1/64'),
+        ])
+          DivisionInfo(steps: n, label: '$l \u00b7 $n'),
+      ],
+      length: length,
+      ticks: ticks,
+    );
+  }
+
+  @override
+  void setArrangementDivision(int steps) {
+    calls.add('division $steps');
+    division = steps;
+  }
+
+  @override
+  void moveClipTo(int index, int at) => calls.add('moveTo $index $at');
+  @override
+  void nudgeClipSteps(int index, int steps) =>
+      calls.add('nudgeSteps $index $steps');
   @override
   void removeClip(int index) => calls.add('removeClip $index');
   @override
@@ -941,7 +986,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('clip-right')));
       await tester.pumpAndSettle();
-      expect(be.calls.last, 'nudge 0 1');
+      expect(be.calls.last, 'nudgeSteps 0 1');
       // a sideways drag moves the clip: it shows the bar it lands on, and moves once on release
       final drag = await tester.startGesture(
         tester.getCenter(find.byKey(const Key('clip-0'))),
@@ -958,12 +1003,12 @@ void main() {
       );
       expect(
         be.calls.last,
-        'nudge 0 1',
+        'nudgeSteps 0 1',
         reason: 'nothing moves until the finger lifts',
       );
       await drag.up();
       await tester.pump();
-      expect(be.calls.last, 'nudge 0 2');
+      expect(be.calls.last, 'moveTo 0 7680');
       final back = await tester.startGesture(
         tester.getCenter(find.byKey(const Key('clip-0'))),
       );
@@ -973,7 +1018,7 @@ void main() {
       await tester.pump();
       expect(
         be.calls.last,
-        'nudge 0 2',
+        'moveTo 0 7680',
         reason: 'a drag left of bar 1 stays at bar 1: no move',
       );
       if (find.byKey(const Key('clip-done')).evaluate().isNotEmpty) {
@@ -1018,6 +1063,312 @@ void main() {
       reason: 'the lane is wide enough to scroll to bar 500',
     );
   });
+
+  group(
+    'the arrangement lane zooms with two fingers and moves clips by steps',
+    () {
+      Future<FakeBackend> laneWith(
+        WidgetTester tester,
+        List<ClipInfo> clips,
+      ) async {
+        final be = await pump(tester);
+        be.clips.addAll(clips);
+        await tester.pump(const Duration(milliseconds: 50));
+        return be;
+      }
+
+      const bar = ClipInfo(
+        index: 0,
+        saved: 1,
+        name: 'Bar',
+        bar: 0,
+        bars: 1,
+        at: 0,
+        len: 1,
+        length: '1 bar',
+      );
+
+      double clipWidth(WidgetTester tester, int i) =>
+          tester.getSize(find.byKey(Key('clip-$i'))).width;
+
+      Future<void> twoFingers(
+        WidgetTester tester,
+        Offset center,
+        double from,
+        double to,
+      ) async {
+        final a = await tester.startGesture(
+          center - Offset(from / 2, 0),
+          pointer: 21,
+        );
+        final b = await tester.startGesture(
+          center + Offset(from / 2, 0),
+          pointer: 22,
+        );
+        await tester.pump();
+        for (var i = 1; i <= 5; i++) {
+          final d = from + (to - from) * i / 5;
+          await a.moveTo(center - Offset(d / 2, 0));
+          await b.moveTo(center + Offset(d / 2, 0));
+          await tester.pump();
+        }
+        await a.up();
+        await b.up();
+        await tester.pump();
+        await tester.pump();
+      }
+
+      test(
+        'the two-finger zoom factor follows the flag and stays in range',
+        () {
+          // fingers moving together (scale below 1): in, as asked, unless the flag is flipped
+          expect(laneZoomFactor(0.5, pinchZoomsIn: true), 2);
+          expect(laneZoomFactor(2, pinchZoomsIn: true), 0.5);
+          expect(laneZoomFactor(0.5, pinchZoomsIn: false), 0.5);
+          expect(laneZoomFactor(2, pinchZoomsIn: false), 2);
+          expect(laneZoomFactor(0), 1);
+          expect(laneZoomFactor(double.nan), 1);
+          expect(clampLaneZoom(1000), kLaneZoomMax);
+          expect(clampLaneZoom(0.001), kLaneZoomMin);
+          expect(kLaneZoomMax, greaterThanOrEqualTo(64));
+          expect(
+            kPinchZoomsIn,
+            isTrue,
+            reason: 'shipped the way Michael asked: pinch zooms in, spread out',
+          );
+        },
+      );
+
+      test('clip drops snap to the division, down to 1/64 and triplets', () {
+        expect(snapClipTicks(1000, 1), 0);
+        expect(snapClipTicks(2000, 1), 3840);
+        expect(snapClipTicks(1000, 4), 960);
+        expect(snapClipTicks(1000, 64), 1020);
+        expect(snapClipTicks(1000, 12), 960);
+        expect(snapClipTicks(1200, 12), 1280);
+        expect(snapClipTicks(100, 24), 160);
+        expect(snapClipTicks(-500, 64), 0);
+        expect(positionText(0), 'bar 1');
+        expect(positionText(3840 + 960), 'bar 2, beat 2');
+        expect(positionText(3840 + 180), 'bar 2 + 3/64 of a bar');
+        expect(positionText(2 * 3840 + 320), 'bar 3 + 1/12 of a bar');
+      });
+
+      testWidgets('a pinch zooms the lane in and a spread zooms it out', (
+        tester,
+      ) async {
+        await laneWith(tester, [bar]);
+        final centre = tester.getCenter(
+          find.byKey(const Key('arrangement-scroll')),
+        );
+        final w0 = clipWidth(tester, 0);
+        await twoFingers(tester, centre, 200, 100); // together: a pinch
+        final w1 = clipWidth(tester, 0);
+        expect(
+          w1 > w0,
+          kPinchZoomsIn,
+          reason: 'a pinch zooms in (the clip grows) as asked',
+        );
+        expect(
+          (w1 + 3) / (w0 + 3),
+          closeTo(2, 0.05),
+          reason: 'halving the distance doubles the zoom',
+        );
+        await twoFingers(tester, centre, 100, 400); // apart: a spread
+        final w2 = clipWidth(tester, 0);
+        expect(
+          w2 < w1,
+          kPinchZoomsIn,
+          reason: 'a spread zooms out, the other way',
+        );
+        expect(w2, lessThan(w0), reason: 'four times the distance, a quarter');
+      });
+
+      testWidgets('the zoom is kept within its range', (tester) async {
+        await laneWith(tester, [bar]);
+        final centre = tester.getCenter(
+          find.byKey(const Key('arrangement-scroll')),
+        );
+        await twoFingers(tester, centre, 160, 8); // 20 times
+        await twoFingers(tester, centre, 160, 8); // and again: past 64 times
+        expect(
+          (clipWidth(tester, 0) + 3) / 44,
+          closeTo(kLaneZoomMax, 0.5),
+          reason: 'at the most, 64 times',
+        );
+        await twoFingers(tester, centre, 8, 160);
+        await twoFingers(tester, centre, 8, 160);
+        await twoFingers(tester, centre, 8, 160);
+        expect(
+          (clipWidth(tester, 0) + 3) / 44,
+          closeTo(kLaneZoomMin, 0.01),
+          reason: 'at the least, half',
+        );
+      });
+
+      testWidgets('the zoom keeps the place between the fingers where it is', (
+        tester,
+      ) async {
+        await laneWith(tester, [
+          bar,
+          const ClipInfo(
+            index: 1,
+            saved: 1,
+            name: 'Far',
+            bar: 6,
+            bars: 1,
+            at: 6,
+            len: 1,
+            length: '1 bar',
+          ),
+        ]);
+        final view = tester.getRect(
+          find.byKey(const Key('arrangement-scroll')),
+        );
+        final focal = Offset(view.left + 150, view.center.dy);
+        final before = tester.getTopLeft(find.byKey(const Key('clip-1'))).dx;
+        final w0 = clipWidth(tester, 1);
+        await twoFingers(tester, focal, 120, 60);
+        final after = tester.getTopLeft(find.byKey(const Key('clip-1'))).dx;
+        final z = (clipWidth(tester, 1) + 3) / (w0 + 3);
+        expect(z, closeTo(2, 0.1));
+        expect(
+          after,
+          closeTo(focal.dx + (before - focal.dx) * z, 1.5),
+          reason: 'the content under the fingers stayed under them',
+        );
+      });
+
+      testWidgets('one finger still scrolls the lane', (tester) async {
+        await laneWith(tester, [
+          const ClipInfo(
+            index: 0,
+            saved: 1,
+            name: 'Far',
+            bar: 30,
+            bars: 1,
+            at: 30,
+            len: 1,
+            length: '1 bar',
+          ),
+        ]);
+        final scroll = find.byKey(const Key('arrangement-scroll'));
+        final pos = tester.state<ScrollableState>(
+          find.descendant(of: scroll, matching: find.byType(Scrollable)),
+        );
+        final view = tester.getRect(scroll);
+        // a finger on empty lane
+        await tester.dragFrom(view.center, const Offset(-200, 0));
+        await tester.pump();
+        expect(pos.position.pixels, greaterThan(100));
+      });
+
+      testWidgets(
+        'a dragged clip lands on the division: 1/64, a triplet, or the bar',
+        (tester) async {
+          final be = await laneWith(tester, [bar]);
+          Future<void> dragBy(double dx) async {
+            final g = await tester.startGesture(
+              tester.getCenter(find.byKey(const Key('clip-0'))),
+            );
+            await g.moveBy(const Offset(25, 0));
+            await tester.pump();
+            await g.moveBy(Offset(dx, 0));
+            await tester.pump();
+            await g.up();
+            await tester.pump();
+          }
+
+          // at 1/64 a step is 60 ticks: any drop is a multiple of 60, and not a bar
+          be.division = 64;
+          await tester.pump(const Duration(milliseconds: 50));
+          await dragBy(47);
+          var to = int.parse(be.calls.last.split(' ').last);
+          expect(be.calls.last, startsWith('moveTo 0 '));
+          expect(to % 60, 0);
+          expect(to % 3840, isNot(0));
+          expect(to, closeTo(47 / 44 * 3840, 90));
+          // at 1/8T a step is 320 ticks
+          be.division = 12;
+          await tester.pump(const Duration(milliseconds: 50));
+          await dragBy(60);
+          to = int.parse(be.calls.last.split(' ').last);
+          expect(to % 320, 0);
+          expect(to % 960, isNot(0), reason: 'a triplet step is off the beat');
+          // whole bars as before
+          be.division = 1;
+          await tester.pump(const Duration(milliseconds: 50));
+          await dragBy(100);
+          expect(be.calls.last, 'moveTo 0 7680');
+        },
+      );
+
+      testWidgets(
+        'the drag shows where the clip lands, and the header reads the exact length',
+        (tester) async {
+          final be = await laneWith(tester, [
+            bar,
+            const ClipInfo(
+              index: 1,
+              saved: 2,
+              name: 'Short',
+              bar: 1,
+              bars: 1,
+              at: 1,
+              len: 3 / 64,
+              length: '3 \u00d7 1/64',
+            ),
+          ]);
+          expect(
+            find.text('Arrangement · 1 bar + 3 \u00d7 1/64'),
+            findsOneWidget,
+          );
+          be.division = 64;
+          await tester.pump(const Duration(milliseconds: 50));
+          final g = await tester.startGesture(
+            tester.getCenter(find.byKey(const Key('clip-0'))),
+          );
+          await g.moveBy(const Offset(25, 0));
+          await tester.pump();
+          await g.moveBy(const Offset(15, 0));
+          await tester.pump();
+          final label = tester.widget<Text>(
+            find.byKey(const Key('clip-drag-target')),
+          );
+          expect(label.data, startsWith('bar 1 + '));
+          expect(label.data, endsWith('of a bar'));
+          await g.up();
+          await tester.pump();
+        },
+      );
+
+      testWidgets('the grid menu sets the division and the nudges are steps', (
+        tester,
+      ) async {
+        final be = await laneWith(tester, [bar]);
+        expect(find.text('Grid Bar \u25be'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('arrangement-division')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('arrangement-division-64')));
+        await tester.pumpAndSettle();
+        expect(be.calls.last, 'division 64');
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Grid 1/64 \u25be'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('clip-0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('clip-right')));
+        await tester.pumpAndSettle();
+        expect(be.calls.last, 'nudgeSteps 0 1');
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const Key('clip-left')))
+              .onPressed,
+          isNull,
+          reason: 'a clip at the start has nothing to the left',
+        );
+      });
+    },
+  );
 
   testWidgets(
     'a short clip off the bar line is drawn at its exact place and width and named by its exact length',
