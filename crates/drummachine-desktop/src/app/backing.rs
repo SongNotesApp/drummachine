@@ -195,7 +195,12 @@ impl DrumMachine {
                 }
                 let (left, right) = (f32::from(bounds.origin.x), f32::from(bounds.origin.x) + f32::from(bounds.size.width));
                 let (h, mid) = (f32::from(bounds.size.height), f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0);
-                for c in 0..cols {
+                // only the columns in view: zoomed in far, the wave is tens of thousands of pixels wide
+                let view = window.content_mask().bounds;
+                let (vl, vr) = (f32::from(view.origin.x), f32::from(view.origin.x) + f32::from(view.size.width));
+                let first = (((vl - left - start) / 2.0).floor().max(0.0)) as usize;
+                let last = ((((vr - left - start) / 2.0).ceil().max(0.0)) as usize).min(cols);
+                for c in first..last {
                     let x = left + start + c as f32 * 2.0;
                     if x < left || x + 1.5 > right {
                         continue;

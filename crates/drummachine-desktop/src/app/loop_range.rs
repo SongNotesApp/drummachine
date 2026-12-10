@@ -1,7 +1,7 @@
 //! The loop range bar over the arrangement and song rulers, its Loop toggle and typed ends, the rewind button, and dragging a
 //! clip's edge to repeat it.
 //!
-//! Drag on the loop bar to set a range (whole bars; hold Alt for beats); drag a band edge to move that end. A click on the band
+//! Drag on the loop bar to set a range (whole bars, or steps of the arrangement's Steps per bar when it is finer; hold Alt for beats); drag a band edge to move that end. A click on the band
 //! without dragging toggles it. L toggles too, and Home (or ⏮) rewinds to the range's start when it is on, else to bar 1.
 
 use super::{BUTTON_ON, DIM, DrumMachine as DrumApp, Field, LINE, SeekLane, TEXT, Tip, WARN};
@@ -70,20 +70,13 @@ impl DrumApp {
         (w > 0.0).then_some((f32::from(origin), w, beats))
     }
 
-    /// The tick under `x` on `lane`'s ruler, rounded to a bar, or to the arrangement's division on the arrangement when it is finer
-    /// (or a beat when `fine`).
+    /// The tick under `x` on `lane`'s ruler, rounded to a bar, or to a step of the arrangement's division on the arrangement when it is
+    /// finer than whole bars (or to a beat when `fine`, on the other rulers).
     fn loop_beat_at(&self, lane: SeekLane, x: f32, fine: bool) -> Option<u64> {
         let (origin, w, beats) = self.lane_geometry(lane)?;
         let tpb = f64::from(drummachine_core::TICKS_PER_BEAT);
         let at = f64::from(((x - origin) / w).clamp(0.0, 1.0)) * beats * tpb;
-        let division = self.session.arrangement_division();
-        let unit = if fine {
-            tpb
-        } else if lane == SeekLane::Arrangement && division > 1 {
-            self.session.arrangement_step_ticks() as f64
-        } else {
-            f64::from(drummachine_core::BEATS_PER_BAR) * tpb
-        };
+        let unit = self.session.loop_range_drag_step(lane == SeekLane::Arrangement, fine) as f64;
         Some(((at / unit).round() * unit).min(beats * tpb) as u64)
     }
 
@@ -112,7 +105,12 @@ impl DrumApp {
             .rounded_sm()
             .bg(rgb(LINE))
             .cursor(CursorStyle::Crosshair)
-            .tooltip(|_, cx| cx.new(|_| Tip("Drag to set a loop range (Alt: beats); drag its ends to move them; L turns it on or off".into())).into())
+            .tooltip(|_, cx| {
+                cx.new(|_| {
+                    Tip("Drag to set a loop range (snaps to Steps per bar; Alt: beats); drag its ends to move them; L turns it on or off".into())
+                })
+                .into()
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {

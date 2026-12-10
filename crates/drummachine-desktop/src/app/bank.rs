@@ -153,7 +153,8 @@ impl DrumMachine {
 
     /// Pixels per arrangement bar at the current zoom (the lane scrolls; it is not squeezed to the window).
     pub(super) fn arrangement_bar_px(&self) -> f32 {
-        (Self::ARRANGEMENT_BAR_DEFAULT * self.session.lane_zoom(false)).clamp(Self::ARRANGEMENT_BAR_MIN, Self::ARRANGEMENT_BAR_DEFAULT * 8.0)
+        (Self::ARRANGEMENT_BAR_DEFAULT * self.session.lane_zoom(false))
+            .clamp(Self::ARRANGEMENT_BAR_MIN, Self::ARRANGEMENT_BAR_DEFAULT * drummachine_desktop::layout::ARRANGEMENT_ZOOM_RANGE.1)
     }
 
     /// The arrangement: saved loops lined up on bars. Drag a clip to move it; click one for its nudge and remove buttons.
@@ -308,7 +309,7 @@ impl DrumMachine {
             None => div().text_xs().text_color(rgb(DIM)).child(if clips.is_empty() {
                 "+ on a saved loop lines it up here; Plays › Arrangement plays it".to_string()
             } else {
-                format!("{used} bar{} · drag a clip to move it, click it to nudge or remove", if used == 1 { "" } else { "s" })
+                format!("{} · drag a clip to move it, click it to nudge or remove", s.arrangement_length_text())
             }),
         };
         let zoom = self.zoom_buttons(false, cx);
@@ -385,12 +386,34 @@ impl DrumMachine {
         row
     }
 
-    /// − and + zoom a lane out and in (the arrangement, or the timeline when `timeline`); saved for the project.
+    /// Zooms a lane (the arrangement, or the timeline when `timeline`) by `factor`, saved for the project, and scrolls so the place at
+    /// window x `anchor_x` stays where it is: the pointer for the wheel, the middle of the view (`None`) for the buttons.
+    pub(super) fn zoom_lane(&mut self, timeline: bool, factor: f32, anchor_x: Option<f32>) {
+        let pane = if timeline { super::scroll::ScrollPane::Timeline } else { super::scroll::ScrollPane::Arrangement };
+        let before = self.session.lane_zoom(timeline);
+        self.session.set_lane_zoom(timeline, before * factor);
+        let after = self.session.lane_zoom(timeline);
+        if (after - before).abs() < 1e-6 {
+            return;
+        }
+        let h = self.scroll_handle(pane).clone();
+        let bounds = h.bounds();
+        let x = anchor_x.map_or(f32::from(bounds.size.width) / 2.0, |x| x - f32::from(bounds.origin.x));
+        let mut off = h.offset();
+        let content_x = x - f32::from(off.x);
+        off.x = px((x - content_x * after / before).min(0.0));
+        h.set_offset(off);
+    }
+
+    /// How much one press of a zoom button changes a lane: the arrangement goes in steps of half again (it has a wide range, down
+    /// to 1/64 of a bar), the timeline by a quarter.
+    fn zoom_button_factor(timeline: bool) -> f32 {
+        if timeline { 1.25 } else { 1.5 }
+    }
+
+    /// − and + zoom a lane out and in around the middle of the view (the arrangement, or the timeline when `timeline`); saved for the project.
     pub(super) fn zoom_buttons(&self, timeline: bool, cx: &mut Context<Self>) -> Div {
-        let step = move |t: &mut Self, f: f32| {
-            let z = t.session.lane_zoom(timeline) * f;
-            t.session.set_lane_zoom(timeline, z);
-        };
+        let f = Self::zoom_button_factor(timeline);
         let (out, inn) = if timeline { ("timeline-zoom-out", "timeline-zoom-in") } else { ("arrangement-zoom-out", "arrangement-zoom-in") };
         div()
             .flex()
@@ -398,17 +421,22 @@ impl DrumMachine {
             .items_center()
             .gap_1()
             .child(
-                self.button(out, "\u{2212}", false, BUTTON_ON, cx, move |t, _| step(t, 1.0 / 1.25))
-                    .text_xs()
-                    .py(px(0.0))
-                    .tooltip(|_, cx| cx.new(|_| Tip("Zoom out (Ctrl+wheel over the lane; saved with this project)".into())).into()),
+                self.button(out, "\u{2212}", false, BUTTON_ON, cx, move |t, _| t.zoom_lane(timeline, 1.0 / f, None)).text_xs().py(px(0.0)).tooltip(
+                    |_, cx| {
+                        cx.new(|_| {
+                            Tip("Zoom out around the middle of the view (Ctrl+wheel over the lane zooms at the pointer; saved with this project)"
+                                .into())
+                        })
+                        .into()
+                    },
+                ),
             )
-            .child(
-                self.button(inn, "+", false, BUTTON_ON, cx, move |t, _| step(t, 1.25))
-                    .text_xs()
-                    .py(px(0.0))
-                    .tooltip(|_, cx| cx.new(|_| Tip("Zoom in (Ctrl+wheel over the lane; saved with this project)".into())).into()),
-            )
+            .child(self.button(inn, "+", false, BUTTON_ON, cx, move |t, _| t.zoom_lane(timeline, f, None)).text_xs().py(px(0.0)).tooltip(|_, cx| {
+                cx.new(|_| {
+                    Tip("Zoom in around the middle of the view (Ctrl+wheel over the lane zooms at the pointer; saved with this project)".into())
+                })
+                .into()
+            }))
     }
 
     /// Ctrl (or Cmd) with the wheel over a lane zooms it, keeping the place under the pointer put; a plain wheel still scrolls.
@@ -422,19 +450,7 @@ impl DrumMachine {
             if d == 0.0 {
                 return;
             }
-            let pane = if timeline { super::scroll::ScrollPane::Timeline } else { super::scroll::ScrollPane::Arrangement };
-            let before = this.session.lane_zoom(timeline);
-            let after = before * (1.0 + (d / 400.0).clamp(-0.5, 0.5));
-            this.session.set_lane_zoom(timeline, after);
-            let after = this.session.lane_zoom(timeline);
-            // keep the content under the pointer where it is
-            let h = this.scroll_handle(pane).clone();
-            let bounds = h.bounds();
-            let x = f32::from(ev.position.x) - f32::from(bounds.origin.x);
-            let mut off = h.offset();
-            let content_x = x - f32::from(off.x);
-            off.x = px((x - content_x * after / before).min(0.0));
-            h.set_offset(off);
+            this.zoom_lane(timeline, 1.0 + (d / 400.0).clamp(-0.5, 0.5), Some(f32::from(ev.position.x)));
             cx.notify();
         }))
     }
