@@ -29,8 +29,11 @@ class FakeBackend implements DrumBackend {
   int stripPass = 0;
   int sectionStart = 0;
   int sectionBars = 0;
-  int beatStart = 0;
-  int beatCount = 0;
+  int pickStart = 0;
+  int pickCount = 0;
+
+  /// A loop that is not whole bars (a short loop from the bank on the strip): its steps; null for whole bars.
+  int? loopSteps;
   final List<PluginInfo> chain = [
     PluginInfo(
       id: 'weirdnet.gain',
@@ -85,7 +88,7 @@ class FakeBackend implements DrumBackend {
   ];
 
   int get perBar => resolution == '1/8T' ? 12 : 16;
-  int get stepCount => perBar * bars;
+  int get stepCount => loopSteps ?? perBar * bars;
 
   @override
   Snapshot snapshot() => Snapshot(
@@ -127,8 +130,9 @@ class FakeBackend implements DrumBackend {
     stripPass: stripPass,
     sectionStart: sectionStart,
     sectionBars: sectionBars,
-    beatSectionStart: beatStart,
-    beatSectionBeats: beatCount,
+    stepSectionStart: pickStart,
+    stepSectionSteps: pickCount,
+    stepSectionText: pickCount == 0 ? '' : 'Steps $pickStart+$pickCount',
   );
 
   @override
@@ -223,25 +227,25 @@ class FakeBackend implements DrumBackend {
   void clearBarSection() {
     calls.add('clearBarSection');
     sectionBars = 0;
-    beatCount = 0;
+    pickCount = 0;
   }
 
   @override
-  void pickBeats(int from, int to) {
-    calls.add('pickBeats $from $to');
+  void pickSteps(int from, int to) {
+    calls.add('pickSteps $from $to');
     sectionBars = 0;
     final start = from < to ? from : to;
     final count = (from - to).abs() + 1;
-    if (count == 1 && beatCount == 1 && beatStart == start) {
-      beatCount = 0;
+    if (count == 1 && pickCount == 1 && pickStart == start) {
+      pickCount = 0;
     } else {
-      beatStart = start;
-      beatCount = count;
+      pickStart = start;
+      pickCount = count;
     }
   }
 
   @override
-  void saveBeatSection() => calls.add('saveBeatSection');
+  void saveStepSection() => calls.add('saveStepSection');
 
   @override
   void toggleGate(int pad) {
@@ -841,43 +845,54 @@ void main() {
   );
 
   testWidgets(
-    'a tap or a long-press drag over the bar header picks beats that save as a shorter loop',
+    'a tap or a long-press drag over the bar header picks steps on the grid that save as a shorter loop',
     (tester) async {
       final be = await pump(tester);
       be.bars = 2;
       await tester.pump(const Duration(milliseconds: 50));
-      final header = find.byKey(const Key('beat-header'));
+      final header = find.byKey(const Key('step-header'));
       expect(header, findsOneWidget);
       final box = tester.getRect(header);
-      final beatW = box.width / 8;
-      // a tap in beat 3 (bar 1)
-      await tester.tapAt(Offset(box.left + beatW * 2.5, box.center.dy));
+      final stepW = box.width / 32;
+      // a tap on step 6 (bar 1, beat 2, its second 1/16)
+      await tester.tapAt(Offset(box.left + stepW * 5.5, box.center.dy));
       await tester.pump(const Duration(milliseconds: 50));
-      expect(be.calls.last, 'pickBeats 2 2');
-      expect(find.text('Bar 1 beat 3 picked \u00b7 1 beat'), findsOneWidget);
-      // a long press in beat 4 dragged to beat 6 (the header moved down under the pick row)
+      expect(be.calls.last, 'pickSteps 5 5');
+      expect(find.text('Steps 5+1 picked'), findsOneWidget);
+      // a long press on step 7 dragged to step 10 (the header moved down under the pick row)
       final box2 = tester.getRect(header);
       expect(box2.width, box.width);
       final g = await tester.startGesture(
-        Offset(box2.left + beatW * 3.5, box2.center.dy),
+        Offset(box2.left + stepW * 6.5, box2.center.dy),
       );
       await tester.pump(const Duration(milliseconds: 600));
-      await g.moveTo(Offset(box2.left + beatW * 5.5, box2.center.dy));
+      await g.moveTo(Offset(box2.left + stepW * 9.5, box2.center.dy));
       await tester.pump(const Duration(milliseconds: 50));
       await g.up();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(be.calls.last, 'pickBeats 3 5');
-      expect(
-        find.text('Bars 1.4\u20132.2 picked \u00b7 3 beats'),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('beats-save')));
+      expect(be.calls.last, 'pickSteps 6 9');
+      expect(find.text('Steps 6+4 picked'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('steps-save')));
       await tester.pump(const Duration(milliseconds: 50));
-      expect(be.calls.last, 'saveBeatSection');
-      await tester.tap(find.byKey(const Key('beats-clear')));
+      expect(be.calls.last, 'saveStepSection');
+      await tester.tap(find.byKey(const Key('steps-clear')));
       await tester.pump(const Duration(milliseconds: 50));
       expect(be.calls.last, 'clearBarSection');
-      expect(find.byKey(const Key('beats-label')), findsNothing);
+      expect(find.byKey(const Key('steps-label')), findsNothing);
+      // a loop that is not whole bars (three steps loaded from the bank): no bar numbers, but its steps still pick
+      be.loopSteps = 3;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('pick-bar-0')), findsNothing);
+      final short = tester.getRect(header);
+      await tester.tapAt(
+        Offset(short.left + short.width / 3 * 1.5, short.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'pickSteps 1 1');
+      // with a pass selected the strip shows the pass: no header
+      be.stripPass = 1;
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(header, findsNothing);
     },
   );
 

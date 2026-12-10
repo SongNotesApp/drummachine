@@ -147,15 +147,24 @@ fn the_phone_panels_drive_the_session() {
     assert_eq!((s.bars, s.section_bars), (1, 0));
     assert!(undo().unwrap() && undo().unwrap() && undo().unwrap());
     assert_eq!(snapshot().unwrap().bars, 3);
-    // Beats 2-3 of bar 1 saved as a two-beat loop; picking bars takes their place.
-    pick_beats(2, 1).unwrap();
+    // Beats 2-3 of bar 1 (steps 4-11 at 1/16) saved as a two-beat loop; picking bars takes their place.
+    pick_steps(11, 4).unwrap();
     let s = snapshot().unwrap();
-    assert_eq!((s.beat_section_start, s.beat_section_beats, s.section_bars), (1, 2, 0));
-    save_beat_section().unwrap();
-    assert_eq!(snapshot().unwrap().undo_label, "saving the beats");
+    assert_eq!((s.step_section_start, s.step_section_steps, s.section_bars), (4, 8, 0));
+    assert_eq!(s.step_section_text, "Bar 1 beats 2\u{2013}3 (2 beats)");
+    save_step_section().unwrap();
+    assert_eq!(snapshot().unwrap().undo_label, "saving the steps");
     assert!(undo().unwrap());
+    // one step off the beat at 1/64
+    set_resolution("1/64".into()).unwrap();
+    pick_steps(18, 18).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.step_section_start, s.step_section_steps, s.step_section_text.as_str()), (18, 1, "Bar 1 beat 2 step 3 \u{b7} 1/64"));
+    save_step_section().unwrap();
+    assert_eq!(snapshot().unwrap().undo_label, "saving the steps");
+    assert!(undo().unwrap() && undo().unwrap());
     pick_bar(2, false).unwrap();
-    assert_eq!(snapshot().unwrap().beat_section_beats, 0);
+    assert_eq!(snapshot().unwrap().step_section_steps, 0);
     clear_bar_section().unwrap();
     assert_eq!(snapshot().unwrap().section_bars, 0);
     nudge_bars(-2).unwrap();

@@ -208,13 +208,13 @@ void cloneBar({required int bar}) =>
 void pickBar({required int bar, required bool extend}) =>
     RustLib.instance.api.crateApiPickBar(bar: bar, extend: extend);
 
-/// Picks the beats from `from` to `to` (from 0, either order, through the loop) for a shorter loop: a long-press drag over the bar
-/// header on the phone. The one picked beat again lets go of it.
-void pickBeats({required int from, required int to}) =>
-    RustLib.instance.api.crateApiPickBeats(from: from, to: to);
+/// Picks the steps from `from` to `to` (from 0, either order, through the loop, on the strip's grid) for a shorter loop: a tap or a
+/// long-press drag over the bar header on the phone. The one picked step again lets go of it.
+void pickSteps({required int from, required int to}) =>
+    RustLib.instance.api.crateApiPickSteps(from: from, to: to);
 
-/// Saves the picked beats to the bank as a shorter loop of their own (undoable).
-void saveBeatSection() => RustLib.instance.api.crateApiSaveBeatSection();
+/// Saves the picked steps to the bank as a shorter loop of their own, exactly that long (undoable).
+void saveStepSection() => RustLib.instance.api.crateApiSaveStepSection();
 
 /// Lets go of the picked section of bars.
 void clearBarSection() => RustLib.instance.api.crateApiClearBarSection();
@@ -646,9 +646,11 @@ class Snapshot {
   final int sectionStart;
   final int sectionBars;
 
-  /// Beats picked for a shorter loop: the first beat (from 0, through the loop) and how many; `beat_section_beats` is 0 when none.
-  final int beatSectionStart;
-  final int beatSectionBeats;
+  /// Steps picked for a shorter loop, on the strip's grid: the first step (from 0, through the loop) and how many;
+  /// `step_section_steps` is 0 when none. `step_section_text` names it ("Bar 2 beat 3 · 1/64 ×3", "Bar 2 beats 1–2 (2 beats)").
+  final int stepSectionStart;
+  final int stepSectionSteps;
+  final String stepSectionText;
 
   const Snapshot({
     required this.bpm,
@@ -677,8 +679,9 @@ class Snapshot {
     required this.stripPass,
     required this.sectionStart,
     required this.sectionBars,
-    required this.beatSectionStart,
-    required this.beatSectionBeats,
+    required this.stepSectionStart,
+    required this.stepSectionSteps,
+    required this.stepSectionText,
   });
 
   @override
@@ -709,8 +712,9 @@ class Snapshot {
       stripPass.hashCode ^
       sectionStart.hashCode ^
       sectionBars.hashCode ^
-      beatSectionStart.hashCode ^
-      beatSectionBeats.hashCode;
+      stepSectionStart.hashCode ^
+      stepSectionSteps.hashCode ^
+      stepSectionText.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -743,6 +747,7 @@ class Snapshot {
           stripPass == other.stripPass &&
           sectionStart == other.sectionStart &&
           sectionBars == other.sectionBars &&
-          beatSectionStart == other.beatSectionStart &&
-          beatSectionBeats == other.beatSectionBeats;
+          stepSectionStart == other.stepSectionStart &&
+          stepSectionSteps == other.stepSectionSteps &&
+          stepSectionText == other.stepSectionText;
 }

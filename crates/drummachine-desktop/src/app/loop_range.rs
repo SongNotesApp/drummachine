@@ -59,7 +59,10 @@ impl DrumApp {
             SeekLane::Song => {
                 let b = self.song_seek_bounds;
                 let blocks = self.session.timeline_blocks();
-                let end = blocks.iter().map(|bl| bl.start + bl.beats).fold(f64::from(self.session.project().loop_.beats), f64::max);
+                let end = blocks
+                    .iter()
+                    .map(|bl| bl.start + bl.beats)
+                    .fold(self.session.project().loop_.length as f64 / f64::from(drummachine_core::TICKS_PER_BEAT), f64::max);
                 (b.origin.x, b.size.width, end.ceil().max(1.0))
             }
         };

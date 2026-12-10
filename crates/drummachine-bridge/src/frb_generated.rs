@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2072580127;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -485601964;
 
 // Section: executor
 
@@ -755,14 +755,14 @@ fn wire__crate__api__pick_bar_impl(
         },
     )
 }
-fn wire__crate__api__pick_beats_impl(
+fn wire__crate__api__pick_steps_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "pick_beats",
+            debug_name: "pick_steps",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -773,7 +773,7 @@ fn wire__crate__api__pick_beats_impl(
             let api_to = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, String>((move || {
-                let output_ok = crate::api::pick_beats(api_from, api_to)?;
+                let output_ok = crate::api::pick_steps(api_from, api_to)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -983,28 +983,6 @@ fn wire__crate__api__save_bar_section_impl(
         },
     )
 }
-fn wire__crate__api__save_beat_section_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "save_beat_section",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
-            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            deserializer.end();
-            transform_result_sse::<_, String>((move || {
-                let output_ok = crate::api::save_beat_section()?;
-                std::result::Result::Ok(output_ok)
-            })())
-        },
-    )
-}
 fn wire__crate__api__save_loop_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1045,6 +1023,28 @@ fn wire__crate__api__save_project_impl(
             deserializer.end();
             transform_result_sse::<_, String>((move || {
                 let output_ok = crate::api::save_project()?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__save_step_section_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "save_step_section",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let output_ok = crate::api::save_step_section()?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -2013,8 +2013,9 @@ impl SseDecode for crate::api::Snapshot {
         let mut var_stripPass = <u32>::sse_decode(deserializer);
         let mut var_sectionStart = <u32>::sse_decode(deserializer);
         let mut var_sectionBars = <u32>::sse_decode(deserializer);
-        let mut var_beatSectionStart = <u32>::sse_decode(deserializer);
-        let mut var_beatSectionBeats = <u32>::sse_decode(deserializer);
+        let mut var_stepSectionStart = <u32>::sse_decode(deserializer);
+        let mut var_stepSectionSteps = <u32>::sse_decode(deserializer);
+        let mut var_stepSectionText = <String>::sse_decode(deserializer);
         return crate::api::Snapshot {
             bpm: var_bpm,
             playing: var_playing,
@@ -2042,8 +2043,9 @@ impl SseDecode for crate::api::Snapshot {
             strip_pass: var_stripPass,
             section_start: var_sectionStart,
             section_bars: var_sectionBars,
-            beat_section_start: var_beatSectionStart,
-            beat_section_beats: var_beatSectionBeats,
+            step_section_start: var_stepSectionStart,
+            step_section_steps: var_stepSectionSteps,
+            step_section_text: var_stepSectionText,
         };
     }
 }
@@ -2119,7 +2121,7 @@ fn pde_ffi_dispatcher_sync_impl(
         29 => wire__crate__api__pad_down_impl(ptr, rust_vec_len, data_len),
         30 => wire__crate__api__pad_up_impl(ptr, rust_vec_len, data_len),
         31 => wire__crate__api__pick_bar_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__pick_beats_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__pick_steps_impl(ptr, rust_vec_len, data_len),
         33 => wire__crate__api__plugin_ids_impl(ptr, rust_vec_len, data_len),
         34 => wire__crate__api__project_file_impl(ptr, rust_vec_len, data_len),
         35 => wire__crate__api__release_all_impl(ptr, rust_vec_len, data_len),
@@ -2129,9 +2131,9 @@ fn pde_ffi_dispatcher_sync_impl(
         39 => wire__crate__api__rename_saved_impl(ptr, rust_vec_len, data_len),
         40 => wire__crate__api__resolutions_impl(ptr, rust_vec_len, data_len),
         41 => wire__crate__api__save_bar_section_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__save_beat_section_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__save_loop_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__save_project_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__save_loop_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__save_project_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__save_step_section_impl(ptr, rust_vec_len, data_len),
         45 => wire__crate__api__seek_beats_impl(ptr, rust_vec_len, data_len),
         46 => wire__crate__api__select_pass_impl(ptr, rust_vec_len, data_len),
         47 => wire__crate__api__set_audition_impl(ptr, rust_vec_len, data_len),
@@ -2329,8 +2331,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::Snapshot {
             self.strip_pass.into_into_dart().into_dart(),
             self.section_start.into_into_dart().into_dart(),
             self.section_bars.into_into_dart().into_dart(),
-            self.beat_section_start.into_into_dart().into_dart(),
-            self.beat_section_beats.into_into_dart().into_dart(),
+            self.step_section_start.into_into_dart().into_dart(),
+            self.step_section_steps.into_into_dart().into_dart(),
+            self.step_section_text.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2608,8 +2611,9 @@ impl SseEncode for crate::api::Snapshot {
         <u32>::sse_encode(self.strip_pass, serializer);
         <u32>::sse_encode(self.section_start, serializer);
         <u32>::sse_encode(self.section_bars, serializer);
-        <u32>::sse_encode(self.beat_section_start, serializer);
-        <u32>::sse_encode(self.beat_section_beats, serializer);
+        <u32>::sse_encode(self.step_section_start, serializer);
+        <u32>::sse_encode(self.step_section_steps, serializer);
+        <String>::sse_encode(self.step_section_text, serializer);
     }
 }
 

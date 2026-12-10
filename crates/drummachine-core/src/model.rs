@@ -165,12 +165,77 @@ impl Hit {
     }
 }
 
-/// The step loop: `beats` beats, each cut into `subdivision` steps (default 4 beats of 4, so 16 steps).
+/// The step loop: `length` ticks, each beat cut into `subdivision` steps (default 4 beats of 4, so 16 steps). The length is any whole
+/// number of its steps (since 2026-12-10; a loop picked out of another can be one 1/64 step, 60 ticks, or one 1/16T step, 160 ticks).
+/// On disk it is still `beats` (rounded up, what older builds read), plus `ticks` only when it is not whole beats, so files from before
+/// read exactly as whole beats and a whole-beat loop is written as before.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "LoopWire", into = "LoopWire")]
 pub struct Loop {
-    pub beats: u16,
+    pub length: Tick,
     pub subdivision: u8,
     pub hits: Vec<Hit>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct LoopWire {
+    beats: u16,
+    subdivision: u8,
+    hits: Vec<Hit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ticks: Option<Tick>,
+}
+
+impl From<LoopWire> for Loop {
+    fn from(w: LoopWire) -> Self {
+        Loop { length: length_from_wire(w.beats, w.ticks), subdivision: w.subdivision, hits: w.hits }
+    }
+}
+
+impl From<Loop> for LoopWire {
+    fn from(l: Loop) -> Self {
+        let (beats, ticks) = length_to_wire(l.length);
+        LoopWire { beats, subdivision: l.subdivision, hits: l.hits, ticks }
+    }
+}
+
+/// A length read from `beats` (whole beats, every file before 2026-12-10) and an optional exact `ticks`.
+pub(crate) fn length_from_wire(beats: u16, ticks: Option<Tick>) -> Tick {
+    ticks.unwrap_or(u64::from(beats) * u64::from(TICKS_PER_BEAT))
+}
+
+/// A length as written: its beats rounded up, and its ticks only when it is not whole beats.
+pub(crate) fn length_to_wire(length: Tick) -> (u16, Option<Tick>) {
+    let beat = u64::from(TICKS_PER_BEAT);
+    (u16::try_from(length.div_ceil(beat)).unwrap_or(u16::MAX), (!length.is_multiple_of(beat)).then_some(length))
+}
+
+/// The longest a loop (or a pass, or a saved loop) is: [`Loop::MAX_BEATS`] beats, in ticks.
+pub const MAX_LOOP_TICKS: Tick = Loop::MAX_BEATS as Tick * TICKS_PER_BEAT as Tick;
+
+/// A length for messages: "4 beats", "1 beat", or off the beat in the finest grid it is whole steps of: "3 × 1/64", "1 beat + 2 × 1/16T".
+pub fn length_text(length: Tick) -> String {
+    let beat = u64::from(TICKS_PER_BEAT);
+    let (beats, rest) = (length / beat, length % beat);
+    let whole = match beats {
+        1 => "1 beat".to_string(),
+        n => format!("{n} beats"),
+    };
+    if rest == 0 {
+        return whole;
+    }
+    let part = step_text(rest);
+    if beats == 0 { part } else { format!("{whole} + {part}") }
+}
+
+/// Ticks less than a beat as steps of the coarsest offered grid they are whole steps of: "3 × 1/64", "1/16", "2 × 1/16T".
+pub fn step_text(ticks: Tick) -> String {
+    let grid = Grid::BY_SIZE.into_iter().find(|g| ticks.is_multiple_of(g.ticks()));
+    match grid {
+        Some(g) if ticks == g.ticks() => g.name().to_string(),
+        Some(g) => format!("{} \u{d7} {}", ticks / g.ticks(), g.name()),
+        None => format!("{ticks} ticks"),
+    }
 }
 
 /// `hits` over a loop of `from` ticks laid over one of `to` ticks: repeated while `to` is longer, cut where it is shorter. Sorted.
@@ -229,19 +294,40 @@ impl Loop {
     /// The most bars a loop can have: [`Loop::MAX_BEATS`] in bars of [`BEATS_PER_BAR`].
     pub const MAX_BARS: u16 = Self::MAX_BEATS / BEATS_PER_BAR;
 
-    /// The loop's length in bars of [`BEATS_PER_BAR`] beats (a fraction for a loop of an odd number of beats).
+    /// The loop's length in bars of [`BEATS_PER_BAR`] beats (a fraction for a loop that is not whole bars).
     pub fn bars(&self) -> f64 {
-        f64::from(self.beats) / f64::from(BEATS_PER_BAR)
+        self.length as f64 / BAR_TICKS as f64
+    }
+
+    /// A loop of `beats` whole beats.
+    pub fn of_beats(beats: u16, subdivision: u8) -> Self {
+        Loop { length: u64::from(beats) * u64::from(TICKS_PER_BEAT), subdivision, hits: Vec::new() }
+    }
+
+    /// The beats the loop reaches into: its length in beats, a part beat counted as one (4 for a 16-step loop of 1/16, 1 for one
+    /// 1/64 step).
+    pub fn beats(&self) -> u16 {
+        u16::try_from(self.length.div_ceil(u64::from(TICKS_PER_BEAT))).unwrap_or(u16::MAX)
+    }
+
+    /// Its length in beats when that is whole, else None.
+    pub fn whole_beats(&self) -> Option<u16> {
+        self.length.is_multiple_of(u64::from(TICKS_PER_BEAT)).then(|| self.beats())
+    }
+
+    /// Its length in bars when that is whole, else None.
+    pub fn whole_bars(&self) -> Option<u16> {
+        self.length.is_multiple_of(BAR_TICKS).then(|| u16::try_from(self.length / BAR_TICKS).unwrap_or(u16::MAX))
     }
     /// A step is `960 / subdivision` ticks, so the subdivision must divide 960.
     pub const MAX_SUBDIVISION: u8 = 48;
 
     pub fn steps(&self) -> u32 {
-        u32::from(self.beats) * u32::from(self.subdivision)
+        u32::try_from(self.length / self.ticks_per_step().max(1)).unwrap_or(u32::MAX)
     }
 
     pub fn ticks(&self) -> Tick {
-        u64::from(self.beats) * u64::from(TICKS_PER_BEAT)
+        self.length
     }
 
     pub fn ticks_per_step(&self) -> Tick {
@@ -258,15 +344,26 @@ impl Loop {
         u32::from(self.subdivision) * u32::from(BEATS_PER_BAR)
     }
 
+    /// Checks a loop of `beats` whole beats.
     pub(crate) fn check_shape(beats: u16, subdivision: u8) -> Result<(), CoreError> {
-        if beats == 0 || beats > Self::MAX_BEATS {
-            return Err(invalid(format!("a loop has 1 to {} beats, not {beats}", Self::MAX_BEATS)));
-        }
+        Self::check_length(u64::from(beats) * u64::from(TICKS_PER_BEAT), subdivision)
+    }
+
+    /// Checks a loop `length` ticks long: more than nothing, at most [`Loop::MAX_BEATS`] beats, and whole steps of `subdivision`.
+    pub(crate) fn check_length(length: Tick, subdivision: u8) -> Result<(), CoreError> {
         if subdivision == 0 || subdivision > Self::MAX_SUBDIVISION || !TICKS_PER_BEAT.is_multiple_of(u32::from(subdivision)) {
             return Err(invalid(format!(
                 "a beat's subdivision must divide {TICKS_PER_BEAT} and be at most {}, not {subdivision}",
                 Self::MAX_SUBDIVISION
             )));
+        }
+        if length == 0 || length > MAX_LOOP_TICKS {
+            return Err(invalid(format!("a loop has 1 to {} beats, not {}", Self::MAX_BEATS, length_text(length))));
+        }
+        let step = u64::from(TICKS_PER_BEAT / u32::from(subdivision));
+        if !length.is_multiple_of(step) {
+            let grid = Grid::from_steps_per_beat(subdivision).map_or_else(|| format!("{subdivision} a beat"), |g| g.name().to_string());
+            return Err(invalid(format!("a loop of {} is not whole {grid} steps: set Bars first", length_text(length))));
         }
         Ok(())
     }
@@ -297,18 +394,49 @@ pub struct Resnapped {
 
 /// One recorded iteration of the loop. Editing a pass edits events, never audio.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "PassWire", into = "PassWire")]
 pub struct Pass {
     pub id: PassId,
     pub hits: Vec<Hit>,
-    pub loop_beats: u16,
+    /// The loop's length while it was recorded, in ticks (on disk `loop_beats` rounded up, plus `loop_ticks` only when it is not
+    /// whole beats, as for [`Loop`]).
+    pub length: Tick,
     /// A muted pass keeps its place on the timeline and is silent.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PassWire {
+    id: PassId,
+    hits: Vec<Hit>,
+    loop_beats: u16,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loop_ticks: Option<Tick>,
+}
+
+impl From<PassWire> for Pass {
+    fn from(w: PassWire) -> Self {
+        Pass { id: w.id, hits: w.hits, length: length_from_wire(w.loop_beats, w.loop_ticks), muted: w.muted }
+    }
+}
+
+impl From<Pass> for PassWire {
+    fn from(p: Pass) -> Self {
+        let (loop_beats, loop_ticks) = length_to_wire(p.length);
+        PassWire { id: p.id, hits: p.hits, loop_beats, muted: p.muted, loop_ticks }
+    }
 }
 
 impl Pass {
     pub fn ticks(&self) -> Tick {
-        u64::from(self.loop_beats) * u64::from(TICKS_PER_BEAT)
+        self.length
+    }
+
+    /// The beats it reaches into (a part beat counted as one).
+    pub fn beats(&self) -> u16 {
+        u16::try_from(self.length.div_ceil(u64::from(TICKS_PER_BEAT))).unwrap_or(u16::MAX)
     }
 }
 
@@ -434,7 +562,7 @@ impl Project {
             tempo: Tempo::default(),
             keys: Vec::new(),
             instruments: Vec::new(),
-            loop_: Loop { beats: 4, subdivision: 4, hits: Vec::new() },
+            loop_: Loop::of_beats(4, 4),
             passes: Vec::new(),
             timeline: Timeline::default(),
             quantize: Quantize::default(),
@@ -496,7 +624,7 @@ impl Project {
     /// a shorter loop's end are dropped.
     pub fn set_loop_shape(&mut self, beats: u16, subdivision: u8) -> Result<(), CoreError> {
         Loop::check_shape(beats, subdivision)?;
-        self.loop_.beats = beats;
+        self.loop_.length = u64::from(beats) * u64::from(TICKS_PER_BEAT);
         self.loop_.subdivision = subdivision;
         let end = self.loop_.ticks();
         self.loop_.hits.retain(|h| h.at < end);
@@ -514,7 +642,7 @@ impl Project {
         let (from, to) = (self.loop_.ticks(), u64::from(beats) * u64::from(TICKS_PER_BEAT));
         // new bars copy the last bar (what was played most recently is what continues)
         self.loop_.hits = extend_last_bar(&self.loop_.hits, from, to, BAR_TICKS);
-        self.loop_.beats = beats;
+        self.loop_.length = to;
         Ok(())
     }
 
@@ -524,7 +652,7 @@ impl Project {
     /// together become one. Recorded passes keep their exact ticks: they are what was played.
     pub fn set_resolution(&mut self, grid: Grid) -> Result<Resnapped, CoreError> {
         let per_beat = grid.steps_per_beat();
-        Loop::check_shape(self.loop_.beats, per_beat)?;
+        Loop::check_length(self.loop_.length, per_beat)?;
         self.loop_.subdivision = per_beat;
         self.quantize.grid = grid;
         let (step, end) = (grid.ticks(), self.loop_.ticks());
@@ -635,7 +763,7 @@ impl Project {
             return Err(invalid(format!("there is no pass {}", pass.0)));
         };
         if u64::from(step) * per >= p.ticks() {
-            return Err(invalid(format!("step {step} is outside a pass of {} beats", p.loop_beats)));
+            return Err(invalid(format!("step {step} is outside a pass of {}", length_text(p.length))));
         }
         let (from, to) = (u64::from(step) * per, (u64::from(step) + 1) * per);
         let before = p.hits.len();
@@ -656,10 +784,11 @@ impl Project {
     }
 
     /// Puts a new pass (a copy of `hits`) at the end of the timeline and returns its id.
-    pub fn append_pass(&mut self, hits: Vec<Hit>, loop_beats: u16) -> PassId {
+    /// `length` is the pass's loop length in ticks.
+    pub fn append_pass(&mut self, hits: Vec<Hit>, length: Tick) -> PassId {
         let id = PassId(self.passes.iter().map(|p| p.id.0 + 1).max().unwrap_or(0));
         let start = self.timeline.passes.iter().filter_map(|pl| self.pass(pl.pass).map(|p| pl.start + p.ticks())).max().unwrap_or(0);
-        self.passes.push(Pass { id, hits, loop_beats, muted: false });
+        self.passes.push(Pass { id, hits, length, muted: false });
         self.timeline.passes.push(Placed { pass: id, start });
         id
     }
@@ -726,7 +855,7 @@ impl Project {
         if !self.quantize.is_valid() {
             return Err(invalid("the quantize strength must be between 0 and 1"));
         }
-        Loop::check_shape(self.loop_.beats, self.loop_.subdivision)?;
+        Loop::check_length(self.loop_.length, self.loop_.subdivision)?;
         if self.keys.len() > MAX_KEYS {
             return Err(invalid(format!("a project has at most {MAX_KEYS} pads, not {}", self.keys.len())));
         }
@@ -749,8 +878,8 @@ impl Project {
         }
         self.check_hits("the loop", &self.loop_.hits, self.loop_.ticks())?;
         for p in &self.passes {
-            if p.loop_beats == 0 || p.loop_beats > Loop::MAX_BEATS {
-                return Err(invalid(format!("pass {} has {} beats", p.id.0, p.loop_beats)));
+            if p.length == 0 || p.length > MAX_LOOP_TICKS {
+                return Err(invalid(format!("pass {} is {} long", p.id.0, length_text(p.length))));
             }
             self.check_hits(&format!("pass {}", p.id.0), &p.hits, p.ticks())?;
         }
@@ -827,7 +956,7 @@ mod tests {
         let last = p.keys[7].id;
         p.toggle_step(last, 3).unwrap();
         p.toggle_step(p.keys[0].id, 0).unwrap();
-        p.append_pass(vec![Hit::new(last, 10), Hit::new(p.keys[0].id, 20)], 4);
+        p.append_pass(vec![Hit::new(last, 10), Hit::new(p.keys[0].id, 20)], 4 * 960);
         p.set_pad_count(4).unwrap();
         assert_eq!(p.loop_.hits.len(), 1);
         assert_eq!(p.passes[0].hits.len(), 1);
@@ -864,9 +993,9 @@ mod tests {
     #[test]
     fn append_pass_places_it_after_the_last_one() {
         let mut p = project();
-        let a = p.append_pass(vec![], 4);
-        let b = p.append_pass(vec![], 2);
-        let c = p.append_pass(vec![], 4);
+        let a = p.append_pass(vec![], 4 * 960);
+        let b = p.append_pass(vec![], 2 * 960);
+        let c = p.append_pass(vec![], 4 * 960);
         let starts: Vec<(PassId, Tick)> = p.timeline.passes.iter().map(|x| (x.pass, x.start)).collect();
         assert_eq!(starts, vec![(a, 0), (b, 3840), (c, 3840 + 1920)]);
     }
@@ -913,7 +1042,7 @@ mod tests {
         ] {
             p.set_resolution(grid).unwrap();
             assert_eq!((p.loop_.resolution(), p.loop_.steps_per_bar(), p.quantize.grid), (Some(grid), per_bar, grid));
-            assert_eq!(p.loop_.steps(), per_bar * u32::from(p.loop_.beats) / u32::from(BEATS_PER_BAR));
+            assert_eq!(p.loop_.steps(), per_bar * u32::from(p.loop_.beats()) / u32::from(BEATS_PER_BAR));
             p.validate().unwrap();
         }
         p.set_loop_shape(8, 8).unwrap();
@@ -950,7 +1079,7 @@ mod tests {
     #[test]
     fn recorded_passes_keep_their_ticks_when_the_resolution_changes() {
         let mut p = project();
-        p.append_pass(vec![Hit { key: KeyId(0), at: 130, raw_at: Some(127), length: None }], 4);
+        p.append_pass(vec![Hit { key: KeyId(0), at: 130, raw_at: Some(127), length: None }], 4 * 960);
         p.set_resolution(Grid::Quarter).unwrap();
         assert_eq!(p.passes[0].hits[0].at, 130);
     }
@@ -966,9 +1095,9 @@ mod tests {
         p.toggle_step(KeyId(0), 0).unwrap();
         p.toggle_step(KeyId(0), 4).unwrap();
         p.toggle_step(KeyId(1), 4).unwrap();
-        p.append_pass(vec![Hit::new(KeyId(0), 10), Hit::new(KeyId(1), 20)], 4);
-        p.append_pass(vec![Hit::new(KeyId(0), 30)], 4);
-        p.append_pass(vec![Hit::new(KeyId(2), 30)], 4);
+        p.append_pass(vec![Hit::new(KeyId(0), 10), Hit::new(KeyId(1), 20)], 4 * 960);
+        p.append_pass(vec![Hit::new(KeyId(0), 30)], 4 * 960);
+        p.append_pass(vec![Hit::new(KeyId(2), 30)], 4 * 960);
         let r = p.remove_pad(KeyId(0)).unwrap();
         assert_eq!(r, RemovedPad { loop_hits: 2, pass_hits: 2, passes: 2, saved_hits: 0, sound_dropped: true });
         assert!(p.instruments.is_empty() && p.key(KeyId(0)).is_none());

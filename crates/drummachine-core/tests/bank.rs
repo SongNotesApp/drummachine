@@ -1,6 +1,6 @@
 //! The loop bank and the arrangement (R2b): saving, loading, placing, moving, the arrangement as one pattern, files and pads.
 
-use drummachine_core::bank::SavedId;
+use drummachine_core::bank::{SavedId, SavedLoop};
 use drummachine_core::render::{LoopSource, RenderSpec, looping_scene};
 use drummachine_core::starter::starter_project;
 use drummachine_core::{Grid, MemoryStore, Project, TICKS_PER_BEAT, file};
@@ -25,7 +25,7 @@ fn a_saved_loop_is_a_named_copy_of_the_strip_that_loads_back() {
     let b = p.save_loop("  Fill  ").unwrap();
     assert_ne!(a, b);
     assert_eq!(p.saved(b).unwrap().name, "Fill");
-    assert_eq!((p.saved(b).unwrap().beats, p.saved(b).unwrap().subdivision), (8, 3));
+    assert_eq!((p.saved(b).unwrap().beats(), p.saved(b).unwrap().subdivision), (8, 3));
     p.load_saved(a).unwrap();
     assert_eq!(p.loop_, first, "steps, length and steps per bar come back");
     assert_eq!(p.quantize.grid, Grid::Sixteenth);
@@ -121,7 +121,7 @@ fn a_pass_cell_toggles_inside_the_pass_only() {
     let key = KeyId(5);
     let loop_before = p.loop_.hits.clone();
     // a recorded hit, off the grid inside cell 3 (480..720 at 240 ticks a step)
-    let id = p.append_pass(vec![Hit { key, at: 480, raw_at: Some(520), length: None }], 4);
+    let id = p.append_pass(vec![Hit { key, at: 480, raw_at: Some(520), length: None }], 4 * 960);
     assert!(!p.toggle_pass_step(id, key, 2).unwrap(), "the recorded hit goes, raw tick or not");
     assert!(p.pass(id).unwrap().hits.is_empty());
     assert!(p.toggle_pass_step(id, key, 2).unwrap());
@@ -218,4 +218,28 @@ fn a_loop_range_reads_old_whole_beats_and_keeps_fractions() {
     let json = serde_json::to_string(&r).unwrap();
     assert!(json.contains("\"start_beats\":4") && json.contains("\"end_beats\":9"), "an older build reads the beats around it: {json}");
     assert_eq!(serde_json::from_str::<LoopRange>(&json).unwrap(), r);
+}
+
+#[test]
+fn whole_beat_lengths_from_older_files_read_exactly_and_short_ones_add_ticks() {
+    use drummachine_core::model::{Loop, Pass};
+    // as written before 2026-12-10: beats only
+    let s: SavedLoop = serde_json::from_str(r#"{"id":3,"name":"old","beats":3,"subdivision":4,"hits":[]}"#).unwrap();
+    assert_eq!((s.length, s.beats(), s.steps()), (3 * 960, 3, 12));
+    let l: Loop = serde_json::from_str(r#"{"beats":8,"subdivision":4,"hits":[]}"#).unwrap();
+    assert_eq!(l.length, 8 * 960);
+    let p: Pass = serde_json::from_str(r#"{"id":0,"hits":[],"loop_beats":2}"#).unwrap();
+    assert_eq!(p.length, 2 * 960);
+    // whole beats are written as before, with no ticks
+    assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"id":3,"name":"old","beats":3,"subdivision":4,"hits":[]}"#);
+    assert_eq!(serde_json::to_string(&p).unwrap(), r#"{"id":0,"hits":[],"loop_beats":2}"#);
+    // one 1/64 step: beats rounded up (what an older build reads) and the exact ticks
+    let short = SavedLoop { length: 60, subdivision: 16, ..s.clone() };
+    let text = serde_json::to_string(&short).unwrap();
+    assert_eq!(text, r#"{"id":3,"name":"old","beats":1,"subdivision":16,"hits":[],"ticks":60}"#);
+    assert_eq!(serde_json::from_str::<SavedLoop>(&text).unwrap(), short);
+    let pass = Pass { length: 2 * 960 + 160, ..p };
+    let text = serde_json::to_string(&pass).unwrap();
+    assert!(text.contains(r#""loop_beats":3"#) && text.contains(r#""loop_ticks":2080"#), "{text}");
+    assert_eq!(serde_json::from_str::<Pass>(&text).unwrap(), pass);
 }

@@ -313,8 +313,8 @@ pub enum LoopSource {
     Timeline,
     /// The arrangement (R2b), looped over its length.
     Arrangement,
-    /// These hits over a loop of `loop_beats` beats: what a recording is built on while it plays.
-    Hits { hits: Vec<Hit>, loop_beats: u16 },
+    /// These hits over a loop `length` ticks long: what a recording is built on while it plays.
+    Hits { hits: Vec<Hit>, length: Tick },
 }
 
 /// A looping scene for the live engine and what a caller needs to place a press in it.
@@ -416,11 +416,11 @@ pub fn looping_scene_full(
             }
             (p.hits, p.span_ticks)
         }
-        LoopSource::Hits { hits, loop_beats } => {
-            if *loop_beats == 0 {
-                return Err(invalid("a loop has at least one beat"));
+        LoopSource::Hits { hits, length } => {
+            if *length == 0 {
+                return Err(invalid("a loop has at least one step"));
             }
-            let ticks = u64::from(*loop_beats) * u64::from(crate::time::TICKS_PER_BEAT);
+            let ticks = *length;
             if let Some(h) = hits.iter().find(|h| h.at >= ticks || project.key(h.key).is_none()) {
                 return Err(invalid(format!("a hit on key {} at tick {} does not fit the loop", h.key.0, h.at)));
             }

@@ -238,10 +238,10 @@ fn a_one_beat_saved_loop_plays_loops_arranges_and_exports_at_its_own_length() {
     p.loop_.hits.push(Hit::new(KeyId(0), 4 * 960 + 960 + 240)); // bar 2, beat 2, its second 1/16
     let id = p.save_beats(5, 1, "").unwrap();
     let s = p.saved(id).unwrap().clone();
-    assert_eq!((s.name.as_str(), s.beats, s.hits[0].at), ("Bar 2 beat 2", 1, 240));
+    assert_eq!((s.name.as_str(), s.beats(), s.hits[0].at), ("Bar 2 beat 2", 1, 240));
     // loaded onto the strip it is a one-beat loop; two repeats sound twice, a beat apart
     p.load_saved(id).unwrap();
-    assert_eq!(p.loop_.beats, 1);
+    assert_eq!(p.loop_.beats(), 1);
     let w = run(&p, &store, Target::Loop { repeats: 2 }, Tail::Cut);
     let tempo = Tempo::new(120.0).unwrap();
     assert_eq!(w.frames() as u64, tempo.tick_to_frame(2 * 960, common::RATE));
@@ -256,4 +256,89 @@ fn a_one_beat_saved_loop_plays_loops_arranges_and_exports_at_its_own_length() {
     let w = run(&p, &store, Target::Arrangement, Tail::Cut);
     assert_eq!(first_sound_frame(&w) as u64, tempo.tick_to_frame(240, common::RATE));
     p.validate().unwrap();
+}
+
+/// A project at 120 BPM whose pad 1 is a one-frame click, with the loop at `grid` and empty.
+fn clicks(grid: drummachine_core::Grid) -> (Project, MemoryStore) {
+    let mut store = MemoryStore::new();
+    let mut p = Project::new("clicks");
+    p.set_pad_count(2).unwrap();
+    p.set_tempo(120.0).unwrap();
+    let click = p.add_instrument("click", store.put(&common::click_wav()).unwrap());
+    p.keys[0].instrument = Some(click);
+    p.set_loop_bars(2).unwrap();
+    p.set_resolution(grid).unwrap();
+    (p, store)
+}
+
+/// The frames that sound.
+fn onsets(w: &Waveform) -> Vec<u64> {
+    w.samples().iter().enumerate().filter(|(_, s)| **s != 0.0).map(|(i, _)| i as u64).collect()
+}
+
+#[test]
+fn a_one_step_sixty_fourth_loop_plays_loops_arranges_and_exports_at_sixty_ticks() {
+    use drummachine_core::Grid;
+    let (mut p, store) = clicks(Grid::SixtyFourth);
+    let tempo = Tempo::new(120.0).unwrap();
+    // bar 2, beat 3, its fifth 1/64: step 64 + 32 + 4
+    let step = 64 + 32 + 4;
+    p.toggle_step(KeyId(0), step).unwrap();
+    let id = p.save_steps(step, 1, "").unwrap();
+    let s = p.saved(id).unwrap().clone();
+    assert_eq!((s.name.as_str(), s.length, s.steps(), s.hits[0].at), ("Bar 2 beat 3 step 5 \u{b7} 1/64", 60, 1, 0));
+    // on the strip: one 1/64 step, four repeats sound four times, 60 ticks apart, and last exactly 240 ticks
+    p.load_saved(id).unwrap();
+    assert_eq!((p.loop_.length, p.loop_.steps(), p.loop_.beats(), p.loop_.whole_beats()), (60, 1, 1, None));
+    p.validate().unwrap();
+    let w = run(&p, &store, Target::Loop { repeats: 4 }, Tail::Cut);
+    assert_eq!(w.frames() as u64, tempo.tick_to_frame(240, common::RATE));
+    assert_eq!(onsets(&w), (0..4).map(|k| tempo.tick_to_frame(k * 60, common::RATE)).collect::<Vec<_>>());
+    // on the arrangement at 1/64 steps, back to back and one more at bar 2: each clip ends 60 ticks after it starts
+    p.set_arrangement_division(64).unwrap();
+    for at in [0, 60, 120, 3840] {
+        p.arrange_at(id, Some(at)).unwrap();
+    }
+    let ends: Vec<u64> = p.arrangement.clips.iter().map(|c| p.clip_end(c).unwrap()).collect();
+    assert_eq!(ends, vec![60, 120, 180, 3900]);
+    let (hits, beats) = p.arrangement_hits();
+    assert_eq!(hits.iter().map(|h| h.at).collect::<Vec<_>>(), vec![0, 60, 120, 3840]);
+    assert_eq!(beats, 8, "the arrangement plays to the end of the bar its last clip ends in");
+    let w = run(&p, &store, Target::Arrangement, Tail::Cut);
+    assert_eq!(onsets(&w), [0, 60, 120, 3840].map(|t| tempo.tick_to_frame(t, common::RATE)).to_vec());
+    // exported: the strip's WAV is the loop's exact length
+    let wav = drummachine_core::render::to_wav(&run(&p, &store, Target::Loop { repeats: 1 }, Tail::Cut), WavFormat::Pcm16);
+    assert_eq!(decode_wav(&wav).unwrap().frames() as u64, tempo.tick_to_frame(60, common::RATE));
+    // saved and read back exactly
+    let back = drummachine_core::file::from_json(&drummachine_core::file::to_json(&p).unwrap()).unwrap();
+    assert_eq!(back, p);
+}
+
+#[test]
+fn a_triplet_pick_off_the_beat_keeps_its_exact_length() {
+    use drummachine_core::Grid;
+    let (mut p, store) = clicks(Grid::SixteenthTriplet);
+    let tempo = Tempo::new(120.0).unwrap();
+    // 1/16T is six steps a beat (160 ticks): beat 2's second and third steps, a click on the first of them
+    p.toggle_step(KeyId(0), 7).unwrap();
+    let id = p.save_steps(7, 2, "").unwrap();
+    let s = p.saved(id).unwrap().clone();
+    assert_eq!((s.name.as_str(), s.length, s.subdivision, s.hits[0].at), ("Bar 1 beat 2 step 2 \u{b7} 1/16T \u{d7}2", 320, 6, 0));
+    p.load_saved(id).unwrap();
+    assert_eq!((p.loop_.length, p.loop_.steps(), p.quantize.grid), (320, 2, Grid::SixteenthTriplet));
+    let w = run(&p, &store, Target::Loop { repeats: 3 }, Tail::Cut);
+    assert_eq!(w.frames() as u64, tempo.tick_to_frame(960, common::RATE), "three repeats are one beat");
+    assert_eq!(onsets(&w), (0..3).map(|k| tempo.tick_to_frame(k * 320, common::RATE)).collect::<Vec<_>>());
+    // a grid whose steps do not fit the length is refused and nothing changes: 1/16 (240 ticks) and 1/64 (60) do not divide 320
+    let before = p.clone();
+    assert!(p.set_resolution(Grid::Sixteenth).is_err());
+    assert!(p.set_resolution(Grid::SixtyFourth).is_err());
+    assert_eq!(p, before);
+    // on the arrangement at 1/8T (12 a bar, 320 ticks): three in a row fill beat 1
+    p.set_arrangement_division(12).unwrap();
+    for k in 0..3 {
+        p.arrange_at(id, Some(k * 320)).unwrap();
+    }
+    let w = run(&p, &store, Target::Arrangement, Tail::Cut);
+    assert_eq!(onsets(&w), (0..3).map(|k| tempo.tick_to_frame(k * 320, common::RATE)).collect::<Vec<_>>());
 }

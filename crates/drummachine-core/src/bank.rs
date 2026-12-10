@@ -4,7 +4,7 @@
 //! it like every other change.
 
 use crate::error::{CoreError, invalid};
-use crate::model::{BAR_TICKS, BEATS_PER_BAR, Hit, KeyId, Loop, Project};
+use crate::model::{BAR_TICKS, BEATS_PER_BAR, Hit, KeyId, Loop, Project, length_from_wire, length_to_wire};
 use crate::quantize::Grid;
 use crate::time::{TICKS_PER_BEAT, Tick};
 use serde::{Deserialize, Serialize};
@@ -13,24 +13,61 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SavedId(pub u32);
 
-/// A loop in the bank: a copy of the loop strip under a name.
+/// A loop in the bank: a copy of the loop strip (or a part of it) under a name. Its `length` is in ticks, any whole number of its
+/// steps, down to one 1/64 step (60 ticks). On disk it is `beats` (rounded up) plus `ticks` only when it is not whole beats, so a
+/// bank from before 2026-12-10 reads as whole beats, exactly, and a whole-beat loop is written as before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedWire", into = "SavedWire")]
 pub struct SavedLoop {
     pub id: SavedId,
     pub name: String,
-    pub beats: u16,
+    pub length: Tick,
     pub subdivision: u8,
     pub hits: Vec<Hit>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct SavedWire {
+    id: SavedId,
+    name: String,
+    beats: u16,
+    subdivision: u8,
+    hits: Vec<Hit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ticks: Option<Tick>,
+}
+
+impl From<SavedWire> for SavedLoop {
+    fn from(w: SavedWire) -> Self {
+        SavedLoop { id: w.id, name: w.name, length: length_from_wire(w.beats, w.ticks), subdivision: w.subdivision, hits: w.hits }
+    }
+}
+
+impl From<SavedLoop> for SavedWire {
+    fn from(s: SavedLoop) -> Self {
+        let (beats, ticks) = length_to_wire(s.length);
+        SavedWire { id: s.id, name: s.name, beats, subdivision: s.subdivision, hits: s.hits, ticks }
+    }
+}
+
 impl SavedLoop {
     pub fn ticks(&self) -> Tick {
-        u64::from(self.beats) * u64::from(TICKS_PER_BEAT)
+        self.length
+    }
+
+    /// The beats it reaches into (a part beat counted as one).
+    pub fn beats(&self) -> u16 {
+        u16::try_from(self.length.div_ceil(u64::from(TICKS_PER_BEAT))).unwrap_or(u16::MAX)
+    }
+
+    /// Its length in steps of its own grid.
+    pub fn steps(&self) -> u32 {
+        u32::try_from(self.length / u64::from(TICKS_PER_BEAT / u32::from(self.subdivision.max(1)))).unwrap_or(u32::MAX)
     }
 
     /// Its length in bars, rounded up (what it takes on the arrangement).
     pub fn bars(&self) -> u16 {
-        self.beats.div_ceil(BEATS_PER_BAR)
+        u16::try_from(self.length.div_ceil(BAR_TICKS)).unwrap_or(u16::MAX)
     }
 }
 
@@ -139,7 +176,7 @@ impl Project {
         let id = SavedId(self.bank.iter().map(|s| s.id.0 + 1).max().unwrap_or(1));
         let name = clean_name(name).unwrap_or_else(|| self.free_name());
         let l = &self.loop_;
-        self.bank.push(SavedLoop { id, name, beats: l.beats, subdivision: l.subdivision, hits: l.hits.clone() });
+        self.bank.push(SavedLoop { id, name, length: l.length, subdivision: l.subdivision, hits: l.hits.clone() });
         Ok(id)
     }
 
@@ -183,8 +220,8 @@ impl Project {
     /// Puts a saved loop back on the loop strip: its length, its steps per bar (and the snap grid with them) and its hits.
     pub fn load_saved(&mut self, id: SavedId) -> Result<(), CoreError> {
         let s = self.saved(id).ok_or_else(|| no_saved(id))?.clone();
-        Loop::check_shape(s.beats, s.subdivision)?;
-        self.loop_.beats = s.beats;
+        Loop::check_length(s.length, s.subdivision)?;
+        self.loop_.length = s.length;
         self.loop_.subdivision = s.subdivision;
         self.loop_.hits = s.hits;
         if let Some(g) = Grid::from_steps_per_beat(s.subdivision) {
@@ -276,7 +313,7 @@ impl Project {
             if !seen.insert(s.id) {
                 return Err(invalid(format!("two saved loops have the id {}", s.id.0)));
             }
-            Loop::check_shape(s.beats, s.subdivision)?;
+            Loop::check_length(s.length, s.subdivision)?;
             for h in &s.hits {
                 if self.key(h.key).is_none() {
                     return Err(invalid(format!("saved loop {} has a hit on key {} which does not exist", s.id.0, h.key.0)));

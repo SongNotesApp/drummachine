@@ -21,6 +21,10 @@ impl Grid {
     pub const ALL: [Grid; 7] =
         [Grid::Quarter, Grid::Eighth, Grid::Sixteenth, Grid::ThirtySecond, Grid::SixtyFourth, Grid::EighthTriplet, Grid::SixteenthTriplet];
 
+    /// Every grid, longest step first (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/64): the order a length is named in.
+    pub const BY_SIZE: [Grid; 7] =
+        [Grid::Quarter, Grid::Eighth, Grid::EighthTriplet, Grid::Sixteenth, Grid::SixteenthTriplet, Grid::ThirtySecond, Grid::SixtyFourth];
+
     /// Steps in one beat (a quarter note) at this grid: 1/8 is 2, 1/16 is 4, 1/8T is 3.
     pub fn steps_per_beat(self) -> u8 {
         (u64::from(TICKS_PER_BEAT) / self.ticks()) as u8

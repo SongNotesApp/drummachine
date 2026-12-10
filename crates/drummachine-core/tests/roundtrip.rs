@@ -98,7 +98,9 @@ fn random_project(rng: &mut Rng, store: &mut MemoryStore) -> Project {
                 }
             })
             .collect();
-        let id = p.append_pass(hits, 4);
+        // a pass is as long as the loop it was recorded on: whole beats, or (since 2026-12-10) any run of steps
+        let length = if rng.chance() { 4 * 960 } else { 1920 + 60 * (1 + rng.below(32)) };
+        let id = p.append_pass(hits, length);
         if rng.chance() {
             p.set_pass_muted(id, true);
         }
@@ -112,12 +114,14 @@ fn random_project(rng: &mut Rng, store: &mut MemoryStore) -> Project {
     let mut ids: Vec<u32> = (1..=saved).collect();
     ids.reverse();
     for id in ids {
+        // whole beats as before 2026-12-10, or any run of 1/64 steps
+        let length = if rng.chance() { 960 * 4 * (1 + rng.below(2)) } else { 60 * (1 + rng.below(256)) };
         p.bank.push(SavedLoop {
             id: SavedId(id),
             name: format!("loop {id} \u{e9}"),
-            beats: 4 * (1 + rng.below(2) as u16),
-            subdivision: 4,
-            hits: vec![Hit::new(keys[0], rng.below(960))],
+            length,
+            subdivision: 16,
+            hits: vec![Hit::new(keys[0], rng.below(length))],
         });
     }
     if saved > 0 {
@@ -220,8 +224,8 @@ fn a_file_from_before_the_backing_track_still_opens() {
     let mut p = random_project(&mut Rng(99), &mut store);
     p.backing = None;
     p.bank = vec![
-        SavedLoop { id: SavedId(2), name: "into 1".into(), beats: 4, subdivision: 4, hits: vec![] },
-        SavedLoop { id: SavedId(1), name: "intro 2".into(), beats: 8, subdivision: 4, hits: vec![] },
+        SavedLoop { id: SavedId(2), name: "into 1".into(), length: 4 * 960, subdivision: 4, hits: vec![] },
+        SavedLoop { id: SavedId(1), name: "intro 2".into(), length: 8 * 960, subdivision: 4, hits: vec![] },
     ];
     p.arrangement.clips = vec![Clip::on_bar(SavedId(2), 9), Clip::on_bar(SavedId(1), 0)];
     let text = to_json(&p).unwrap();

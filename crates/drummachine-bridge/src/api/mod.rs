@@ -62,9 +62,11 @@ pub struct Snapshot {
     /// The section of bars picked on the strip: its first bar (from 0) and how many bars; `section_bars` is 0 when none is picked.
     pub section_start: u32,
     pub section_bars: u32,
-    /// Beats picked for a shorter loop: the first beat (from 0, through the loop) and how many; `beat_section_beats` is 0 when none.
-    pub beat_section_start: u32,
-    pub beat_section_beats: u32,
+    /// Steps picked for a shorter loop, on the strip's grid: the first step (from 0, through the loop) and how many;
+    /// `step_section_steps` is 0 when none. `step_section_text` names it ("Bar 2 beat 3 · 1/64 ×3", "Bar 2 beats 1–2 (2 beats)").
+    pub step_section_start: u32,
+    pub step_section_steps: u32,
+    pub step_section_text: String,
 }
 
 /// A pad's settings, for the pad sheet.
@@ -189,8 +191,9 @@ fn snapshot_of(s: &mut Session, audio: &str) -> Snapshot {
         strip_pass: s.selected_pass().and_then(|id| s.pass_number(id)).unwrap_or(0) as u32,
         section_start: s.bar_section().map_or(0, |(start, _)| u32::from(start)),
         section_bars: s.bar_section().map_or(0, |(_, count)| u32::from(count)),
-        beat_section_start: s.beat_section().map_or(0, |(start, _)| u32::from(start)),
-        beat_section_beats: s.beat_section().map_or(0, |(_, count)| u32::from(count)),
+        step_section_start: s.step_section().map_or(0, |(start, _)| start),
+        step_section_steps: s.step_section().map_or(0, |(_, count)| count),
+        step_section_text: s.step_section_text().unwrap_or_default(),
     }
 }
 
@@ -665,21 +668,20 @@ pub fn pick_bar(bar: u32, extend: bool) -> Result<(), String> {
     })
 }
 
-/// Picks the beats from `from` to `to` (from 0, either order, through the loop) for a shorter loop: a long-press drag over the bar
-/// header on the phone. The one picked beat again lets go of it.
+/// Picks the steps from `from` to `to` (from 0, either order, through the loop, on the strip's grid) for a shorter loop: a tap or a
+/// long-press drag over the bar header on the phone. The one picked step again lets go of it.
 #[frb(sync)]
-pub fn pick_beats(from: u32, to: u32) -> Result<(), String> {
+pub fn pick_steps(from: u32, to: u32) -> Result<(), String> {
     host::call(move |h| {
-        let clamp = |b: u32| b.min(u32::from(u16::MAX)) as u16;
-        h.session.pick_beats(clamp(from), clamp(to));
+        h.session.pick_steps(from, to);
     })
 }
 
-/// Saves the picked beats to the bank as a shorter loop of their own (undoable).
+/// Saves the picked steps to the bank as a shorter loop of their own, exactly that long (undoable).
 #[frb(sync)]
-pub fn save_beat_section() -> Result<(), String> {
+pub fn save_step_section() -> Result<(), String> {
     host::call(|h| {
-        let r = h.session.save_beat_section("");
+        let r = h.session.save_step_section("");
         h.session.note(r);
     })
 }

@@ -103,8 +103,9 @@ pub struct Session {
     selected: Option<drummachine_core::model::PassId>,
     /// The section of bars picked on the loop strip, as the bar clicked first and the bar it was stretched to (from 0). See `bars`.
     bar_pick: Option<(u16, u16)>,
-    /// A run of beats picked by dragging over the bar header (from 0, through the loop): the beat the drag began on and where it is.
-    beat_pick: Option<(u16, u16)>,
+    /// A run of steps picked over the bar header (from 0, through the loop): the step the drag began on, where it is, and the steps a
+    /// beat it was picked at (a pick on another grid no longer shows).
+    step_pick: Option<(u32, u32, u8)>,
     /// A saved loop clicked in too late for the recording in progress: it starts the next one (R2b).
     pending_saved: Option<drummachine_core::bank::SavedId>,
     /// Pads held on by audition (a plugin is being edited), a pad waiting for a retrigger and when the last one went out.
@@ -177,7 +178,7 @@ impl Session {
             view: View::Loop,
             selected: None,
             bar_pick: None,
-            beat_pick: None,
+            step_pick: None,
             pending_saved: None,
             auditioning: BTreeSet::new(),
             retrigger_pad: None,
@@ -346,19 +347,19 @@ impl Session {
             return LoopSource::Pass(id);
         }
         // saved loops put into the recording play with what it builds on
-        if let Some((hits, loop_beats)) = self.rec.as_ref().and_then(|a| a.playing()) {
-            return LoopSource::Hits { hits, loop_beats };
+        if let Some((hits, length)) = self.rec.as_ref().and_then(|a| a.playing()) {
+            return LoopSource::Hits { hits, length };
         }
         match self.view {
             View::Loop => LoopSource::Loop,
             View::Pass => match self.project.last_pass() {
                 None => LoopSource::Loop,
-                Some(p) if p.loop_beats == self.project.loop_.beats => LoopSource::Pass(p.id),
+                Some(p) if p.length == self.project.loop_.length => LoopSource::Pass(p.id),
                 // the loop length changed since: the newest pass, its last bar repeated or cut to it, is what plays and what the next
                 // recording builds on
                 Some(p) => LoopSource::Hits {
                     hits: drummachine_core::extend_last_bar(&p.hits, p.ticks(), self.project.loop_.ticks(), drummachine_core::model::BAR_TICKS),
-                    loop_beats: self.project.loop_.beats,
+                    length: self.project.loop_.length,
                 },
             },
             View::Song if self.project.timeline.passes.is_empty() => LoopSource::Loop,

@@ -26,7 +26,8 @@ pub enum RecState {
 
 pub(super) struct Active {
     recorder: Recorder,
-    loop_beats: u16,
+    /// The loop's length in ticks when the recording began.
+    length: u64,
     /// Saved loops put into this recording (R2b), already in the recorder: they play from now on with the base.
     pub(super) injected: Vec<Hit>,
 }
@@ -37,14 +38,14 @@ impl Active {
     }
 
     /// What plays while saved loops are being put in: the base and every injected hit.
-    pub(super) fn playing(&self) -> Option<(Vec<Hit>, u16)> {
+    pub(super) fn playing(&self) -> Option<(Vec<Hit>, u64)> {
         if self.injected.is_empty() {
             return None;
         }
         let mut hits: Vec<Hit> = self.recorder.base().iter().chain(&self.injected).copied().collect();
         hits.sort_by_key(|h| (h.at, h.key));
         hits.dedup_by(|a, b| a.at == b.at && a.key == b.key);
-        Some((hits, self.loop_beats))
+        Some((hits, self.length))
     }
 
     pub(super) fn inject(&mut self, mut hits: Vec<Hit>) {
@@ -110,22 +111,22 @@ impl Session {
                 return;
             }
         }
-        let (loop_beats, base) = match self.view {
+        let (length, base) = match self.view {
             View::Pass => match self.project.last_pass() {
                 Some(p) => (
-                    self.project.loop_.beats,
+                    self.project.loop_.length,
                     drummachine_core::extend_last_bar(&p.hits, p.ticks(), self.project.loop_.ticks(), drummachine_core::model::BAR_TICKS),
                 ),
-                None => (self.project.loop_.beats, self.project.loop_.hits.clone()),
+                None => (self.project.loop_.length, self.project.loop_.hits.clone()),
             },
-            _ => (self.project.loop_.beats, self.project.loop_.hits.clone()),
+            _ => (self.project.loop_.length, self.project.loop_.hits.clone()),
         };
         let loop_ticks = self.live.loop_size().1;
         if loop_ticks == 0 {
             return;
         }
         let recorder = Recorder::new(self.settings.record.mode, base, loop_ticks, self.project.quantize);
-        self.rec = Some(Active { recorder, loop_beats, injected: Vec::new() });
+        self.rec = Some(Active { recorder, length, injected: Vec::new() });
         // a saved loop clicked in at the very end of the last trip starts this one
         if let Some(id) = self.pending_saved.take() {
             self.put_in(id, 0);
@@ -176,7 +177,7 @@ impl Session {
         }
         let hits = active.recorder.finish();
         self.checkpoint("the recorded pass");
-        let id = self.project.append_pass(hits, active.loop_beats);
+        let id = self.project.append_pass(hits, active.length);
         self.dirty = true;
         self.view = View::Pass;
         self.message = Some(format!("Recorded pass {}", self.project.passes.iter().position(|p| p.id == id).map_or(0, |i| i + 1)));

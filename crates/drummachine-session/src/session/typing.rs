@@ -478,7 +478,7 @@ impl Session {
             s.discard_recording();
             s.project.set_loop_bars(bars)
         })?;
-        let secs = f64::from(self.project.loop_.beats) * 60.0 / self.project.tempo.bpm;
+        let secs = f64::from(self.project.loop_.beats()) * 60.0 / self.project.tempo.bpm;
         self.message =
             Some(format!("Loop: {bars} bar{} ({secs:.2} s at {} BPM)", if bars == 1 { "" } else { "s" }, number_text(self.project.tempo.bpm)));
         Ok(())
@@ -486,7 +486,7 @@ impl Session {
 
     /// The loop's length in whole bars, rounded up (a loop of an odd number of beats shows as the bars it reaches into).
     pub fn bars(&self) -> u16 {
-        self.project.loop_.beats.div_ceil(drummachine_core::BEATS_PER_BAR)
+        u16::try_from(self.project.loop_.length.div_ceil(drummachine_core::model::BAR_TICKS)).unwrap_or(u16::MAX)
     }
 
     /// Moves the loop's length by whole bars.

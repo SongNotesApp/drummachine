@@ -227,7 +227,7 @@ fn a_recorded_pass_snaps_the_press_keeps_the_raw_tick_and_builds_on_the_loop() {
     assert_eq!(clap.raw_at, Some(967), "29000 frames of 115200 in 3840 ticks");
     assert_eq!(clap.at, 960, "snapped to the 1/16 grid");
     assert_eq!(pass.hits.len(), 15, "the loop's 14 hits and the new one");
-    assert_eq!(pass.loop_beats, 4);
+    assert_eq!(pass.beats(), 4);
     assert_eq!(r.session.rec_state(), RecState::Recording, "still armed: the next pass has begun");
     assert!(r.session.message().unwrap().contains("Recorded pass 1"));
 }
@@ -1102,37 +1102,65 @@ fn sixty_four_steps_a_bar_show_on_the_strip_and_a_press_snaps_to_that_grid() {
 }
 
 #[test]
-fn beats_dragged_over_the_header_save_as_a_shorter_loop_and_undo_takes_it_back() {
+fn steps_dragged_over_the_header_save_as_a_shorter_loop_and_undo_takes_it_back() {
     let mut r = marked_bars(2);
     let bank = r.session.bank().len();
-    assert!(r.session.pick_beats(5, 5));
-    assert_eq!(r.session.beat_section(), Some((5, 1)));
-    assert_eq!(r.session.message(), Some("Bar 2 beat 2 picked (1 beat): save to the bank as a shorter loop"));
-    assert!(r.session.pick_beats(6, 4), "a drag back from beat 7 to beat 5");
-    assert_eq!(r.session.beat_section(), Some((4, 3)));
-    assert!(r.session.beat_in_section(6) && !r.session.beat_in_section(7));
-    let id = r.session.save_beat_section("").unwrap();
-    assert_eq!(r.session.message(), Some("Saved bar 2 beats 1\u{2013}3 to the bank as \"Bar 2 beats 1\u{2013}3\""));
-    assert_eq!(r.session.undo_label(), Some("saving the beats"));
+    // at 1/16: a beat is four steps, and a drag over whole beats is named by its beats
+    assert!(r.session.pick_steps(20, 20));
+    assert_eq!(r.session.step_section(), Some((20, 1)));
+    assert_eq!(r.session.message(), Some("Bar 2 beat 2 \u{b7} 1/16 picked: save to the bank as a shorter loop"));
+    assert!(r.session.pick_steps(27, 16), "a drag back from step 28 to step 17");
+    assert_eq!(r.session.step_section(), Some((16, 12)));
+    assert!(r.session.step_in_section(27) && !r.session.step_in_section(28));
+    assert_eq!(r.session.message(), Some("Bar 2 beats 1\u{2013}3 (3 beats) picked: save to the bank as a shorter loop"));
+    let id = r.session.save_step_section("").unwrap();
+    assert_eq!(r.session.message(), Some("Saved bar 2 beats 1\u{2013}3 (3 beats) to the bank as \"Bar 2 beats 1\u{2013}3\""));
+    assert_eq!(r.session.undo_label(), Some("saving the steps"));
     let saved = r.session.bank().iter().find(|s| s.id == id).unwrap().clone();
-    assert_eq!(saved.beats, 3);
+    assert_eq!(saved.length, 3 * 960);
     r.session.click_saved(id).unwrap();
-    assert_eq!(r.session.project().loop_.beats, 3, "it loads as a three-beat loop");
+    assert_eq!(r.session.project().loop_.beats(), 3, "it loads as a three-beat loop");
     assert!(r.session.undo() && r.session.undo());
     assert_eq!(r.session.bank().len(), bank);
-    // picking bars takes the place of picked beats, and the other way round
-    r.session.pick_beats(1, 2);
+    // picking bars takes the place of picked steps, and the other way round
+    r.session.pick_steps(1, 2);
     r.session.pick_bar(0, false);
-    assert_eq!((r.session.beat_section(), r.session.bar_section()), (None, Some((0, 1))));
-    r.session.pick_beats(1, 1);
-    assert_eq!((r.session.beat_section(), r.session.bar_section()), (Some((1, 1)), None));
-    assert!(r.session.pick_beats(1, 1), "the picked beat again lets go");
-    assert_eq!(r.session.beat_section(), None);
-    assert!(!r.session.pick_beats(0, 8), "past the end");
-    r.session.pick_beats(2, 3);
+    assert_eq!((r.session.step_section(), r.session.bar_section()), (None, Some((0, 1))));
+    r.session.pick_steps(1, 1);
+    assert_eq!((r.session.step_section(), r.session.bar_section()), (Some((1, 1)), None));
+    assert!(r.session.pick_steps(1, 1), "the picked step again lets go");
+    assert_eq!(r.session.step_section(), None);
+    assert!(!r.session.pick_steps(0, 32), "past the end");
+    r.session.pick_steps(2, 3);
     r.session.clear_bar_section();
-    assert_eq!(r.session.beat_section(), None);
-    assert!(r.session.save_beat_section("").is_err(), "nothing picked");
+    assert_eq!(r.session.step_section(), None);
+    assert!(r.session.save_step_section("").is_err(), "nothing picked");
+    // a pick does not survive a change of grid: its steps would mean other ticks
+    r.session.pick_steps(2, 3);
+    r.session.set_resolution(Grid::ThirtySecond).unwrap();
+    assert_eq!(r.session.step_section(), None);
+}
+
+#[test]
+fn one_sixty_fourth_step_saves_and_loads_as_a_one_step_loop_that_still_takes_bar_picks_away() {
+    let mut r = marked_bars(2);
+    r.session.set_resolution(Grid::SixtyFourth).unwrap();
+    // bar 2, beat 3, its third 1/64
+    assert!(r.session.pick_steps(64 + 32 + 2, 64 + 32 + 2));
+    assert_eq!(r.session.message(), Some("Bar 2 beat 3 step 3 \u{b7} 1/64 picked: save to the bank as a shorter loop"));
+    let id = r.session.save_step_section("").unwrap();
+    assert_eq!(r.session.message(), Some("Saved bar 2 beat 3 step 3 \u{b7} 1/64 to the bank as \"Bar 2 beat 3 step 3 \u{b7} 1/64\""));
+    let saved = r.session.bank().iter().find(|s| s.id == id).unwrap().clone();
+    assert_eq!((saved.length, saved.subdivision), (60, 16));
+    r.session.click_saved(id).unwrap();
+    assert_eq!((r.session.project().loop_.length, r.session.strip_steps(), r.session.strip_beats()), (60, 1, 1));
+    // a loop that is not whole bars has no bar sections, but its steps still pick and save
+    assert!(!r.session.pick_bar(0, false));
+    assert!(r.session.pick_steps(0, 0));
+    assert_eq!(r.session.step_section(), Some((0, 1)));
+    // and Bars makes it whole bars again: the step repeats through the bar
+    r.session.set_bars(1).unwrap();
+    assert_eq!((r.session.project().loop_.length, r.session.strip_steps()), (3840, 64));
 }
 
 #[test]
@@ -1284,7 +1312,7 @@ fn bars_are_typed_or_nudged_held_to_the_range_and_a_longer_loop_repeats_the_patt
     assert_eq!(r.session.typed(Field::Bars), Some("2"));
     r.session.key_down("enter", NONE, false);
     assert_eq!(r.session.typing(), None);
-    assert_eq!((r.session.bars(), r.session.project().loop_.beats), (2, 8));
+    assert_eq!((r.session.bars(), r.session.project().loop_.beats()), (2, 8));
     assert_eq!(r.session.project().loop_.hits.len(), 2 * one, "the pattern repeats into the new bar");
     assert_eq!(r.session.live().loop_size().0, 2 * LOOP_FRAMES as u64, "what plays is two bars");
     assert!(r.session.message().unwrap().contains("2 bars (4.80 s at 100 BPM)"), "{:?}", r.session.message());
@@ -1328,7 +1356,7 @@ fn a_two_bar_loop_at_160_bpm_records_two_bar_passes_and_the_song_export_has_ever
     r.session.stop();
     let p = r.session.project();
     assert_eq!(p.passes.len(), 3);
-    assert!(p.passes.iter().all(|x| x.loop_beats == 8), "every pass is two bars");
+    assert!(p.passes.iter().all(|x| x.beats() == 8), "every pass is two bars");
     assert!(p.passes[0].hits.iter().any(|h| h.key == KeyId(5) && h.at >= 3_840), "the press in the second bar was recorded there");
     let song = dir.join("song.wav");
     r.session.export_mix(&song).unwrap();
@@ -1359,8 +1387,8 @@ fn after_a_length_change_the_newest_pass_repeats_to_the_new_length_and_the_next_
     r.session.stop();
     let p = r.session.project();
     assert_eq!(p.passes.len(), 2);
-    assert_eq!(p.passes[0].loop_beats, 4, "the first pass stays as it was played");
-    assert_eq!(p.passes[1].loop_beats, 8);
+    assert_eq!(p.passes[0].beats(), 4, "the first pass stays as it was played");
+    assert_eq!(p.passes[1].beats(), 8);
     assert_eq!(p.passes[1].hits.len(), 2 * first + 1, "the first pass twice and the new tom");
     assert_eq!(p.timeline.passes[1].start, 3_840, "the second pass follows the first");
 }
@@ -1647,7 +1675,7 @@ fn a_saved_section_lands_in_the_bank_and_loads_as_a_loop_of_its_bars() {
     assert_eq!(r.session.message(), Some("Saved bars 3\u{2013}4 to the bank as \"Bars 3\u{2013}4\""));
     assert_eq!(r.session.undo_label(), Some("saving the bars"));
     let saved = r.session.bank().iter().find(|s| s.id == id).unwrap().clone();
-    assert_eq!(saved.beats, 8);
+    assert_eq!(saved.beats(), 8);
     r.session.click_saved(id).unwrap();
     assert_eq!(bar_marks(&r), vec![Some(2), Some(3)], "it loads as two bars");
     assert!(r.session.undo());
@@ -1660,8 +1688,8 @@ fn sections_are_hidden_while_a_pass_is_selected() {
     let (mut r, _) = rig_with_selected_pass();
     assert!(!r.session.pick_bar(0, false));
     assert_eq!(r.session.bar_section(), None);
-    assert!(!r.session.pick_beats(0, 1));
-    assert_eq!(r.session.beat_section(), None);
+    assert!(!r.session.pick_steps(0, 1));
+    assert_eq!(r.session.step_section(), None);
 }
 
 // ---- the loop bank and the arrangement (R2b) -----------------------------------------------------------------------------------
@@ -1736,8 +1764,8 @@ fn a_saved_loop_clicked_while_recording_goes_in_from_the_next_bar_is_heard_and_k
     assert!(r.session.project().passes.is_empty(), "nothing is a pass until the trip ends");
     // heard at once: what plays now has the tom at the start of bar 2
     match r.session.source() {
-        LoopSource::Hits { hits, loop_beats } => {
-            assert_eq!(loop_beats, 8);
+        LoopSource::Hits { hits, length } => {
+            assert_eq!(length, 8 * 960);
             assert!(tom_at(&hits, 3_840), "the saved loop's tom plays from bar 2");
             assert!(!tom_at(&hits, 0), "not in bar 1, which had begun");
         }
@@ -2283,7 +2311,7 @@ fn clearing_the_loop_strip_empties_its_hits_only_and_is_one_undo() {
     r.session.clear_loop_strip().unwrap();
     let p = r.session.project();
     assert!(p.loop_.hits.is_empty());
-    assert_eq!((p.loop_.beats, p.loop_.subdivision), (before.loop_.beats, before.loop_.subdivision), "the length stays");
+    assert_eq!((p.loop_.beats(), p.loop_.subdivision), (before.loop_.beats(), before.loop_.subdivision), "the length stays");
     assert_eq!(p.keys, before.keys, "pads and their sounds stay");
     assert_eq!(p.instruments, before.instruments);
     assert_eq!(p.tempo, before.tempo);

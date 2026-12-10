@@ -316,7 +316,7 @@ fn the_loop_view_plays_the_track_from_the_arrangement_playhead() {
     r.session.seek_beats(16.0); // bar 5
     r.session.set_view(View::Loop).unwrap();
     assert_eq!(r.session.loop_backing_from_beats(), 16.0);
-    let loop_beats = f64::from(r.session.project().loop_.beats);
+    let loop_beats = f64::from(r.session.project().loop_.beats());
     let u = r.session.under_loop().expect("on by default");
     assert!(!u.repeat, "runs on by default");
     let rate = f64::from(r.session.live.timing().sample_rate);

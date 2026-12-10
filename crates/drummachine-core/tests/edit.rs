@@ -142,9 +142,9 @@ fn peaks_are_per_slice_maxima() {
 #[test]
 fn passes_are_deleted_muted_committed_and_requantised() {
     let (mut p, _) = empty();
-    let a = p.append_pass(vec![Hit { key: KeyId(0), at: 240, raw_at: Some(130), length: None }], 4);
-    let b = p.append_pass(vec![Hit::new(KeyId(1), 0)], 4);
-    let c = p.append_pass(vec![Hit::new(KeyId(2), 0)], 2);
+    let a = p.append_pass(vec![Hit { key: KeyId(0), at: 240, raw_at: Some(130), length: None }], 4 * 960);
+    let b = p.append_pass(vec![Hit::new(KeyId(1), 0)], 4 * 960);
+    let c = p.append_pass(vec![Hit::new(KeyId(2), 0)], 2 * 960);
     assert_eq!(p.timeline.passes.iter().map(|x| x.start).collect::<Vec<_>>(), vec![0, 3840, 7680]);
     assert_eq!(p.last_pass().unwrap().id, c);
     assert!(p.set_pass_muted(b, true) && p.pass(b).unwrap().muted);
@@ -183,13 +183,13 @@ fn a_looping_scene_plays_a_pass_the_timeline_or_given_hits() {
     let tl = looping_scene(&p, &store, &reg, &spec, &LoopSource::Timeline).unwrap();
     let offline = render(&p, &store, &reg, &spec, &Target::Timeline, Tail::Cut).unwrap();
     assert_eq!(tl.loop_frames as usize, offline.samples().len(), "the song loops over its own length");
-    let hits = LoopSource::Hits { hits: vec![Hit::new(KeyId(0), 0)], loop_beats: 2 };
+    let hits = LoopSource::Hits { hits: vec![Hit::new(KeyId(0), 0)], length: 2 * 960 };
     let h = looping_scene(&p, &store, &reg, &spec, &hits).unwrap();
     assert_eq!((h.loop_frames, h.loop_ticks), (8_000, 1_920));
     for bad in [
-        LoopSource::Hits { hits: vec![Hit::new(KeyId(0), 1_920)], loop_beats: 2 },
-        LoopSource::Hits { hits: vec![Hit::new(KeyId(77), 0)], loop_beats: 2 },
-        LoopSource::Hits { hits: vec![], loop_beats: 0 },
+        LoopSource::Hits { hits: vec![Hit::new(KeyId(0), 1_920)], length: 2 * 960 },
+        LoopSource::Hits { hits: vec![Hit::new(KeyId(77), 0)], length: 2 * 960 },
+        LoopSource::Hits { hits: vec![], length: 0 },
         LoopSource::Pass(PassId(99)),
     ] {
         assert!(looping_scene(&p, &store, &reg, &spec, &bad).is_err(), "{bad:?}");
@@ -220,7 +220,7 @@ fn the_loop_length_is_set_in_bars() {
     let mut p = drummachine_core::starter::starter_project(&mut store).unwrap();
     let n = p.loop_.hits.len();
     p.set_loop_bars(3).unwrap();
-    assert_eq!((p.loop_.beats, p.loop_.bars(), p.loop_.hits.len()), (12, 3.0, 3 * n));
+    assert_eq!((p.loop_.beats(), p.loop_.bars(), p.loop_.hits.len()), (12, 3.0, 3 * n));
     assert!(p.set_loop_bars(0).is_err());
     assert!(p.set_loop_bars(drummachine_core::Loop::MAX_BARS + 1).is_err());
     p.validate().unwrap();

@@ -14,13 +14,13 @@ fn marked(bars: u16) -> (Project, KeyId) {
     for b in 0..u32::from(bars) {
         p.toggle_step(k, b * 16 + b).unwrap();
     }
-    p.append_pass(vec![Hit::new(k, 5)], 4);
+    p.append_pass(vec![Hit::new(k, 5)], 4 * 960);
     (p, k)
 }
 
 /// For each bar of the loop, which bar's mark it holds (the step of pad `k` in it), or None.
 fn marks(p: &Project, k: KeyId) -> Vec<Option<u32>> {
-    let bars = u32::from(p.loop_.beats / 4);
+    let bars = u32::from(p.loop_.beats() / 4);
     (0..bars).map(|b| (0..16).find(|s| p.step_is_on(k, b * 16 + s))).collect()
 }
 
@@ -53,7 +53,7 @@ fn a_section_moves_later_and_earlier_and_the_loop_keeps_its_length() {
     let passes = p.passes.clone();
     p.move_bars(1, 2, 3).unwrap(); // bars 2-3 to the end
     assert_eq!(marks(&p, k), vec![Some(0), Some(3), Some(4), Some(1), Some(2)]);
-    assert_eq!(p.loop_.beats, 20);
+    assert_eq!(p.loop_.beats(), 20);
     p.move_bars(3, 2, 0).unwrap(); // and to the front
     assert_eq!(marks(&p, k), vec![Some(1), Some(2), Some(0), Some(3), Some(4)]);
     p.move_bars(0, 1, 0).unwrap(); // where it is: nothing changes
@@ -80,7 +80,7 @@ fn a_deleted_section_takes_its_steps_and_the_later_bars_move_up() {
     let (mut p, k) = marked(4);
     let passes = p.passes.clone();
     p.delete_bars(1, 2).unwrap();
-    assert_eq!(p.loop_.beats, 8);
+    assert_eq!(p.loop_.beats(), 8);
     assert_eq!(marks(&p, k), vec![Some(0), Some(3)]);
     assert_eq!(p.passes, passes);
     p.validate().unwrap();
@@ -95,7 +95,7 @@ fn a_saved_section_is_a_bank_loop_of_its_bars_from_the_start() {
     let id = p.save_bars(2, 2, "").unwrap();
     assert_eq!(p.loop_, before, "the strip is unchanged");
     let s = p.saved(id).unwrap().clone();
-    assert_eq!((s.name.as_str(), s.beats, s.subdivision), ("Bars 3\u{2013}4", 8, before.subdivision));
+    assert_eq!((s.name.as_str(), s.beats(), s.subdivision), ("Bars 3\u{2013}4", 8, before.subdivision));
     assert!(s.hits.iter().all(|h| h.key != k || h.at < 2 * BAR_TICKS));
     assert_eq!(s.hits.iter().filter(|h| h.key == k).map(|h| h.at).collect::<Vec<_>>(), vec![2 * 240, BAR_TICKS + 3 * 240]);
     // the same bars again get a free name; one bar is "Bar N"; a given name is used
@@ -171,10 +171,10 @@ fn any_run_of_beats_saves_as_a_shorter_loop_named_after_its_place() {
     // bar 2's mark is on its step 1 (tick BAR + 240): beat 1 of bar 2 is loop beat 4
     let one = p.save_beats(4, 1, "").unwrap();
     let s = p.saved(one).unwrap().clone();
-    assert_eq!((s.name.as_str(), s.beats), ("Bar 2 beat 1", 1));
+    assert_eq!((s.name.as_str(), s.beats()), ("Bar 2 beat 1", 1));
     assert_eq!(s.hits.iter().filter(|h| h.key == k).map(|h| h.at).collect::<Vec<_>>(), vec![240]);
     let two = p.save_beats(2, 4, "").unwrap();
-    assert_eq!((p.saved(two).unwrap().name.as_str(), p.saved(two).unwrap().beats), ("Bars 1.3\u{2013}2.2", 4));
+    assert_eq!((p.saved(two).unwrap().name.as_str(), p.saved(two).unwrap().beats()), ("Bars 1.3\u{2013}2.2", 4));
     let half = p.save_beats(8, 2, "").unwrap();
     assert_eq!(p.saved(half).unwrap().name, "Bar 3 beats 1\u{2013}2");
     let bar = p.save_beats(4, 4, "").unwrap();
@@ -186,4 +186,54 @@ fn any_run_of_beats_saves_as_a_shorter_loop_named_after_its_place() {
     p.set_loop_shape(6, 4).unwrap();
     p.save_beats(5, 1, "Last").unwrap();
     p.validate().unwrap();
+}
+
+#[test]
+fn any_run_of_steps_saves_at_its_exact_length_named_by_its_first_step_and_grid() {
+    let (mut p, k) = marked(3);
+    p.set_resolution(Grid::SixtyFourth).unwrap();
+    let marked_loop = p.loop_.clone();
+    // bar 2's mark is at tick BAR + 240: 1/64 step 64 + 4, beat 1 step 5 of bar 2
+    let one = p.save_steps(68, 1, "").unwrap();
+    let s = p.saved(one).unwrap().clone();
+    assert_eq!((s.name.as_str(), s.length, s.subdivision), ("Bar 2 beat 1 step 5 \u{b7} 1/64", 60, 16));
+    assert_eq!(s.hits.iter().filter(|h| h.key == k).map(|h| h.at).collect::<Vec<_>>(), vec![0]);
+    let three = p.save_steps(64 + 32, 3, "").unwrap();
+    assert_eq!((p.saved(three).unwrap().name.as_str(), p.saved(three).unwrap().length), ("Bar 2 beat 3 \u{b7} 1/64 \u{d7}3", 180));
+    // whole beats and whole bars keep their names
+    {
+        let id = p.save_steps(64 + 16, 32, "").unwrap();
+        assert_eq!(p.saved(id).unwrap().name, "Bar 2 beats 2\u{2013}3");
+    }
+    {
+        let id = p.save_steps(64, 64, "").unwrap();
+        assert_eq!(p.saved(id).unwrap().name, "Bar 2");
+    }
+    // a second pick of the same steps is told apart
+    {
+        let id = p.save_steps(68, 1, "").unwrap();
+        assert_eq!(p.saved(id).unwrap().name, "Bar 2 beat 1 step 5 \u{b7} 1/64 (2)");
+    }
+    assert!(p.save_steps(191, 2, "").is_err(), "past the end");
+    assert!(p.save_steps(0, 0, "").is_err(), "no steps");
+    assert_eq!(p.loop_, marked_loop, "the strip is unchanged");
+    // a one-step loop loaded onto the strip refuses the bar edits (they need whole bars) and Bars makes it bars again
+    p.load_saved(one).unwrap();
+    assert!(p.clone_bar(0).is_err() && p.save_bars(0, 1, "").is_err());
+    let again = p.save_steps(0, 1, "x").unwrap();
+    assert_eq!(p.saved(again).unwrap().length, 60, "a step of a one-step loop saves");
+    p.set_loop_bars(1).unwrap();
+    assert_eq!((p.loop_.length, p.loop_.hits.len()), (BAR_TICKS, 64), "the one step fills the bar");
+}
+
+#[test]
+fn lengths_are_named_in_the_coarsest_grid_they_are_whole_steps_of() {
+    use drummachine_core::model::length_text;
+    assert_eq!(length_text(4 * 960), "4 beats");
+    assert_eq!(length_text(960), "1 beat");
+    assert_eq!(length_text(60), "1/64");
+    assert_eq!(length_text(180), "3 \u{d7} 1/64");
+    assert_eq!(length_text(480), "1/8");
+    assert_eq!(length_text(320), "1/8T");
+    assert_eq!(length_text(960 + 160), "1 beat + 1/16T");
 }

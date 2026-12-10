@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -2072580127;
+  int get rustContentHash => -485601964;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -148,7 +148,7 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiPickBar({required int bar, required bool extend});
 
-  void crateApiPickBeats({required int from, required int to});
+  void crateApiPickSteps({required int from, required int to});
 
   List<String> crateApiPluginIds();
 
@@ -168,11 +168,11 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiSaveBarSection();
 
-  void crateApiSaveBeatSection();
-
   void crateApiSaveLoop({required String name});
 
   void crateApiSaveProject();
+
+  void crateApiSaveStepSection();
 
   void crateApiSeekBeats({required double beats, required bool toBar});
 
@@ -984,7 +984,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "pick_bar", argNames: ["bar", "extend"]);
 
   @override
-  void crateApiPickBeats({required int from, required int to}) {
+  void crateApiPickSteps({required int from, required int to}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -997,15 +997,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_String,
         ),
-        constMeta: kCrateApiPickBeatsConstMeta,
+        constMeta: kCrateApiPickStepsConstMeta,
         argValues: [from, to],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiPickBeatsConstMeta =>
-      const TaskConstMeta(debugName: "pick_beats", argNames: ["from", "to"]);
+  TaskConstMeta get kCrateApiPickStepsConstMeta =>
+      const TaskConstMeta(debugName: "pick_steps", argNames: ["from", "to"]);
 
   @override
   List<String> crateApiPluginIds() {
@@ -1214,35 +1214,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "save_bar_section", argNames: []);
 
   @override
-  void crateApiSaveBeatSection() {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiSaveBeatSectionConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiSaveBeatSectionConstMeta =>
-      const TaskConstMeta(debugName: "save_beat_section", argNames: []);
-
-  @override
   void crateApiSaveLoop({required String name}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(name, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1264,7 +1242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 44)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1279,6 +1257,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiSaveProjectConstMeta =>
       const TaskConstMeta(debugName: "save_project", argNames: []);
+
+  @override
+  void crateApiSaveStepSection() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 44)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiSaveStepSectionConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSaveStepSectionConstMeta =>
+      const TaskConstMeta(debugName: "save_step_section", argNames: []);
 
   @override
   void crateApiSeekBeats({required double beats, required bool toBar}) {
@@ -2204,8 +2204,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Snapshot dco_decode_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 28)
-      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
+    if (arr.length != 29)
+      throw Exception('unexpected arr length: expect 29 but see ${arr.length}');
     return Snapshot(
       bpm: dco_decode_f_64(arr[0]),
       playing: dco_decode_bool(arr[1]),
@@ -2233,8 +2233,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       stripPass: dco_decode_u_32(arr[23]),
       sectionStart: dco_decode_u_32(arr[24]),
       sectionBars: dco_decode_u_32(arr[25]),
-      beatSectionStart: dco_decode_u_32(arr[26]),
-      beatSectionBeats: dco_decode_u_32(arr[27]),
+      stepSectionStart: dco_decode_u_32(arr[26]),
+      stepSectionSteps: dco_decode_u_32(arr[27]),
+      stepSectionText: dco_decode_String(arr[28]),
     );
   }
 
@@ -2594,8 +2595,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_stripPass = sse_decode_u_32(deserializer);
     var var_sectionStart = sse_decode_u_32(deserializer);
     var var_sectionBars = sse_decode_u_32(deserializer);
-    var var_beatSectionStart = sse_decode_u_32(deserializer);
-    var var_beatSectionBeats = sse_decode_u_32(deserializer);
+    var var_stepSectionStart = sse_decode_u_32(deserializer);
+    var var_stepSectionSteps = sse_decode_u_32(deserializer);
+    var var_stepSectionText = sse_decode_String(deserializer);
     return Snapshot(
       bpm: var_bpm,
       playing: var_playing,
@@ -2623,8 +2625,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       stripPass: var_stripPass,
       sectionStart: var_sectionStart,
       sectionBars: var_sectionBars,
-      beatSectionStart: var_beatSectionStart,
-      beatSectionBeats: var_beatSectionBeats,
+      stepSectionStart: var_stepSectionStart,
+      stepSectionSteps: var_stepSectionSteps,
+      stepSectionText: var_stepSectionText,
     );
   }
 
@@ -2936,8 +2939,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.stripPass, serializer);
     sse_encode_u_32(self.sectionStart, serializer);
     sse_encode_u_32(self.sectionBars, serializer);
-    sse_encode_u_32(self.beatSectionStart, serializer);
-    sse_encode_u_32(self.beatSectionBeats, serializer);
+    sse_encode_u_32(self.stepSectionStart, serializer);
+    sse_encode_u_32(self.stepSectionSteps, serializer);
+    sse_encode_String(self.stepSectionText, serializer);
   }
 
   @protected

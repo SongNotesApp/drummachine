@@ -55,16 +55,25 @@ impl Session {
     pub fn strip_steps(&self) -> u32 {
         let loop_ = &self.project.loop_;
         match self.selected_pass().and_then(|id| self.project.pass(id)) {
-            Some(p) => u32::from(p.loop_beats) * u32::from(loop_.subdivision.max(1)),
+            Some(p) => u32::try_from(p.length.div_ceil(loop_.ticks_per_step().max(1))).unwrap_or(u32::MAX),
             None => loop_.steps(),
         }
     }
 
-    /// The beats the loop strip spans (the selected pass's, else the loop's).
+    /// The loop strip's exact length in beats (the selected pass's, else the loop's): 0.0625 for one 1/64 step.
+    pub fn strip_length_beats(&self) -> f64 {
+        let ticks = match self.selected_pass().and_then(|id| self.project.pass(id)) {
+            Some(p) => p.length,
+            None => self.project.loop_.length,
+        };
+        ticks as f64 / f64::from(drummachine_core::TICKS_PER_BEAT)
+    }
+
+    /// The beats the loop strip spans (the selected pass's, else the loop's), a part beat counted as one.
     pub fn strip_beats(&self) -> u32 {
         match self.selected_pass().and_then(|id| self.project.pass(id)) {
-            Some(p) => u32::from(p.loop_beats),
-            None => u32::from(self.project.loop_.beats),
+            Some(p) => u32::from(p.beats()),
+            None => u32::from(self.project.loop_.beats()),
         }
     }
 

@@ -494,7 +494,7 @@ impl Session {
             .iter()
             .filter_map(|pl| {
                 let p = self.project.pass(pl.pass)?;
-                Some(Block { id: p.id, start: pl.start as f64 / tpb, beats: f64::from(p.loop_beats), muted: p.muted, hits: p.hits.len() })
+                Some(Block { id: p.id, start: pl.start as f64 / tpb, beats: p.length as f64 / tpb, muted: p.muted, hits: p.hits.len() })
             })
             .collect()
     }

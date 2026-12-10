@@ -1,14 +1,15 @@
 //! Bars of the loop strip: cloning a bar onto the end, and sections (a run of whole bars) moved, saved to the bank or deleted; any run
-//! of whole beats saves to the bank as a shorter loop.
+//! of steps (down to one step of the grid, a 1/64 or a 1/16T) saves to the bank as a shorter loop.
 //!
 //! Only the step loop changes. Its hits are stored in ticks, so a bar's hits travel with it by whole bars (their recorded `raw_at` and
 //! gate lengths with them) and stay on the same steps of the grid. Recorded passes, the timeline, pads, sounds and the tempo are not
-//! touched: passes are what was played and keep their own length. Every edit here needs a loop of whole bars.
+//! touched: passes are what was played and keep their own length. The bar edits need a loop of whole bars; saving steps works on any loop.
 
 use crate::bank::{MAX_SAVED, SavedId, SavedLoop, clean_name};
 use crate::error::{CoreError, invalid};
 use crate::model::{BAR_TICKS, BEATS_PER_BAR, Hit, Loop, Project};
-use crate::time::{TICKS_PER_BEAT, Tick};
+use crate::quantize::Grid;
+use crate::time::Tick;
 
 /// Bars as a range for messages and names: "bar 3" or "bars 2-4" (an en dash).
 pub fn bars_text(start: u16, count: u16) -> String {
@@ -28,6 +29,32 @@ pub fn beats_text(start: u16, count: u16) -> String {
     }
 }
 
+/// A run of `count` steps from step `start` (from 0, through the loop) of a grid of `per_beat` steps a beat, as a name: whole bars
+/// "Bars 2–3", whole beats as [`beats_text`], anything else its first step and its length in steps: "Bar 2 beat 3 · 1/64",
+/// "Bar 2 beat 3 step 5 · 1/64 ×3" (the step counted from 1 inside its beat).
+pub fn steps_text(start: u32, count: u32, per_beat: u8) -> String {
+    let per = u32::from(per_beat.max(1));
+    let count = count.max(1);
+    let bar = per * u32::from(BEATS_PER_BAR);
+    if start.is_multiple_of(bar) && count.is_multiple_of(bar) {
+        let n = |v: u32| u16::try_from(v / bar).unwrap_or(u16::MAX);
+        let mut t = bars_text(n(start), n(count));
+        t.replace_range(..1, &t[..1].to_uppercase());
+        return t;
+    }
+    if start.is_multiple_of(per) && count.is_multiple_of(per) {
+        let n = |v: u32| u16::try_from(v / per).unwrap_or(u16::MAX);
+        return beats_text(n(start), n(count));
+    }
+    let (beat, step) = (start / per, start % per);
+    let mut place = format!("Bar {} beat {}", beat / u32::from(BEATS_PER_BAR) + 1, beat % u32::from(BEATS_PER_BAR) + 1);
+    if step > 0 {
+        place.push_str(&format!(" step {}", step + 1));
+    }
+    let grid = Grid::from_steps_per_beat(per_beat).map_or_else(|| format!("{per_beat} a beat"), |g| g.name().to_string());
+    if count == 1 { format!("{place} \u{b7} {grid}") } else { format!("{place} \u{b7} {grid} \u{d7}{count}") }
+}
+
 /// `h` moved by `by` ticks, its recorded time with it (never before the start).
 fn moved(h: &Hit, by: i64) -> Hit {
     let shift = |t: Tick| u64::try_from(i64::try_from(t).unwrap_or(i64::MAX).saturating_add(by)).unwrap_or(0);
@@ -44,11 +71,9 @@ fn bar_of(h: &Hit) -> u16 {
 impl Project {
     /// The loop's length in whole bars; refused when it is not whole bars.
     fn whole_bars(&self) -> Result<u16, CoreError> {
-        let beats = self.loop_.beats;
-        if !beats.is_multiple_of(BEATS_PER_BAR) {
-            return Err(invalid(format!("the loop is {beats} beats, not whole bars: set Bars first")));
-        }
-        Ok(beats / BEATS_PER_BAR)
+        self.loop_
+            .whole_bars()
+            .ok_or_else(|| invalid(format!("the loop is {}, not whole bars: set Bars first", crate::model::length_text(self.loop_.length))))
     }
 
     /// Checks that `count` bars from bar `start` (from 0) are in the loop, and returns the loop's bars.
@@ -70,12 +95,12 @@ impl Project {
         if bars >= Loop::MAX_BARS {
             return Err(invalid(format!("a loop has at most {} bars", Loop::MAX_BARS)));
         }
-        Loop::check_shape(self.loop_.beats + BEATS_PER_BAR, self.loop_.subdivision)?;
+        Loop::check_length(self.loop_.length + BAR_TICKS, self.loop_.subdivision)?;
         let by = i64::from(bars - bar) * BAR_TICKS as i64;
         let copies: Vec<Hit> = self.loop_.hits.iter().filter(|h| bar_of(h) == bar).map(|h| moved(h, by)).collect();
         self.loop_.hits.extend(copies);
         self.loop_.hits.sort_by_key(|h| (h.at, h.key));
-        self.loop_.beats += BEATS_PER_BAR;
+        self.loop_.length += BAR_TICKS;
         Ok(bars)
     }
 
@@ -116,7 +141,7 @@ impl Project {
         self.loop_.hits =
             self.loop_.hits.iter().filter(|h| !(start..end).contains(&bar_of(h))).map(|h| if bar_of(h) >= end { moved(h, by) } else { *h }).collect();
         self.loop_.hits.sort_by_key(|h| (h.at, h.key));
-        self.loop_.beats -= count * BEATS_PER_BAR;
+        self.loop_.length -= u64::from(count) * BAR_TICKS;
         Ok(())
     }
 
@@ -126,36 +151,37 @@ impl Project {
         self.section_bars(start, count)?;
         let mut base = bars_text(start, count);
         base.replace_range(..1, &base[..1].to_uppercase());
-        self.save_span(start * BEATS_PER_BAR, count * BEATS_PER_BAR, name, base)
+        self.save_span(u64::from(start) * BAR_TICKS, u64::from(count) * BAR_TICKS, name, base)
     }
 
-    /// Saves the `count` beats from beat `start` (from 0, counted through the loop) to the bank as a shorter loop of its own: `count`
-    /// beats long (one beat at least, so a single beat or half a bar works) with the loop's steps per beat, named `name` (or after
-    /// its beats, "Bar 2 beats 1–2", when empty, made unique). Any loop length works, whole bars or not. The strip is unchanged.
+    /// Saves the `count` whole beats from beat `start` (from 0) to the bank as a shorter loop: [`Project::save_steps`] in beats.
     pub fn save_beats(&mut self, start: u16, count: u16, name: &str) -> Result<SavedId, CoreError> {
-        let beats = self.loop_.beats;
-        if count == 0 {
-            return Err(invalid("a section has at least one beat"));
-        }
-        if u32::from(start) + u32::from(count) > u32::from(beats) {
-            return Err(invalid(format!("the loop has {beats} beats, no {}", beats_text(start, count))));
-        }
-        let base = if start.is_multiple_of(BEATS_PER_BAR) && count.is_multiple_of(BEATS_PER_BAR) {
-            let mut t = bars_text(start / BEATS_PER_BAR, count / BEATS_PER_BAR);
-            t.replace_range(..1, &t[..1].to_uppercase());
-            t
-        } else {
-            beats_text(start, count)
-        };
-        self.save_span(start, count, name, base)
+        let per = u32::from(self.loop_.subdivision);
+        self.save_steps(u32::from(start) * per, u32::from(count) * per, name)
     }
 
-    /// Saves `count` beats from beat `start` (checked) to the bank under `name`, or `base` made unique.
-    fn save_span(&mut self, start: u16, count: u16, name: &str, base: String) -> Result<SavedId, CoreError> {
+    /// Saves the `count` steps from step `start` (from 0, counted through the loop on its own grid) to the bank as a shorter loop
+    /// of its own: exactly that long (one step at least, so a single 1/64 or 1/16T step works) with the loop's steps per beat, named
+    /// `name` (or after its place, [`steps_text`], when empty, made unique). Any loop length works. The strip is unchanged.
+    pub fn save_steps(&mut self, start: u32, count: u32, name: &str) -> Result<SavedId, CoreError> {
+        let total = self.loop_.steps();
+        if count == 0 {
+            return Err(invalid("a section has at least one step"));
+        }
+        let per = self.loop_.subdivision;
+        if u64::from(start) + u64::from(count) > u64::from(total) {
+            return Err(invalid(format!("the loop has {total} steps, no {}", steps_text(start, count, per))));
+        }
+        let step = self.loop_.ticks_per_step();
+        self.save_span(u64::from(start) * step, u64::from(count) * step, name, steps_text(start, count, per))
+    }
+
+    /// Saves `length` ticks from tick `from` (checked) to the bank under `name`, or `base` made unique.
+    fn save_span(&mut self, from: Tick, length: Tick, name: &str, base: String) -> Result<SavedId, CoreError> {
         if self.bank.len() >= MAX_SAVED {
             return Err(invalid(format!("the bank holds at most {MAX_SAVED} loops")));
         }
-        Loop::check_shape(count, self.loop_.subdivision)?;
+        Loop::check_length(length, self.loop_.subdivision)?;
         let id = SavedId(self.bank.iter().map(|s| s.id.0 + 1).max().unwrap_or(1));
         let name = clean_name(name).unwrap_or_else(|| {
             (1..)
@@ -163,11 +189,10 @@ impl Project {
                 .find(|n| !self.bank.iter().any(|s| &s.name == n))
                 .expect("a free name")
         });
-        let beat = u64::from(TICKS_PER_BEAT);
-        let (from, to) = (u64::from(start) * beat, u64::from(start + count) * beat);
+        let to = from + length;
         let by = -i64::try_from(from).unwrap_or(i64::MAX);
         let hits = self.loop_.hits.iter().filter(|h| h.at >= from && h.at < to).map(|h| moved(h, by)).collect();
-        self.bank.push(SavedLoop { id, name, beats: count, subdivision: self.loop_.subdivision, hits });
+        self.bank.push(SavedLoop { id, name, length, subdivision: self.loop_.subdivision, hits });
         Ok(id)
     }
 }

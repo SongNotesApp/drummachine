@@ -102,7 +102,7 @@ mod tests {
         p.set_tempo(98.5).unwrap();
         p.toggle_step(KeyId(0), 0).unwrap();
         p.toggle_step(KeyId(1), 4).unwrap();
-        p.append_pass(vec![Hit { key: KeyId(1), at: 480, raw_at: Some(475), length: Some(100) }], 4);
+        p.append_pass(vec![Hit { key: KeyId(1), at: 480, raw_at: Some(475), length: Some(100) }], 4 * 960);
         (p, store)
     }
 

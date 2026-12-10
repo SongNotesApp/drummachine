@@ -198,7 +198,7 @@ fn the_loop_strip_hits_repeat_in_every_trip_of_a_run() {
     p.set_loop_bars(1).unwrap();
     p.keys[0].instrument = None;
     p.toggle_step(p.keys[0].id, 0).unwrap();
-    let source = LoopSource::Hits { hits: p.loop_.hits.clone(), loop_beats: p.loop_.beats };
+    let source = LoopSource::Hits { hits: p.loop_.hits.clone(), length: p.loop_.length };
     let run = under_scene(&p, &store, &source, 0, false);
     assert_eq!(run.loop_frames, 288_000, "5 s from the start: three one-bar trips");
     // muted or past the end: just the loop

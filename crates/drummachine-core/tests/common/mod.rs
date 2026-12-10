@@ -92,13 +92,20 @@ pub fn demo_project(store: &mut MemoryStore) -> Project {
         p.toggle_step(KeyId(2), step).unwrap();
     }
     let first = p.loop_.hits.clone();
-    p.append_pass(first, 4);
+    p.append_pass(first, 4 * 960);
     let second = vec![
         Hit::new(KeyId(0), 0),
         Hit::new(KeyId(1), 960),
         Hit { key: KeyId(3), at: 1920, raw_at: Some(1900), length: Some(480) },
         Hit::new(KeyId(2), 2880),
     ];
-    p.append_pass(second, 4);
+    p.append_pass(second, 4 * 960);
     p
+}
+
+/// One sample of sound and silence after it: every hit is one frame that is not zero, so hits can be counted and placed exactly.
+pub fn click_wav() -> Vec<u8> {
+    let mut samples = vec![0.0; 16];
+    samples[0] = 0.9;
+    wav(samples, RATE)
 }
