@@ -55,8 +55,12 @@ impl Session {
     /// The step the loop range snaps to in the view showing: the arrangement's division when it splits a bar finer than whole bars,
     /// else a beat.
     pub fn loop_range_step(&self) -> Tick {
+        self.range_step_in(self.view)
+    }
+
+    fn range_step_in(&self, view: View) -> Tick {
         let tpb = u64::from(TICKS_PER_BEAT);
-        if self.view == View::Arrangement && self.arrangement_division() > 1 { self.arrangement_step_ticks() } else { tpb }
+        if view == View::Arrangement && self.arrangement_division() > 1 { self.arrangement_step_ticks() } else { tpb }
     }
 
     /// The step a drag on a loop bar snaps to. On the arrangement's bar with a division finer than whole bars (a beat, 1/16, a
@@ -79,10 +83,19 @@ impl Session {
     /// Undo). The two may come in either order; a range is at least a step long.
     pub fn set_loop_range_ticks(&mut self, start: Tick, end: Tick) -> Result<(), CoreError> {
         let Some(view) = self.range_view() else { return Ok(()) };
-        let step = self.loop_range_step().max(1);
+        self.set_range_in(view, start, end)
+    }
+
+    /// `[start, end)` as [`Session::set_loop_range_ticks`] would keep it in `view`: snapped to the step, either order, at least a step long.
+    fn snapped_range_in(&self, view: View, start: Tick, end: Tick) -> (Tick, Tick) {
+        let step = self.range_step_in(view).max(1);
         let snap = |t: Tick| (t + step / 2) / step * step;
         let (start, end) = (snap(start), snap(end));
-        let (a, b) = (start.min(end), start.max(end).max(start.min(end) + step));
+        (start.min(end), start.max(end).max(start.min(end) + step))
+    }
+
+    fn set_range_in(&mut self, view: View, start: Tick, end: Tick) -> Result<(), CoreError> {
+        let (a, b) = self.snapped_range_in(view, start, end);
         let want = LoopRange { start: a, end: b, on: true };
         if self.range_of(view) == want {
             return Ok(());
@@ -91,7 +104,55 @@ impl Session {
             *s.range_mut(view) = want;
             Ok(())
         })?;
-        self.message = Some(format!("Loop {} to {}", position_label(a), position_label(b)));
+        self.message = Some(loop_range_text(a, b));
+        Ok(())
+    }
+
+    /// The arrangement's loop range (set or not, on or off), whatever view is showing. The phone's arrangement lane shows it all the time;
+    /// it only plays while the arrangement does.
+    pub fn arrangement_loop_range(&self) -> LoopRange {
+        self.range_of(View::Arrangement)
+    }
+
+    /// What the arrangement's range would be for ticks `[start, end)` dragged out: snapped to the arrangement's division (any
+    /// order, at least a step long), with its words as the Loop message reads ("Loop bar 2 to bar 2 + 1/12"). Changes nothing.
+    pub fn arrangement_loop_preview(&self, start: Tick, end: Tick) -> (Tick, Tick, String) {
+        let (a, b) = self.snapped_range_in(View::Arrangement, start, end);
+        (a, b, loop_range_text(a, b))
+    }
+
+    /// Sets the arrangement's loop range to ticks `[start, end)` snapped to its division, and turns it on (one Undo), whatever view
+    /// is showing.
+    pub fn set_arrangement_loop_ticks(&mut self, start: Tick, end: Tick) -> Result<(), CoreError> {
+        self.set_range_in(View::Arrangement, start, end)
+    }
+
+    /// Turns the arrangement's loop range on or off (one Undo), keeping it; with none set, makes one four bars long from the playhead's bar.
+    pub fn toggle_arrangement_loop(&mut self) -> Result<(), CoreError> {
+        self.toggle_range_in(View::Arrangement)
+    }
+
+    /// Takes the arrangement's loop range away (one Undo): no range, and looping is off.
+    pub fn clear_arrangement_loop(&mut self) -> Result<(), CoreError> {
+        self.clear_range_in(View::Arrangement)
+    }
+
+    /// Takes the loop range of the view showing away (one Undo). `Ok` and a message when there is none.
+    pub fn clear_loop_range(&mut self) -> Result<(), CoreError> {
+        let Some(view) = self.range_view() else { return Ok(()) };
+        self.clear_range_in(view)
+    }
+
+    fn clear_range_in(&mut self, view: View) -> Result<(), CoreError> {
+        if self.range_of(view).is_unset() {
+            self.message = Some("There is no loop range to clear".into());
+            return Ok(());
+        }
+        self.edit(RANGE, |s| {
+            *s.range_mut(view) = LoopRange::default();
+            Ok(())
+        })?;
+        self.message = Some("Cleared the loop range".into());
         Ok(())
     }
 
@@ -120,6 +181,10 @@ impl Session {
             self.message = Some("The loop range is on the arrangement and song rulers".into());
             return Ok(());
         };
+        self.toggle_range_in(view)
+    }
+
+    fn toggle_range_in(&mut self, view: View) -> Result<(), CoreError> {
         let mut r = self.range_of(view);
         if r.end <= r.start {
             let bar = self.playhead_beats().map_or(0, |b| (b.max(0.0) as u32) / BAR);
@@ -252,6 +317,11 @@ fn parse_position(text: &str) -> Result<Tick, CoreError> {
         return Err(bad());
     }
     Ok((bar - 1) * BAR_TICKS + past)
+}
+
+/// The words for a range set or dragged out: "Loop bar 2 to bar 2 + 1/12".
+pub fn loop_range_text(start: Tick, end: Tick) -> String {
+    format!("Loop {} to {}", position_label(start), position_label(end))
 }
 
 /// A position as `(bar, beat or None on the bar line)` when it is on a beat, else `(bar, Some(fraction text))`.

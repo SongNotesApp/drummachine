@@ -200,6 +200,30 @@ fn the_phone_panels_drive_the_session() {
     assert_eq!(arrangement_info().unwrap().length, "1 bar");
     set_arrangement_division(0).unwrap(); // refused, said in the status line, nothing changes
     assert_eq!(arrangement_info().unwrap().division, 64);
+    // The arrangement's loop range: set, previewed, toggled and cleared, in 1/64 and triplets, while another view plays.
+    let none = arrangement_info().unwrap().loop_range;
+    assert!(!none.set && !none.on && none.label.is_empty());
+    let p = arrangement_loop_preview(3840 + 61, 3840 + 3 * 60 + 29).unwrap(); // 1/64 now
+    assert_eq!((p.start, p.end, p.label.as_str()), (3900, 4020, "Loop bar 2 + 1/64 to bar 2 + 3/64"));
+    assert!(!arrangement_info().unwrap().loop_range.set, "a preview changes nothing");
+    set_arrangement_loop(3840 + 61, 3840 + 3 * 60 + 29).unwrap();
+    let r = arrangement_info().unwrap().loop_range;
+    assert_eq!((r.set, r.on, r.start, r.end), (true, true, 3900, 4020));
+    assert_eq!(r.label, "Loop bar 2 + 1/64 to bar 2 + 3/64");
+    set_arrangement_division(12).unwrap(); // 1/8T: a step is 320 ticks
+    set_arrangement_loop(3840 + 200, 2 * 3840 - 100).unwrap();
+    let r = arrangement_info().unwrap().loop_range;
+    assert_eq!((r.start, r.end, r.label.as_str()), (3840 + 320, 2 * 3840, "Loop bar 2 + 1/12 to bar 3"));
+    // dragged out right to left it reads the same
+    assert_eq!(arrangement_loop_preview(2 * 3840 - 100, 3840 + 200).unwrap().label, r.label);
+    toggle_arrangement_loop().unwrap();
+    let r = arrangement_info().unwrap().loop_range;
+    assert_eq!((r.set, r.on), (true, false), "off keeps the range");
+    toggle_arrangement_loop().unwrap();
+    assert!(arrangement_info().unwrap().loop_range.on);
+    clear_arrangement_loop().unwrap();
+    assert!(!arrangement_info().unwrap().loop_range.set);
+    set_arrangement_division(64).unwrap();
     // Selecting a pass that does not exist leaves the strip on the step loop, and it still edits it.
     select_pass(Some(7)).unwrap();
     let s = snapshot().unwrap();

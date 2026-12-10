@@ -12,7 +12,7 @@ mod compare;
 mod follow;
 mod history;
 mod loop_range;
-pub use loop_range::{position_label, position_text};
+pub use loop_range::{loop_range_text, position_label, position_text};
 mod ops;
 mod recording;
 mod selection;

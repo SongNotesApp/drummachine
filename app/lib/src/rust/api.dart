@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `detail_of`, `param_info`, `param_name`, `set_param`, `snapshot_of`, `suggested_name`
+// These functions are ignored because they are not marked as `pub`: `detail_of`, `loop_range_info`, `param_info`, `param_name`, `set_param`, `snapshot_of`, `suggested_name`
 
 /// Starts the engine and the audio output (once; later calls return the same description). `files_dir` is the app's private files
 /// folder: the project is kept in `files_dir/project` and the settings in `files_dir/settings.json`. `silent` skips the audio
@@ -277,6 +277,28 @@ List<ClipInfo> arrangement() => RustLib.instance.api.crateApiArrangement();
 ArrangementInfo arrangementInfo() =>
     RustLib.instance.api.crateApiArrangementInfo();
 
+/// What a loop range dragged from `start` to `end` ticks would be: snapped to the arrangement's division (either order, at least a
+/// step long) and worded the way the desktop words it. Changes nothing.
+LoopRangeInfo arrangementLoopPreview({
+  required PlatformInt64 start,
+  required PlatformInt64 end,
+}) =>
+    RustLib.instance.api.crateApiArrangementLoopPreview(start: start, end: end);
+
+/// Sets the arrangement's loop range to `start` .. `end` ticks (snapped to its division) and turns it on; one Undo.
+void setArrangementLoop({
+  required PlatformInt64 start,
+  required PlatformInt64 end,
+}) => RustLib.instance.api.crateApiSetArrangementLoop(start: start, end: end);
+
+/// Turns the arrangement's loop range on or off, keeping it (with none set, four bars from the playhead's bar); one Undo.
+void toggleArrangementLoop() =>
+    RustLib.instance.api.crateApiToggleArrangementLoop();
+
+/// Takes the arrangement's loop range away; one Undo.
+void clearArrangementLoop() =>
+    RustLib.instance.api.crateApiClearArrangementLoop();
+
 /// Sets the Steps per bar clips snap to (1 is whole bars); one Undo, clips stay put.
 void setArrangementDivision({required int steps}) =>
     RustLib.instance.api.crateApiSetArrangementDivision(steps: steps);
@@ -332,16 +354,24 @@ class ArrangementInfo {
   /// Its exact length in ticks (3840 a bar).
   final PlatformInt64 ticks;
 
+  /// The loop range on its ruler.
+  final LoopRangeInfo loopRange;
+
   const ArrangementInfo({
     required this.division,
     required this.divisions,
     required this.length,
     required this.ticks,
+    required this.loopRange,
   });
 
   @override
   int get hashCode =>
-      division.hashCode ^ divisions.hashCode ^ length.hashCode ^ ticks.hashCode;
+      division.hashCode ^
+      divisions.hashCode ^
+      length.hashCode ^
+      ticks.hashCode ^
+      loopRange.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -351,7 +381,8 @@ class ArrangementInfo {
           division == other.division &&
           divisions == other.divisions &&
           length == other.length &&
-          ticks == other.ticks;
+          ticks == other.ticks &&
+          loopRange == other.loopRange;
 }
 
 /// A clip on the arrangement (R2b): a saved loop starting on a bar.
@@ -424,6 +455,45 @@ class DivisionInfo {
       other is DivisionInfo &&
           runtimeType == other.runtimeType &&
           steps == other.steps &&
+          label == other.label;
+}
+
+/// A loop range on the arrangement's ruler, in ticks (3840 a bar). `set` is false (and the rest empty) when there is none; `on` is
+/// whether playback goes round it (turning it off keeps it).
+class LoopRangeInfo {
+  final bool set_;
+  final bool on_;
+  final PlatformInt64 start;
+  final PlatformInt64 end;
+
+  /// What the desktop says of it: "Loop bar 2 to bar 2 + 1/12" (empty when none is set).
+  final String label;
+
+  const LoopRangeInfo({
+    required this.set_,
+    required this.on_,
+    required this.start,
+    required this.end,
+    required this.label,
+  });
+
+  @override
+  int get hashCode =>
+      set_.hashCode ^
+      on_.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      label.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoopRangeInfo &&
+          runtimeType == other.runtimeType &&
+          set_ == other.set_ &&
+          on_ == other.on_ &&
+          start == other.start &&
+          end == other.end &&
           label == other.label;
 }
 

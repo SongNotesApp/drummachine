@@ -93,6 +93,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SavedInfo> dco_decode_list_saved_info(dynamic raw);
 
   @protected
+  LoopRangeInfo dco_decode_loop_range_info(dynamic raw);
+
+  @protected
   PadDetail? dco_decode_opt_box_autoadd_pad_detail(dynamic raw);
 
   @protected
@@ -198,6 +201,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SavedInfo> sse_decode_list_saved_info(SseDeserializer deserializer);
+
+  @protected
+  LoopRangeInfo sse_decode_loop_range_info(SseDeserializer deserializer);
 
   @protected
   PadDetail? sse_decode_opt_box_autoadd_pad_detail(
@@ -332,6 +338,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<SavedInfo> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_loop_range_info(LoopRangeInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_pad_detail(

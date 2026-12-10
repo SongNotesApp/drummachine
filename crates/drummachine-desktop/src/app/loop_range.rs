@@ -225,7 +225,16 @@ impl DrumApp {
                 .child(div().text_color(rgb(DIM)).child("bar"))
                 .child(field(self, "loop-start", Field::LoopStart, r.start, cx))
                 .child(div().text_color(rgb(DIM)).child("to"))
-                .child(field(self, "loop-end", Field::LoopEnd, r.end, cx));
+                .child(field(self, "loop-end", Field::LoopEnd, r.end, cx))
+                .child(
+                    self.button("loop-clear", "\u{d7}", false, BUTTON_ON, cx, |t, _| {
+                        let r = t.session.clear_loop_range();
+                        t.session.note(r);
+                    })
+                    .text_xs()
+                    .py(px(0.0))
+                    .tooltip(|_, cx| cx.new(|_| Tip("Clear the loop range (Undo brings it back)".into())).into()),
+                );
         }
         row
     }

@@ -2621,6 +2621,58 @@ fn the_loop_range_and_clip_moves_snap_to_sixty_fourths_and_triplets_and_the_drag
 }
 
 #[test]
+fn the_arrangements_loop_range_is_set_dragged_cleared_and_toggled_from_any_view() {
+    use drummachine_core::model::BAR_TICKS;
+    let mut r = four_bar_arrangement();
+    // the phone shows the arrangement lane whatever view plays: the loop view here
+    r.session.set_view(View::Loop).unwrap();
+    assert!(r.session.loop_range().is_none());
+    assert!(r.session.arrangement_loop_range().is_unset());
+    r.session.set_arrangement_division(12).unwrap();
+    // a preview snaps the way a set does and reads the way the Loop message reads, changing nothing
+    let (a, b, text) = r.session.arrangement_loop_preview(BAR_TICKS + 340, BAR_TICKS + 700);
+    assert_eq!((a, b), (BAR_TICKS + 320, BAR_TICKS + 640));
+    assert_eq!(text, "Loop bar 2 + 1/12 to bar 2 + 1/6");
+    assert!(r.session.arrangement_loop_range().is_unset());
+    // dragged out the other way round, and no shorter than a step
+    assert_eq!(r.session.arrangement_loop_preview(BAR_TICKS + 700, BAR_TICKS + 340).0, a);
+    assert_eq!(r.session.arrangement_loop_preview(BAR_TICKS, BAR_TICKS).1, BAR_TICKS + 320);
+    // set (one Undo, on), 1/64 steps and then triplets
+    r.session.set_arrangement_division(64).unwrap();
+    r.session.set_arrangement_loop_ticks(BAR_TICKS + 61, BAR_TICKS + 3 * 60 + 29).unwrap();
+    let range = r.session.arrangement_loop_range();
+    assert_eq!((range.start, range.end, range.on), (BAR_TICKS + 60, BAR_TICKS + 180, true));
+    assert_eq!(r.session.project().timeline_loop, drummachine_core::model::LoopRange::default(), "the song's range is not touched");
+    r.session.set_arrangement_division(12).unwrap();
+    r.session.set_arrangement_loop_ticks(BAR_TICKS + 320, 2 * BAR_TICKS).unwrap();
+    assert!(r.session.message().unwrap().contains("Loop bar 2 + 1/12 to bar 3"), "{:?}", r.session.message());
+    // toggle keeps the range
+    r.session.toggle_arrangement_loop().unwrap();
+    let range = r.session.arrangement_loop_range();
+    assert_eq!((range.start, range.end, range.on), (BAR_TICKS + 320, 2 * BAR_TICKS, false));
+    assert_eq!(r.session.message(), Some("Loop off"));
+    r.session.toggle_arrangement_loop().unwrap();
+    assert!(r.session.arrangement_loop_range().on);
+    // clear (one Undo) takes it away, and Undo brings it back
+    r.session.clear_arrangement_loop().unwrap();
+    assert!(r.session.arrangement_loop_range().is_unset());
+    assert_eq!(r.session.message(), Some("Cleared the loop range"));
+    r.session.clear_arrangement_loop().unwrap();
+    assert_eq!(r.session.message(), Some("There is no loop range to clear"));
+    assert!(r.session.undo());
+    assert_eq!(r.session.arrangement_loop_range().end, 2 * BAR_TICKS);
+    // with none set, a toggle makes one four bars long from the playhead's bar
+    r.session.clear_arrangement_loop().unwrap();
+    r.session.toggle_arrangement_loop().unwrap();
+    let range = r.session.arrangement_loop_range();
+    assert_eq!((range.start, range.end, range.on), (0, 4 * BAR_TICKS, true));
+    // in the arrangement view the view-based calls agree, and clear works there too
+    r.session.set_view(View::Arrangement).unwrap();
+    r.session.clear_loop_range().unwrap();
+    assert!(r.session.arrangement_loop_range().is_unset());
+}
+
+#[test]
 fn the_arrangement_header_length_is_exact() {
     let mut r = marked_bars(1);
     r.session.set_resolution(Grid::SixtyFourth).unwrap();

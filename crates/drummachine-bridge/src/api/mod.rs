@@ -149,6 +149,23 @@ pub struct ArrangementInfo {
     pub length: String,
     /// Its exact length in ticks (3840 a bar).
     pub ticks: i64,
+    /// The loop range on its ruler.
+    pub loop_range: LoopRangeInfo,
+}
+
+/// A loop range on the arrangement's ruler, in ticks (3840 a bar). `set` is false (and the rest empty) when there is none; `on` is
+/// whether playback goes round it (turning it off keeps it).
+pub struct LoopRangeInfo {
+    pub set: bool,
+    pub on: bool,
+    pub start: i64,
+    pub end: i64,
+    /// What the desktop says of it: "Loop bar 2 to bar 2 + 1/12" (empty when none is set).
+    pub label: String,
+}
+
+fn loop_range_info(start: u64, end: u64, on: bool) -> LoopRangeInfo {
+    LoopRangeInfo { set: true, on, start: start as i64, end: end as i64, label: drummachine_session::session::loop_range_text(start, end) }
 }
 
 /// A recorded pass on the timeline.
@@ -882,7 +899,52 @@ pub fn arrangement_info() -> Result<ArrangementInfo, String> {
             divisions,
             length: h.session.arrangement_length_text(),
             ticks: h.session.arrangement_ticks() as i64,
+            loop_range: {
+                let r = h.session.arrangement_loop_range();
+                if r.end > r.start {
+                    loop_range_info(r.start, r.end, r.on)
+                } else {
+                    LoopRangeInfo { set: false, on: r.on, start: 0, end: 0, label: String::new() }
+                }
+            },
         }
+    })
+}
+
+/// What a loop range dragged from `start` to `end` ticks would be: snapped to the arrangement's division (either order, at least a
+/// step long) and worded the way the desktop words it. Changes nothing.
+#[frb(sync)]
+pub fn arrangement_loop_preview(start: i64, end: i64) -> Result<LoopRangeInfo, String> {
+    host::call(move |h| {
+        let (a, b, _) = h.session.arrangement_loop_preview(start.max(0) as u64, end.max(0) as u64);
+        loop_range_info(a, b, true)
+    })
+}
+
+/// Sets the arrangement's loop range to `start` .. `end` ticks (snapped to its division) and turns it on; one Undo.
+#[frb(sync)]
+pub fn set_arrangement_loop(start: i64, end: i64) -> Result<(), String> {
+    host::call(move |h| {
+        let r = h.session.set_arrangement_loop_ticks(start.max(0) as u64, end.max(0) as u64);
+        h.session.note(r);
+    })
+}
+
+/// Turns the arrangement's loop range on or off, keeping it (with none set, four bars from the playhead's bar); one Undo.
+#[frb(sync)]
+pub fn toggle_arrangement_loop() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.toggle_arrangement_loop();
+        h.session.note(r);
+    })
+}
+
+/// Takes the arrangement's loop range away; one Undo.
+#[frb(sync)]
+pub fn clear_arrangement_loop() -> Result<(), String> {
+    host::call(|h| {
+        let r = h.session.clear_arrangement_loop();
+        h.session.note(r);
     })
 }
 
