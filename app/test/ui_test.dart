@@ -506,7 +506,76 @@ class FakeBackend implements DrumBackend {
       ],
       length: length,
       ticks: ticks,
+      loopRange: loopInfo(),
     );
+  }
+
+  // the arrangement's loop range, snapped and worded the way the Rust side does it
+  int loopStart = 0, loopEnd = 0;
+  bool loopOn = false;
+
+  int get loopStep => division > 1 ? 3840 ~/ division : 960;
+
+  static String barText(int t) {
+    final bar = t ~/ 3840 + 1, rest = t % 3840;
+    if (rest == 0) return 'bar $bar';
+    if (rest % 960 == 0) return 'bar $bar.${rest ~/ 960 + 1}';
+    var a = rest, b = 3840;
+    while (b != 0) {
+      (a, b) = (b, a % b);
+    }
+    return 'bar $bar + ${rest ~/ a}/${3840 ~/ a}';
+  }
+
+  LoopRangeInfo snappedLoop(int start, int end, bool on) {
+    final step = loopStep;
+    int snap(int t) => ((t + step ~/ 2) ~/ step) * step;
+    final a = snap(start), b = snap(end);
+    final lo = a < b ? a : b;
+    final hi = (a > b ? a : b) < lo + step ? lo + step : (a > b ? a : b);
+    return LoopRangeInfo(
+      set_: true,
+      on_: on,
+      start: lo,
+      end: hi,
+      label: 'Loop ${barText(lo)} to ${barText(hi)}',
+    );
+  }
+
+  LoopRangeInfo loopInfo() => loopEnd > loopStart
+      ? snappedLoop(loopStart, loopEnd, loopOn)
+      : LoopRangeInfo(set_: false, on_: loopOn, start: 0, end: 0, label: '');
+
+  @override
+  LoopRangeInfo arrangementLoopPreview(int start, int end) {
+    calls.add('loopPreview $start $end');
+    return snappedLoop(start, end, true);
+  }
+
+  @override
+  void setArrangementLoop(int start, int end) {
+    final r = snappedLoop(start, end, true);
+    calls.add('setLoop ${r.start} ${r.end}');
+    loopStart = r.start;
+    loopEnd = r.end;
+    loopOn = true;
+  }
+
+  @override
+  void toggleArrangementLoop() {
+    calls.add('toggleLoop');
+    if (loopEnd <= loopStart) {
+      loopStart = 0;
+      loopEnd = 4 * 3840;
+    }
+    loopOn = !loopOn;
+  }
+
+  @override
+  void clearArrangementLoop() {
+    calls.add('clearLoop');
+    loopStart = loopEnd = 0;
+    loopOn = false;
   }
 
   @override
@@ -1439,6 +1508,463 @@ void main() {
     },
   );
 
+  group('the arrangement loop range', () {
+    const bar = ClipInfo(
+      index: 0,
+      saved: 1,
+      name: 'Bar',
+      bar: 0,
+      bars: 1,
+      at: 0,
+      len: 1,
+      length: '1 bar',
+    );
+
+    Future<FakeBackend> lane(
+      WidgetTester tester, {
+      int division = 1,
+      (int, int)? range,
+      bool on = true,
+    }) async {
+      final be = await pump(tester);
+      be.clips.add(bar);
+      be.division = division;
+      if (range != null) {
+        be.loopStart = range.$1;
+        be.loopEnd = range.$2;
+        be.loopOn = on;
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+      return be;
+    }
+
+    Finder label() => find.byKey(const Key('arrangement-loop-label'));
+    String labelText(WidgetTester tester) => tester.widget<Text>(label()).data!;
+    List<String> sets(FakeBackend be) =>
+        be.calls.where((c) => c.startsWith('setLoop')).toList();
+
+    // where a tick is on screen now, from the first clip (it starts at tick 0) and its width (one bar, 3 dp short)
+    double perBar(WidgetTester tester) =>
+        tester.getSize(find.byKey(const Key('clip-0'))).width + 3;
+    double xOf(WidgetTester tester, num tick) =>
+        tester.getTopLeft(find.byKey(const Key('clip-0'))).dx +
+        tick / 3840 * perBar(tester);
+    double barY(WidgetTester tester) =>
+        tester.getCenter(find.byKey(const Key('loop-bar'))).dy;
+    double scrolled(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const Key('arrangement-scroll')),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position
+        .pixels;
+
+    Future<void> drag(
+      WidgetTester tester,
+      Offset from,
+      double dx, {
+      int pointer = 31,
+    }) async {
+      final g = await tester.startGesture(from, pointer: pointer);
+      for (var i = 1; i <= 6; i++) {
+        await g.moveTo(from + Offset(dx * i / 6, 0));
+        await tester.pump();
+      }
+      await g.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    Future<void> twoFingers(
+      WidgetTester tester,
+      Offset center,
+      double from,
+      double to,
+    ) async {
+      final a = await tester.startGesture(
+        center - Offset(from / 2, 0),
+        pointer: 41,
+      );
+      final b = await tester.startGesture(
+        center + Offset(from / 2, 0),
+        pointer: 42,
+      );
+      await tester.pump();
+      for (var i = 1; i <= 5; i++) {
+        final d = from + (to - from) * i / 5;
+        await a.moveTo(center - Offset(d / 2, 0));
+        await b.moveTo(center + Offset(d / 2, 0));
+        await tester.pump();
+      }
+      await a.up();
+      await b.up();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> zoomIn(WidgetTester tester) async {
+      final c = tester.getCenter(find.byKey(const Key('arrangement-scroll')));
+      await twoFingers(tester, c, 8, 160);
+      await twoFingers(tester, c, 8, 160);
+    }
+
+    Future<void> division(WidgetTester tester, int steps) async {
+      await tester.tap(find.byKey(const Key('arrangement-division')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('arrangement-division-$steps')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    testWidgets('a short screen opens the lanes on the arrangement; a tall one shows both', (
+      tester,
+    ) async {
+      await lane(tester);
+      final window = tester.getRect(find.byKey(const Key('lanes-scroll')));
+      for (final k in ['arrangement-division', 'loop-bar', 'clip-0']) {
+        final r = tester.getRect(find.byKey(Key(k)));
+        expect(r.top, greaterThanOrEqualTo(window.top - 0.1), reason: k);
+        expect(r.top, lessThan(window.bottom), reason: '$k is in view');
+      }
+      expect(
+        tester.getRect(find.byKey(const Key('timeline'))).bottom,
+        lessThanOrEqualTo(window.top + 0.1),
+        reason: 'the timeline is one swipe up',
+      );
+      await tester.drag(find.byKey(const Key('lanes-scroll')), const Offset(0, 80));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const Key('timeline'))).top, greaterThanOrEqualTo(window.top - 0.1));
+    });
+
+    testWidgets('a tall screen has room for both lanes without scrolling', (
+      tester,
+    ) async {
+      final be = await pump(tester, size: const Size(400, 1400));
+      be.clips.add(bar);
+      await tester.pump(const Duration(milliseconds: 50));
+      final window = tester.getRect(find.byKey(const Key('lanes-scroll')));
+      for (final k in ['timeline', 'arrangement-division', 'loop-bar', 'clip-0']) {
+        final r = tester.getRect(find.byKey(Key(k)));
+        expect(r.top, greaterThanOrEqualTo(window.top - 0.1), reason: k);
+        expect(r.bottom, lessThanOrEqualTo(window.bottom + 0.1), reason: k);
+      }
+    });
+
+    testWidgets('with no range the lane says nothing and offers the switch', (
+      tester,
+    ) async {
+      await lane(tester);
+      expect(label(), findsNothing);
+      expect(find.byKey(const Key('loop-band')), findsNothing);
+      expect(find.byKey(const Key('arrangement-loop-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('arrangement-loop-clear')), findsNothing);
+    });
+
+    testWidgets('a drag on the loop bar sets a range, snapped to 1/8T', (
+      tester,
+    ) async {
+      final be = await lane(tester, division: 12);
+      // 1/8T is 320 ticks a step: 4040 and 7580 are between steps, and snap to 4160 (bar 2 + 1/12) and 7680 (bar 3)
+      await drag(
+        tester,
+        Offset(xOf(tester, 4040), barY(tester)),
+        xOf(tester, 7580) - xOf(tester, 4040),
+      );
+      expect(sets(be), ['setLoop 4160 7680']);
+      expect(labelText(tester), 'Loop bar 2 + 1/12 to bar 3');
+      expect(find.byKey(const Key('loop-band')), findsOneWidget);
+    });
+
+    testWidgets('while the range is dragged the label follows it, snapped', (
+      tester,
+    ) async {
+      final be = await lane(tester, division: 12);
+      final from = Offset(xOf(tester, 4040), barY(tester));
+      final g = await tester.startGesture(from);
+      await g.moveTo(from + Offset(30, 0));
+      await tester.pump();
+      await g.moveTo(Offset(xOf(tester, 7580), from.dy));
+      await tester.pump();
+      expect(labelText(tester), 'Loop bar 2 + 1/12 to bar 3');
+      expect(sets(be), isEmpty, reason: 'nothing is set until the finger lifts');
+      // taken back to where it began, it is one step long (a range is never shorter)
+      await g.moveTo(from + const Offset(1, 0));
+      await tester.pump();
+      expect(labelText(tester), 'Loop bar 2 + 1/12 to bar 2 + 1/6');
+      await g.up();
+      await tester.pump();
+    });
+
+    testWidgets('at 1/64, zoomed right in, a range snaps to sixty-fourths', (
+      tester,
+    ) async {
+      final be = await lane(tester);
+      await division(tester, 64);
+      await zoomIn(tester);
+      expect(perBar(tester), closeTo(44 * 64, 1), reason: 'zoomed right in');
+      // the tick at the middle of the view, then a drag of 100 dp to its right
+      final x0 = tester.getCenter(find.byKey(const Key('arrangement-scroll'))).dx;
+      final t0 = (x0 - xOf(tester, 0)) / perBar(tester) * 3840;
+      final t1 = t0 + 100 / perBar(tester) * 3840;
+      await drag(tester, Offset(x0, barY(tester)), 100);
+      int snap(double t) => (t / 60).round() * 60;
+      expect(sets(be), ['setLoop ${snap(t0)} ${snap(t1)}']);
+      expect(snap(t0) % 60, 0);
+      expect(snap(t1) - snap(t0), inInclusiveRange(120, 180));
+      expect(labelText(tester), contains('/64'));
+    });
+
+    testWidgets('a drag from right to left reads and sets the same range', (
+      tester,
+    ) async {
+      final be = await lane(tester, division: 12);
+      await drag(
+        tester,
+        Offset(xOf(tester, 7580), barY(tester)),
+        xOf(tester, 4040) - xOf(tester, 7580),
+      );
+      expect(sets(be), ['setLoop 4160 7680']);
+      expect(labelText(tester), 'Loop bar 2 + 1/12 to bar 3');
+    });
+
+    testWidgets('the edge handles are big enough and move one edge each', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840 * 2, 3840 * 4));
+      expect(labelText(tester), 'Loop bar 3 to bar 5');
+      final start = find.byKey(const Key('loop-handle-start'));
+      final end = find.byKey(const Key('loop-handle-end'));
+      for (final h in [start, end]) {
+        final r = tester.getRect(h);
+        expect(r.width, greaterThanOrEqualTo(28));
+        expect(r.height, greaterThanOrEqualTo(24));
+      }
+      expect(
+        tester.getRect(start).right,
+        lessThanOrEqualTo(tester.getRect(end).left),
+        reason: 'the two never overlap',
+      );
+      // the end one bar later (44 dp), then the start half a bar earlier
+      await drag(tester, tester.getCenter(end), 44);
+      expect(sets(be).last, 'setLoop 7680 19200');
+      expect(labelText(tester), 'Loop bar 3 to bar 6');
+      await drag(tester, tester.getCenter(start), -22);
+      expect(sets(be).last, 'setLoop 5760 19200');
+      expect(labelText(tester), 'Loop bar 2.3 to bar 6');
+      expect(be.calls.where((c) => c == 'toggleLoop'), isEmpty);
+    });
+
+    testWidgets('an edge dragged past the other swaps, and is still a step long', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840 * 2, 3840 * 4));
+      await drag(
+        tester,
+        tester.getCenter(find.byKey(const Key('loop-handle-start'))),
+        44 * 4,
+      );
+      expect(sets(be), ['setLoop 15360 23040']);
+      expect(labelText(tester), 'Loop bar 5 to bar 7');
+    });
+
+    testWidgets('an edge snaps to the grid: 1/8T here', (tester) async {
+      final be = await lane(
+        tester,
+        division: 12,
+        range: (3840 * 2, 3840 * 4),
+      );
+      final end = find.byKey(const Key('loop-handle-end'));
+      // 20 dp is 1745 ticks: the end goes from 15360 to 17105, which snaps to 53 steps of 320
+      await drag(tester, tester.getCenter(end), 20);
+      expect(sets(be).last, 'setLoop 7680 16960');
+      expect(labelText(tester), 'Loop bar 3 to bar 5 + 5/12');
+      // a finger that moves less than the touch slop does not move the edge at all
+      final before = sets(be).length;
+      await drag(tester, tester.getCenter(find.byKey(const Key('loop-handle-end'))), 5);
+      expect(sets(be).length, before);
+    });
+
+    testWidgets('zoomed right in, an edge moves in sixty-fourths', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840, 3840 * 2));
+      await division(tester, 64);
+      await zoomIn(tester);
+      // bring the end edge into view
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const Key('arrangement-scroll')),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      pos.jumpTo(3840 * 2 / 3840 * perBar(tester) - 200);
+      await tester.pump();
+      final end = find.byKey(const Key('loop-handle-end'));
+      expect(tester.getRect(end).width, greaterThanOrEqualTo(28));
+      final edgeX = xOf(tester, 3840 * 2);
+      expect(edgeX, inInclusiveRange(150.0, 250.0));
+      // 100 dp at 2816 dp a bar is 136 ticks: the end goes from 7680 to 7800 (two sixty-fourths)
+      await drag(tester, tester.getCenter(end), 100);
+      expect(sets(be).last, 'setLoop 3840 7800');
+      expect(labelText(tester), 'Loop bar 2 to bar 3 + 1/32');
+    });
+
+    testWidgets('zoomed right out, handles are as big and an edge still moves', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840 * 2, 3840 * 4));
+      final c = tester.getCenter(find.byKey(const Key('arrangement-scroll')));
+      await twoFingers(tester, c, 160, 8);
+      await twoFingers(tester, c, 160, 8);
+      expect(perBar(tester), closeTo(22, 0.5), reason: 'half the usual');
+      final end = find.byKey(const Key('loop-handle-end'));
+      expect(tester.getRect(end).width, greaterThanOrEqualTo(28));
+      await drag(tester, tester.getCenter(end), 22); // a bar at half size
+      expect(sets(be).last, 'setLoop 7680 19200');
+    });
+
+    testWidgets('a range one step long keeps two separate handles at every zoom', (
+      tester,
+    ) async {
+      await lane(tester, division: 64, range: (3840 * 3, 3840 * 3 + 60));
+      final end = find.byKey(const Key('loop-handle-end'));
+      final start = find.byKey(const Key('loop-handle-start'));
+      expect(
+        tester.getRect(start).right,
+        lessThanOrEqualTo(tester.getRect(end).left + 0.01),
+      );
+      expect(tester.getRect(start).width, greaterThanOrEqualTo(28));
+      expect(tester.getRect(end).width, greaterThanOrEqualTo(28));
+    });
+
+    testWidgets('the Loop switch keeps the range and the clear takes it away', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840, 3840 * 3));
+      expect(labelText(tester), 'Loop bar 2 to bar 4');
+      await tester.tap(find.byKey(const Key('arrangement-loop-toggle')));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(be.calls.last, 'toggleLoop');
+      expect(be.loopOn, isFalse);
+      expect(labelText(tester), 'Loop bar 2 to bar 4 \u00b7 off');
+      expect(find.byKey(const Key('loop-band')), findsOneWidget, reason: 'kept');
+      await tester.tap(find.byKey(const Key('arrangement-loop-toggle')));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(be.loopOn, isTrue);
+      expect(labelText(tester), 'Loop bar 2 to bar 4');
+      await tester.tap(find.byKey(const Key('arrangement-loop-clear')));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(be.calls.last, 'clearLoop');
+      expect(label(), findsNothing);
+      expect(find.byKey(const Key('loop-band')), findsNothing);
+      expect(find.byKey(const Key('arrangement-loop-clear')), findsNothing);
+      // with none set the switch makes one (four bars, from the engine)
+      await tester.tap(find.byKey(const Key('arrangement-loop-toggle')));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(labelText(tester), 'Loop bar 1 to bar 5');
+    });
+
+    testWidgets('one finger on the lane still scrolls it, with a range set', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840, 3840 * 3));
+      be.clips.add(
+        const ClipInfo(
+          index: 1,
+          saved: 1,
+          name: 'Far',
+          bar: 30,
+          bars: 1,
+          at: 30,
+          len: 1,
+          length: '1 bar',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      final view = tester.getRect(find.byKey(const Key('arrangement-scroll')));
+      final window = tester.getRect(find.byKey(const Key('lanes-scroll')));
+      final bar = tester.getRect(find.byKey(const Key('loop-bar')));
+      final before = scrolled(tester);
+      // just below the loop bar, on empty lane (inside the window the lanes are seen through)
+      await tester.dragFrom(
+        Offset(view.left + 300, (bar.bottom + window.bottom) / 2),
+        const Offset(-200, 0),
+      );
+      await tester.pump();
+      expect(scrolled(tester), greaterThan(before + 100));
+      expect(sets(be), isEmpty);
+    });
+
+    testWidgets('a drag on the loop bar draws a range and does not scroll', (
+      tester,
+    ) async {
+      final be = await lane(tester, division: 12);
+      be.clips.add(
+        const ClipInfo(
+          index: 1,
+          saved: 1,
+          name: 'Far',
+          bar: 30,
+          bars: 1,
+          at: 30,
+          len: 1,
+          length: '1 bar',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      final before = scrolled(tester);
+      await drag(tester, Offset(300, barY(tester)), -150);
+      expect(scrolled(tester), before);
+      expect(sets(be), hasLength(1));
+    });
+
+    testWidgets('a pinch over the loop bar zooms and sets nothing', (
+      tester,
+    ) async {
+      final be = await lane(tester, division: 12, range: (3840, 3840 * 3));
+      final w0 = perBar(tester);
+      await twoFingers(tester, Offset(200, barY(tester)), 40, 120);
+      expect(perBar(tester), greaterThan(w0 * 2), reason: 'a spread zooms in');
+      expect(sets(be), isEmpty);
+    });
+
+    testWidgets('a second finger turns an edge drag into a zoom, not a range', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840 * 2, 3840 * 4));
+      final end = tester.getCenter(find.byKey(const Key('loop-handle-end')));
+      final a = await tester.startGesture(end, pointer: 51);
+      await a.moveTo(end + const Offset(30, 0));
+      await tester.pump();
+      final b = await tester.startGesture(Offset(100, end.dy), pointer: 52);
+      await tester.pump();
+      await a.moveTo(end + const Offset(60, 0));
+      await tester.pump();
+      await a.up();
+      await b.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(sets(be), isEmpty);
+    });
+
+    testWidgets('a tap on the loop bar still seeks, and a clip drags as before', (
+      tester,
+    ) async {
+      final be = await lane(tester, range: (3840 * 2, 3840 * 4));
+      await tester.tapAt(Offset(xOf(tester, 3840 * 6), barY(tester)));
+      expect(be.calls.where((c) => c.startsWith('seek')), isNotEmpty);
+      expect(sets(be), isEmpty);
+      await tester.drag(find.byKey(const Key('clip-0')), const Offset(44, 0));
+      await tester.pump();
+      expect(be.calls.where((c) => c.startsWith('moveTo')), isNotEmpty);
+      expect(sets(be), isEmpty);
+    });
+  });
+
   testWidgets('tapping the arrangement ruler seeks the playhead', (
     tester,
   ) async {
@@ -1756,6 +2282,12 @@ void main() {
         ),
       ]);
       await tester.pump(const Duration(milliseconds: 50));
+      // on this short screen the lanes open on the arrangement: one swipe down brings the timeline in
+      await tester.drag(
+        find.byKey(const Key('lanes-scroll')),
+        const Offset(0, 60),
+      );
+      await tester.pumpAndSettle();
       expect(find.textContaining('(muted)'), findsOneWidget);
       await tester.tap(find.byKey(const Key('pass-1')));
       await tester.pumpAndSettle();

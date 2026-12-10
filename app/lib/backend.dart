@@ -2,13 +2,21 @@ import 'dart:typed_data';
 
 import 'package:drummachine_app/src/rust/api.dart' as api;
 import 'package:drummachine_app/src/rust/api.dart'
-    show ArrangementInfo, ClipInfo, PadDetail, PassBlock, SavedInfo, Snapshot;
+    show
+        ArrangementInfo,
+        ClipInfo,
+        LoopRangeInfo,
+        PadDetail,
+        PassBlock,
+        SavedInfo,
+        Snapshot;
 
 export 'package:drummachine_app/src/rust/api.dart'
     show
         ArrangementInfo,
         ClipInfo,
         DivisionInfo,
+        LoopRangeInfo,
         PadDetail,
         PadInfo,
         ParamInfo,
@@ -133,6 +141,19 @@ abstract class DrumBackend {
 
   /// Sets the steps per bar clips snap to (1 is whole bars).
   void setArrangementDivision(int steps);
+
+  /// What a loop range dragged from [start] to [end] ticks (3840 a bar, any order) would be: snapped to the division, with the
+  /// desktop's words for it ("Loop bar 2 to bar 2 + 1/12"). Changes nothing.
+  LoopRangeInfo arrangementLoopPreview(int start, int end);
+
+  /// Sets the arrangement's loop range (snapped to the division) and turns it on.
+  void setArrangementLoop(int start, int end);
+
+  /// Turns the arrangement's loop on or off, keeping its range (with none set, four bars from the playhead's bar).
+  void toggleArrangementLoop();
+
+  /// Takes the arrangement's loop range away.
+  void clearArrangementLoop();
 
   /// Moves clip [index] to start [at] ticks in (3840 a bar); the engine snaps it to the division.
   void moveClipTo(int index, int at);
@@ -306,6 +327,16 @@ class RustBackend implements DrumBackend {
   @override
   void setArrangementDivision(int steps) =>
       api.setArrangementDivision(steps: steps);
+  @override
+  LoopRangeInfo arrangementLoopPreview(int start, int end) =>
+      api.arrangementLoopPreview(start: start, end: end);
+  @override
+  void setArrangementLoop(int start, int end) =>
+      api.setArrangementLoop(start: start, end: end);
+  @override
+  void toggleArrangementLoop() => api.toggleArrangementLoop();
+  @override
+  void clearArrangementLoop() => api.clearArrangementLoop();
   @override
   void moveClipTo(int index, int at) => api.moveClipTo(index: index, at: at);
   @override

@@ -178,6 +178,10 @@ class ArrangementLane extends StatefulWidget {
     required this.onNudgeSteps,
     required this.onMoveClip,
     required this.onDivision,
+    required this.onLoopPreview,
+    required this.onSetLoop,
+    required this.onToggleLoop,
+    required this.onClearLoop,
     required this.onRemoveClip,
     required this.onPlayArrangement,
     required this.onClear,
@@ -199,6 +203,18 @@ class ArrangementLane extends StatefulWidget {
 
   /// A new Steps per bar (1 is whole bars).
   final void Function(int steps) onDivision;
+
+  /// What a range dragged from one tick to another would be (snapped, worded like the desktop); changes nothing.
+  final LoopRangeInfo Function(int start, int end) onLoopPreview;
+
+  /// A dragged loop range, in ticks from the start (any order); the engine snaps it to the division and turns looping on.
+  final void Function(int start, int end) onSetLoop;
+
+  /// Turns looping on or off, keeping the range (with none set, makes one four bars long).
+  final VoidCallback onToggleLoop;
+
+  /// Takes the loop range away.
+  final VoidCallback onClearLoop;
   final void Function(int index) onRemoveClip;
 
   /// Beats from the start of the arrangement; -1 hides the playhead.
@@ -214,6 +230,12 @@ class _ArrangementLaneState extends State<ArrangementLane> {
   int? _dragEnd;
   int? _selected;
   final _scroll = ScrollController();
+
+  /// The loop range being dragged: its fixed end and the end under the finger (raw ticks), and what the engine says that makes.
+  _LoopDrag? _loop;
+
+  /// Where the finger took hold of an edge handle (window x) and the edge it holds (ticks); the build is redone as the edge moves.
+  double _handleDown = 0, _handleEdge = 0;
 
   /// 1 is 44 px a bar; two fingers change it (interface state, not saved).
   double _zoom = 1;
@@ -244,7 +266,11 @@ class _ArrangementLaneState extends State<ArrangementLane> {
       // the place under the fingers, in zoom-1 pixels, so it can be kept under them as the zoom changes
       _pinchContent0 =
           ((_scroll.hasClients ? _scroll.offset : 0) + _focal.dx) / _zoom;
-      setState(() => _pinching = true);
+      // a second finger is a zoom: a loop range being dragged by the first is let go of, not set
+      setState(() {
+        _pinching = true;
+        _loop = null;
+      });
     }
   }
 
@@ -277,6 +303,43 @@ class _ArrangementLaneState extends State<ArrangementLane> {
         !_pinching) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _followPlayhead());
     }
+  }
+
+  /// A loop drag begins: [fixed] stays put and [moving] follows the finger (both raw ticks, from the lane's start).
+  void _loopStart(double fixed, double moving) {
+    if (_pinching) return;
+    setState(
+      () => _loop = _LoopDrag(
+        fixed,
+        moving,
+        widget.onLoopPreview(fixed.round(), moving.round()),
+      ),
+    );
+  }
+
+  void _loopMove(double moving) {
+    final d = _loop;
+    if (d == null || _pinching) return;
+    if (moving == d.moving) return;
+    setState(
+      () => _loop = _LoopDrag(
+        d.fixed,
+        moving,
+        widget.onLoopPreview(d.fixed.round(), moving.round()),
+      ),
+    );
+  }
+
+  void _loopEnd() {
+    final d = _loop;
+    if (d == null) return;
+    setState(() => _loop = null);
+    if ((d.moving - d.fixed).abs() < 1) return;
+    widget.onSetLoop(d.fixed.round(), d.moving.round());
+  }
+
+  void _loopCancel() {
+    if (_loop != null) setState(() => _loop = null);
   }
 
   void _followPlayhead() {
@@ -316,139 +379,343 @@ class _ArrangementLaneState extends State<ArrangementLane> {
         children: [
           _header(clips),
           Expanded(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _fingerDown,
-              onPointerMove: _fingerMove,
-              onPointerUp: _fingerUp,
-              onPointerCancel: _fingerUp,
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final perBar = _perBar;
-                  final width = math.max(extent * perBar, box.maxWidth);
-                  final labelEvery = math.max(
-                    extent > 64 ? 4 : 1,
-                    perBar >= 28 ? 1 : (perBar >= 14 ? 2 : 4),
-                  );
-                  void seekAt(Offset local, {bool toBar = false}) {
-                    widget.onSeek((local.dx / perBar) * 4, toBar: toBar);
-                  }
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _fingerDown,
+                  onPointerMove: _fingerMove,
+                  onPointerUp: _fingerUp,
+                  onPointerCancel: _fingerUp,
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final perBar = _perBar;
+                      final width = math.max(extent * perBar, box.maxWidth);
+                      final labelEvery = math.max(
+                        extent > 64 ? 4 : 1,
+                        perBar >= 28 ? 1 : (perBar >= 14 ? 2 : 4),
+                      );
+                      void seekAt(Offset local, {bool toBar = false}) {
+                        widget.onSeek((local.dx / perBar) * 4, toBar: toBar);
+                      }
 
-                  return ThemedScroll(
-                    controller: _scroll,
-                    axis: Axis.horizontal,
-                    builder: (c) => SingleChildScrollView(
-                      key: const Key('arrangement-scroll'),
-                      controller: c,
-                      scrollDirection: Axis.horizontal,
-                      physics: _pinching
-                          ? const NeverScrollableScrollPhysics()
-                          : null,
-                      child: SizedBox(
-                        width: width,
-                        child: Stack(
-                          clipBehavior: Clip.hardEdge,
-                          children: [
-                            Positioned.fill(
-                              child: IgnorePointer(
-                                child: CustomPaint(
-                                  key: const Key('arrangement-grid'),
-                                  painter: _GridPainter(
-                                    perBar: perBar,
-                                    division: widget.info.division,
-                                    bars: extent,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned.fill(
-                              child: GestureDetector(
-                                key: const Key('arrangement-ruler'),
-                                behavior: HitTestBehavior.opaque,
-                                // a tap seeks; a drag over empty lane scrolls it (scrub with the playhead's handle)
-                                onTapDown: (e) => seekAt(e.localPosition),
-                                child: Align(
-                                  alignment: Alignment.topLeft,
-                                  child: SizedBox(
-                                    height: 16,
-                                    width: width,
-                                    child: Row(
-                                      children: [
-                                        for (var b = 0; b < extent; b++)
-                                          SizedBox(
-                                            width: perBar,
-                                            child: Text(
-                                              b % labelEvery == 0
-                                                  ? '${b + 1}'
-                                                  : '',
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color: kTextDim,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
+                      return ThemedScroll(
+                        controller: _scroll,
+                        axis: Axis.horizontal,
+                        builder: (c) => SingleChildScrollView(
+                          key: const Key('arrangement-scroll'),
+                          controller: c,
+                          scrollDirection: Axis.horizontal,
+                          physics: _pinching
+                              ? const NeverScrollableScrollPhysics()
+                              : null,
+                          child: SizedBox(
+                            width: width,
+                            child: Stack(
+                              clipBehavior: Clip.hardEdge,
+                              children: [
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      key: const Key('arrangement-grid'),
+                                      painter: _GridPainter(
+                                        perBar: perBar,
+                                        division: widget.info.division,
+                                        bars: extent,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                            for (final c in clips)
-                              Positioned(
-                                left: c.at * perBar,
-                                width: math.max(c.len * perBar - 3, 4),
-                                top: 0,
-                                bottom: 0,
-                                child: _Clip(
-                                  clip: c,
-                                  perBar: perBar,
-                                  division: widget.info.division,
-                                  selected: _selected == c.index,
-                                  onTap: () =>
-                                      setState(() => _selected = c.index),
-                                  onMove: (ticks) =>
-                                      widget.onMoveClip(c.index, ticks),
-                                  onPreview: (end) =>
-                                      setState(() => _dragEnd = end),
-                                ),
-                              ),
-                            if (widget.playheadBeats >= 0)
-                              Positioned(
-                                left: (widget.playheadBeats / 4) * perBar - 11,
-                                top: 0,
-                                bottom: 0,
-                                width: 22,
-                                child: GestureDetector(
-                                  key: const Key('arrangement-playhead'),
-                                  behavior: HitTestBehavior.translucent,
-                                  onHorizontalDragStart: (_) {
-                                    _scrubFrom = widget.playheadBeats;
-                                    _scrubDx = 0;
-                                  },
-                                  // from where the drag began, so small moves add up (the playhead snaps to beats or steps)
-                                  onHorizontalDragUpdate: (e) {
-                                    _scrubDx += e.delta.dx;
-                                    widget.onSeek(
-                                      _scrubFrom + (_scrubDx / perBar) * 4,
-                                    );
-                                  },
-                                  child: Align(
-                                    alignment: Alignment.center,
-                                    child: Container(width: 2, color: kJade),
+                                ..._loopBand(perBar),
+                                Positioned.fill(
+                                  child: GestureDetector(
+                                    key: const Key('arrangement-ruler'),
+                                    behavior: HitTestBehavior.opaque,
+                                    // a tap seeks; a drag over empty lane scrolls it (scrub with the playhead's handle)
+                                    onTapDown: (e) => seekAt(e.localPosition),
+                                    child: Align(
+                                      alignment: Alignment.topLeft,
+                                      child: SizedBox(
+                                        height: 16,
+                                        width: width,
+                                        child: Row(
+                                          children: [
+                                            for (var b = 0; b < extent; b++)
+                                              SizedBox(
+                                                width: perBar,
+                                                child: Text(
+                                                  b % labelEvery == 0
+                                                      ? '${b + 1}'
+                                                      : '',
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    color: kTextDim,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
+                                ..._loopHandles(perBar),
+                                for (final c in clips)
+                                  Positioned(
+                                    left: c.at * perBar,
+                                    width: math.max(c.len * perBar - 3, 4),
+                                    top: kLoopRowHeight,
+                                    bottom: 0,
+                                    child: _Clip(
+                                      clip: c,
+                                      perBar: perBar,
+                                      division: widget.info.division,
+                                      selected: _selected == c.index,
+                                      onTap: () =>
+                                          setState(() => _selected = c.index),
+                                      onMove: (ticks) =>
+                                          widget.onMoveClip(c.index, ticks),
+                                      onPreview: (end) =>
+                                          setState(() => _dragEnd = end),
+                                    ),
+                                  ),
+                                if (widget.playheadBeats >= 0)
+                                  Positioned(
+                                    left:
+                                        (widget.playheadBeats / 4) * perBar -
+                                        11,
+                                    top: kLoopRowHeight,
+                                    bottom: 0,
+                                    width: 22,
+                                    child: GestureDetector(
+                                      key: const Key('arrangement-playhead'),
+                                      behavior: HitTestBehavior.translucent,
+                                      onHorizontalDragStart: (_) {
+                                        _scrubFrom = widget.playheadBeats;
+                                        _scrubDx = 0;
+                                      },
+                                      // from where the drag began, so small moves add up (the playhead snaps to beats or steps)
+                                      onHorizontalDragUpdate: (e) {
+                                        _scrubDx += e.delta.dx;
+                                        widget.onSeek(
+                                          _scrubFrom + (_scrubDx / perBar) * 4,
+                                        );
+                                      },
+                                      child: Align(
+                                        alignment: Alignment.center,
+                                        child: Container(
+                                          width: 2,
+                                          color: kJade,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  );
-                },
-              ),
+                      );
+                    },
+                  ),
+                ),
+                _loopLabel(),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// The loop range as shown: the one being dragged, else the arrangement's own (null when there is none).
+  LoopRangeInfo? get _shownLoop {
+    final live = _loop?.preview;
+    if (live != null) return live;
+    final r = widget.info.loopRange;
+    return r.set_ ? r : null;
+  }
+
+  /// The band behind the bar numbers over the loop range (bright while looping, dim when off).
+  List<Widget> _loopBand(double perBar) {
+    final r = _shownLoop;
+    if (r == null) return const [];
+    final on = _loop != null || r.on_;
+    final left = r.start / kBarTicks * perBar;
+    final width = math.max((r.end - r.start) / kBarTicks * perBar, 2.0);
+    final edge = on ? kJade : kTextDim;
+    Widget grip(String name, double x) => Positioned(
+      key: Key(name),
+      left: x - 4,
+      width: 8,
+      top: 3,
+      height: kLoopRowHeight - 6,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: edge,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      ),
+    );
+    return [
+      Positioned(
+        key: const Key('loop-band-box'),
+        left: left,
+        width: width,
+        top: 0,
+        height: kLoopRowHeight,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            key: const Key('loop-band'),
+            decoration: BoxDecoration(
+              color: edge.withValues(alpha: on ? 0.35 : 0.18),
+            ),
+          ),
+        ),
+      ),
+      grip('loop-grip-start', left),
+      grip('loop-grip-end', left + width),
+    ];
+  }
+
+  /// The loop bar's touch layer and the two edge handles. A drag on the bar draws a new range; a drag on a handle moves that edge
+  /// (past the other, it swaps). Each handle sits outside its edge, [kLoopGrab] dp wide however far the lane is zoomed, so the two
+  /// never overlap. Clips, the playhead handle and the scroll are below the bar, so one finger on the bar only ever draws.
+  List<Widget> _loopHandles(double perBar) {
+    final r = _shownLoop;
+    final bar = Positioned(
+      key: const Key('loop-bar-box'),
+      left: 0,
+      right: 0,
+      top: 0,
+      height: kLoopRowHeight,
+      child: GestureDetector(
+        key: const Key('loop-bar'),
+        behavior: HitTestBehavior.translucent,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: (e) {
+          final at = ticksAtX(e.localPosition.dx, perBar);
+          _loopStart(at, at);
+        },
+        onHorizontalDragUpdate: (e) =>
+            _loopMove(ticksAtX(e.localPosition.dx, perBar)),
+        onHorizontalDragEnd: (_) => _loopEnd(),
+        onHorizontalDragCancel: _loopCancel,
+      ),
+    );
+    if (r == null) return [bar];
+    final startPx = r.start / kBarTicks * perBar;
+    final endPx = math.max(r.end / kBarTicks * perBar, startPx + 2);
+    final zones = loopHandleZones(startPx, endPx);
+    Widget handle(String name, (double, double) zone, bool isStart) {
+      final edge = isStart ? r.start : r.end;
+      final other = isStart ? r.end : r.start;
+      return Positioned(
+        key: Key('$name-box'),
+        left: zone.$1,
+        width: math.max(zone.$2 - zone.$1, 1),
+        top: 0,
+        height: kLoopRowHeight,
+        child: GestureDetector(
+          key: Key(name),
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: (e) {
+            _handleDown = e.globalPosition.dx;
+            _handleEdge = edge.toDouble();
+            _loopStart(other.toDouble(), _handleEdge);
+          },
+          // from where the finger took hold, so the edge keeps its distance from the finger instead of jumping to it
+          onHorizontalDragUpdate: (e) => _loopMove(
+            _handleEdge +
+                (e.globalPosition.dx - _handleDown) / perBar * kBarTicks,
+          ),
+          onHorizontalDragEnd: (_) => _loopEnd(),
+          onHorizontalDragCancel: _loopCancel,
+        ),
+      );
+    }
+
+    return [
+      bar,
+      handle('loop-handle-start', zones.$1, true),
+      handle('loop-handle-end', zones.$2, false),
+    ];
+  }
+
+  /// The loop range's words ("Loop bar 2 to bar 2 + 1/12", the same the desktop says), over the loop bar at the right of the view, so
+  /// they cost no height and stay in sight however the lane is scrolled or zoomed.
+  Widget _loopLabel() {
+    final r = widget.info.loopRange;
+    final live = _loop?.preview;
+    final words = live?.label ?? (r.set_ ? r.label : '');
+    if (words.isEmpty) return const SizedBox.shrink();
+    final on = live != null || r.on_;
+    return Positioned(
+      right: 6,
+      top: 2,
+      height: kLoopRowHeight - 4,
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: kPanel.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            on ? words : '$words \u00b7 off',
+            key: const Key('arrangement-loop-label'),
+            style: TextStyle(fontSize: 11, color: on ? kJade : kTextDim),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The Loop switch (looping on or off, the range kept; with none set it makes one four bars long) and, with a range set, its clear.
+  Widget _loopButtons(ButtonStyle style) {
+    final r = widget.info.loopRange;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          toggled: r.on_,
+          label: 'Loop the range',
+          excludeSemantics: true,
+          child: IconButton(
+            key: const Key('arrangement-loop-toggle'),
+            tooltip: r.set_ ? 'Loop on or off (the range stays)' : 'Loop four bars from the playhead (or drag on the bar over the clips)',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 20),
+            iconSize: 18,
+            color: r.on_ ? kJade : kTextDim,
+            onPressed: widget.onToggleLoop,
+            icon: const Icon(Icons.repeat),
+          ),
+        ),
+        if (r.set_)
+          Semantics(
+            button: true,
+            label: 'Clear the loop range',
+            excludeSemantics: true,
+            child: IconButton(
+              key: const Key('arrangement-loop-clear'),
+              tooltip: 'Clear the loop range',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 20),
+              iconSize: 16,
+              color: kTextDim,
+              onPressed: widget.onClearLoop,
+              icon: const Icon(Icons.close),
+            ),
+          ),
+      ],
     );
   }
 
@@ -471,7 +738,7 @@ class _ArrangementLaneState extends State<ArrangementLane> {
           ),
       ],
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 5),
         child: Text(
           'Grid ${current.isEmpty ? '' : short(current.first)} \u25be',
           style: const TextStyle(fontSize: 13),
@@ -565,19 +832,28 @@ class _ArrangementLaneState extends State<ArrangementLane> {
             ),
           ),
           _divisionMenu(),
-          TextButton.icon(
+          _loopButtons(style),
+          IconButton(
             key: const Key('play-arrangement'),
-            style: style,
+            tooltip: 'Play the arrangement',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 20),
+            iconSize: 18,
+            color: widget.arrangementPlays ? kJade : null,
             onPressed: clips.isEmpty ? null : widget.onPlayArrangement,
             icon: Icon(
               widget.arrangementPlays ? Icons.check : Icons.queue_music,
-              size: 16,
             ),
-            label: const Text('Plays'),
           ),
           TextButton(
             key: const Key('arrangement-clear'),
-            style: style,
+            style: style.merge(
+              TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: const Size(40, 20),
+              ),
+            ),
             onPressed: clips.isEmpty ? null : widget.onClear,
             child: const Text('Clear'),
           ),
@@ -694,6 +970,14 @@ class _ClipState extends State<_Clip> {
       ),
     );
   }
+}
+
+/// A loop range being dragged out: [fixed] stays put and [moving] follows the finger (raw ticks, from the start); [preview] is what
+/// the engine would make of them (snapped, worded).
+class _LoopDrag {
+  const _LoopDrag(this.fixed, this.moving, this.preview);
+  final double fixed, moving;
+  final LoopRangeInfo preview;
 }
 
 /// The bar lines and, when a bar is split finer than whole bars and the steps are wide enough to tell apart, the steps of the

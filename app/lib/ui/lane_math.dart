@@ -1,6 +1,8 @@
 /// The arithmetic behind the arrangement lane's zoom and clip moves, apart from the widgets so it can be tested (and flipped) on its own.
 library;
 
+import 'dart:math' as math;
+
 /// Ticks in a bar (960 a beat, four beats): the unit clips start and end in, on the Rust side too.
 const int kBarTicks = 3840;
 
@@ -41,3 +43,36 @@ String positionText(int ticks) {
   final g = _gcd(rest, kBarTicks);
   return 'bar $bar + ${rest ~/ g}/${kBarTicks ~/ g} of a bar';
 }
+
+/// Height of the bar over the lane's clips where the loop range is drawn and dragged (the bar numbers sit on it), in dp.
+const double kLoopRowHeight = 26;
+
+/// How far outside a loop range's edge a finger still grabs that edge's handle, in dp. The handle sits outside the range so the two
+/// never overlap, however short the range is; inside the range a drag starts a new one.
+const double kLoopGrab = 28;
+
+/// The tick under content x [dx] (dp from the lane's start) at [perBar] dp a bar, not snapped (the engine snaps to the division).
+double ticksAtX(double dx, double perBar) =>
+    perBar <= 0 ? 0 : (dx / perBar * kBarTicks).clamp(0, double.infinity);
+
+/// The hit zones of a loop range's two edge handles as (left, right) content x, for a range drawn from [startPx] to [endPx]:
+/// [kLoopGrab] outside each edge and a little inside it (never more than half the range, so the two do not overlap).
+((double, double) start, (double, double) end) loopHandleZones(
+  double startPx,
+  double endPx,
+) {
+  final half = (endPx - startPx) / 2;
+  // inside the edge: 10 dp, or as far as the grab reaches when the edge is near the lane's start (nothing is left of it to grab)
+  double inner(double edge) =>
+      half.clamp(0, math.max(10, kLoopGrab - edge)).toDouble();
+  final a = inner(startPx), b = inner(endPx);
+  return (
+    (math.max(0, startPx - kLoopGrab), startPx + a),
+    (endPx - b, endPx + kLoopGrab),
+  );
+}
+
+/// The room the two lanes above the pads need, in dp: the timeline, and the arrangement (its header, the loop bar with the bar numbers,
+/// and room for clips). With less than this to give them they scroll in their window, which opens on the arrangement.
+const double kTimelineLaneH = 36;
+const double kArrangementLaneH = 76;

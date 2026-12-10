@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:drummachine_app/backend.dart';
 import 'package:drummachine_app/files.dart';
 import 'package:drummachine_app/ui/bank.dart';
+import 'package:drummachine_app/ui/lane_math.dart';
 import 'package:drummachine_app/ui/collaborators.dart';
 import 'package:drummachine_app/ui/loop_strip.dart';
 import 'package:drummachine_app/ui/pad_sheet.dart';
@@ -58,6 +60,9 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   List<SavedInfo> saved = const [];
   List<ClipInfo> clips = const [];
   late ArrangementInfo arrInfo;
+
+  /// The window over the timeline and arrangement lanes; on a short screen it opens on the arrangement.
+  final _lanesScroll = ScrollController(initialScrollOffset: kTimelineLaneH);
   PadDetail? detail;
   Timer? timer;
   String lastMessage = '';
@@ -87,6 +92,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _lanesScroll.dispose();
     super.dispose();
   }
 
@@ -370,6 +376,10 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onNudgeSteps: (i, by) => act(() => be.nudgeClipSteps(i, by)),
       onMoveClip: (i, at) => act(() => be.moveClipTo(i, at)),
       onDivision: (steps) => act(() => be.setArrangementDivision(steps)),
+      onLoopPreview: be.arrangementLoopPreview,
+      onSetLoop: (a, b) => act(() => be.setArrangementLoop(a, b)),
+      onToggleLoop: () => act(be.toggleArrangementLoop),
+      onClearLoop: () => act(be.clearArrangementLoop),
       onRemoveClip: (i) => act(() => be.removeClip(i)),
       onPlayArrangement: () => act(() => be.setView('arrangement')),
       onClear: () => confirmClearArrangement(context),
@@ -410,7 +420,7 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       const minRow = 72.0;
       final minPads = 12 + padRows * (minRow + 8);
       final minPanel = (landscape && !tablet) ? 120.0 : 176.0;
-      const wantLanes = 104.0;
+      const wantLanes = kTimelineLaneH + kArrangementLaneH;
       // Keep the same three children on every pass so the loop panel's page (and other state) is not thrown away when
       // the keyboard or a first layout pass shrinks the height. Never give SizedBox a negative height.
       var h = height;
@@ -435,11 +445,29 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
         children: [
           SizedBox(
             height: lanesH,
-            child: Column(
-              children: [
-                Expanded(flex: 5, child: timeline),
-                Expanded(flex: 4, child: arrangement),
-              ],
+            // The lanes have the room they need (the arrangement: its header, the loop range's line, the loop bar and clips), or,
+            // on a short screen, scroll in their window: it opens on the arrangement (the timeline is one swipe up).
+            child: SingleChildScrollView(
+              key: const Key('lanes-scroll'),
+              controller: _lanesScroll,
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: math.max(
+                      kTimelineLaneH,
+                      lanesH * kTimelineLaneH / wantLanes,
+                    ),
+                    child: timeline,
+                  ),
+                  SizedBox(
+                    height: math.max(
+                      kArrangementLaneH,
+                      lanesH * kArrangementLaneH / wantLanes,
+                    ),
+                    child: arrangement,
+                  ),
+                ],
+              ),
             ),
           ),
           SizedBox(height: padsH, child: pads),
