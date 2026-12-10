@@ -46,6 +46,12 @@ abstract class DrumBackend {
 
   /// Lets go of the picked section.
   void clearBarSection();
+
+  /// Picks the beats from [from] to [to] (from 0, through the loop) for a shorter loop; the one picked beat again lets go.
+  void pickBeats(int from, int to);
+
+  /// Saves the picked beats to the bank as a shorter loop (undoable).
+  void saveBeatSection();
   void toggleGate(int pad);
   void toggleFollow(int pad);
 
@@ -176,6 +182,10 @@ class RustBackend implements DrumBackend {
   void deleteBarSection() => api.deleteBarSection();
   @override
   void clearBarSection() => api.clearBarSection();
+  @override
+  void pickBeats(int from, int to) => api.pickBeats(from: from, to: to);
+  @override
+  void saveBeatSection() => api.saveBeatSection();
   @override
   void toggleGate(int pad) => api.toggleGate(pad: pad);
   @override

@@ -208,6 +208,14 @@ void cloneBar({required int bar}) =>
 void pickBar({required int bar, required bool extend}) =>
     RustLib.instance.api.crateApiPickBar(bar: bar, extend: extend);
 
+/// Picks the beats from `from` to `to` (from 0, either order, through the loop) for a shorter loop: a long-press drag over the bar
+/// header on the phone. The one picked beat again lets go of it.
+void pickBeats({required int from, required int to}) =>
+    RustLib.instance.api.crateApiPickBeats(from: from, to: to);
+
+/// Saves the picked beats to the bank as a shorter loop of their own (undoable).
+void saveBeatSection() => RustLib.instance.api.crateApiSaveBeatSection();
+
 /// Lets go of the picked section of bars.
 void clearBarSection() => RustLib.instance.api.crateApiClearBarSection();
 
@@ -638,6 +646,10 @@ class Snapshot {
   final int sectionStart;
   final int sectionBars;
 
+  /// Beats picked for a shorter loop: the first beat (from 0, through the loop) and how many; `beat_section_beats` is 0 when none.
+  final int beatSectionStart;
+  final int beatSectionBeats;
+
   const Snapshot({
     required this.bpm,
     required this.playing,
@@ -665,6 +677,8 @@ class Snapshot {
     required this.stripPass,
     required this.sectionStart,
     required this.sectionBars,
+    required this.beatSectionStart,
+    required this.beatSectionBeats,
   });
 
   @override
@@ -694,7 +708,9 @@ class Snapshot {
       maxPads.hashCode ^
       stripPass.hashCode ^
       sectionStart.hashCode ^
-      sectionBars.hashCode;
+      sectionBars.hashCode ^
+      beatSectionStart.hashCode ^
+      beatSectionBeats.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -726,5 +742,7 @@ class Snapshot {
           maxPads == other.maxPads &&
           stripPass == other.stripPass &&
           sectionStart == other.sectionStart &&
-          sectionBars == other.sectionBars;
+          sectionBars == other.sectionBars &&
+          beatSectionStart == other.beatSectionStart &&
+          beatSectionBeats == other.beatSectionBeats;
 }

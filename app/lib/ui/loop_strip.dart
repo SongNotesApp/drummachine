@@ -22,6 +22,8 @@ class LoopStrip extends StatelessWidget {
     this.onSaveSection,
     this.onDeleteSection,
     this.onClearSection,
+    this.onPickBeats,
+    this.onSaveBeats,
     this.rowHeight = 34,
   });
   final Snapshot snap;
@@ -38,7 +40,76 @@ class LoopStrip extends StatelessWidget {
   final VoidCallback? onSaveSection;
   final VoidCallback? onDeleteSection;
   final VoidCallback? onClearSection;
+
+  /// Picks the beats from one to another (from 0, through the loop): a tap or a long-press drag over the bar header.
+  final void Function(int from, int to)? onPickBeats;
+
+  /// Saves the picked beats to the bank as a shorter loop.
+  final VoidCallback? onSaveBeats;
   final double rowHeight;
+
+  /// Whether beat [beat] (from 0, through the loop) is in the picked beats.
+  bool _beatPicked(int beat) =>
+      snap.beatSectionBeats > 0 &&
+      beat >= snap.beatSectionStart &&
+      beat < snap.beatSectionStart + snap.beatSectionBeats;
+
+  /// Beats as a place in the loop, as the core names them: "Bar 2 beat 3", "Bar 2 beats 1–2", "Bars 1.3–2.2".
+  static String beatsText(int start, int count) {
+    final b0 = start ~/ 4 + 1, k0 = start % 4 + 1;
+    final end = start + (count < 1 ? 1 : count) - 1;
+    final b1 = end ~/ 4 + 1, k1 = end % 4 + 1;
+    if (count <= 1) return 'Bar $b0 beat $k0';
+    if (b0 == b1) return 'Bar $b0 beats $k0\u2013$k1';
+    return 'Bars $b0.$k0\u2013$b1.$k1';
+  }
+
+  /// The row over picked beats: where they are and saving them as a shorter loop.
+  Widget _beatBar() {
+    final count = snap.beatSectionBeats;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${beatsText(snap.beatSectionStart, count)} picked \u00b7 $count beat${count == 1 ? '' : 's'}',
+              key: const Key('beats-label'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: kCobalt),
+            ),
+          ),
+          Tooltip(
+            message: 'Save the picked beats to the bank as a shorter loop',
+            child: InkWell(
+              key: const Key('beats-save'),
+              onTap: onSaveBeats,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Icon(
+                  Icons.bookmark_add_outlined,
+                  size: 20,
+                  color: kText,
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
+            message: 'Let go of the picked beats',
+            child: InkWell(
+              key: const Key('beats-clear'),
+              onTap: onClearSection,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Icon(Icons.close, size: 20, color: kText),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Whether bar [bar] (from 0) is in the picked section.
   bool _picked(int bar) =>
@@ -167,7 +238,11 @@ class LoopStrip extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: snap.grid[p * steps + s]
                                 ? kLit
-                                : (perBar > 0 && _picked(s ~/ perBar)
+                                : (perBar > 0 &&
+                                          (_picked(s ~/ perBar) ||
+                                              _beatPicked(
+                                                s ~/ snap.subdivision,
+                                              ))
                                       ? kSectionCell
                                       : kSurface),
                             borderRadius: BorderRadius.circular(3),
@@ -194,6 +269,67 @@ class LoopStrip extends StatelessWidget {
             child: Stack(
               children: [
                 Positioned.fill(top: clones ? cloneH : 0, child: rows),
+                // under the bar numbers: a tap picks a beat, a long-press drag picks a run of beats for a shorter loop
+                if (clones && onPickBeats != null)
+                  Positioned(
+                    left: labelW,
+                    top: 0,
+                    width: cellsW,
+                    height: cloneH,
+                    child: Builder(
+                      builder: (context) {
+                        final beatW = cell * snap.subdivision;
+                        final beats = steps ~/ snap.subdivision;
+                        int beatAt(double dx) =>
+                            (dx / beatW).floor().clamp(0, beats - 1);
+                        void pick(int from, int to) {
+                          final start = from < to ? from : to;
+                          final count = (from - to).abs() + 1;
+                          if (from != to &&
+                              start == snap.beatSectionStart &&
+                              count == snap.beatSectionBeats) {
+                            return;
+                          }
+                          onPickBeats!(from, to);
+                        }
+
+                        return GestureDetector(
+                          key: const Key('beat-header'),
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (d) {
+                            final b = beatAt(d.localPosition.dx);
+                            onPickBeats!(b, b);
+                          },
+                          onLongPressStart: (d) {
+                            final b = beatAt(d.localPosition.dx);
+                            pick(b, b);
+                          },
+                          onLongPressMoveUpdate: (d) {
+                            final from = beatAt(
+                              d.localPosition.dx - d.localOffsetFromOrigin.dx,
+                            );
+                            final to = beatAt(d.localPosition.dx);
+                            if (from == to) return;
+                            pick(from, to);
+                          },
+                          child: Row(
+                            children: [
+                              for (var b = 0; b < beats; b++)
+                                Container(
+                                  width: beatW,
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  color: _beatPicked(b)
+                                      ? kSectionCell
+                                      : Colors.transparent,
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 if (clones)
                   for (var b = 0; b < bars; b++)
                     Positioned(
@@ -282,11 +418,15 @@ class LoopStrip extends StatelessWidget {
       ),
     );
     if (snap.stripPass == 0) {
-      if (snap.sectionBars == 0 || onPickBar == null) return strip;
+      // Always a Column with the strip under a key, so a pick row appearing over it does not rebuild the strip (a long-press drag
+      // over the header keeps going when the row slides in).
+      final Widget? bar = snap.beatSectionBeats > 0 && onPickBeats != null
+          ? _beatBar()
+          : (snap.sectionBars > 0 && onPickBar != null ? _sectionBar() : null);
       return Column(
         children: [
-          _sectionBar(),
-          Expanded(child: strip),
+          ?bar,
+          Expanded(key: const ValueKey('strip-body'), child: strip),
         ],
       );
     }

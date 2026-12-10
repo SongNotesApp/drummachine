@@ -338,6 +338,8 @@ class _DrumScreenState extends State<DrumScreen> with WidgetsBindingObserver {
       onSaveSection: () => act(() => be.saveBarSection()),
       onDeleteSection: () => act(() => be.deleteBarSection()),
       onClearSection: () => act(() => be.clearBarSection()),
+      onPickBeats: (from, to) => act(() => be.pickBeats(from, to)),
+      onSaveBeats: () => act(() => be.saveBeatSection()),
     );
     final timeline = TimelinePage(
       blocks: blocks,
@@ -616,6 +618,8 @@ bool sameSnapshot(Snapshot a, Snapshot b) =>
     a.stripPass == b.stripPass &&
     a.sectionStart == b.sectionStart &&
     a.sectionBars == b.sectionBars &&
+    a.beatSectionStart == b.beatSectionStart &&
+    a.beatSectionBeats == b.beatSectionBeats &&
     listEquals(a.pads, b.pads) &&
     listEquals(a.grid, b.grid);
 

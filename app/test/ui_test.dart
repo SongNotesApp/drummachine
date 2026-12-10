@@ -29,6 +29,8 @@ class FakeBackend implements DrumBackend {
   int stripPass = 0;
   int sectionStart = 0;
   int sectionBars = 0;
+  int beatStart = 0;
+  int beatCount = 0;
   final List<PluginInfo> chain = [
     PluginInfo(
       id: 'weirdnet.gain',
@@ -125,6 +127,8 @@ class FakeBackend implements DrumBackend {
     stripPass: stripPass,
     sectionStart: sectionStart,
     sectionBars: sectionBars,
+    beatSectionStart: beatStart,
+    beatSectionBeats: beatCount,
   );
 
   @override
@@ -219,7 +223,25 @@ class FakeBackend implements DrumBackend {
   void clearBarSection() {
     calls.add('clearBarSection');
     sectionBars = 0;
+    beatCount = 0;
   }
+
+  @override
+  void pickBeats(int from, int to) {
+    calls.add('pickBeats $from $to');
+    sectionBars = 0;
+    final start = from < to ? from : to;
+    final count = (from - to).abs() + 1;
+    if (count == 1 && beatCount == 1 && beatStart == start) {
+      beatCount = 0;
+    } else {
+      beatStart = start;
+      beatCount = count;
+    }
+  }
+
+  @override
+  void saveBeatSection() => calls.add('saveBeatSection');
 
   @override
   void toggleGate(int pad) {
@@ -279,6 +301,7 @@ class FakeBackend implements DrumBackend {
     '1/8',
     '1/16',
     '1/32',
+    '1/64',
     '1/8T',
     '1/16T',
   ];
@@ -814,6 +837,47 @@ void main() {
       be.stripPass = 1;
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.byKey(const Key('pick-bar-0')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a tap or a long-press drag over the bar header picks beats that save as a shorter loop',
+    (tester) async {
+      final be = await pump(tester);
+      be.bars = 2;
+      await tester.pump(const Duration(milliseconds: 50));
+      final header = find.byKey(const Key('beat-header'));
+      expect(header, findsOneWidget);
+      final box = tester.getRect(header);
+      final beatW = box.width / 8;
+      // a tap in beat 3 (bar 1)
+      await tester.tapAt(Offset(box.left + beatW * 2.5, box.center.dy));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'pickBeats 2 2');
+      expect(find.text('Bar 1 beat 3 picked \u00b7 1 beat'), findsOneWidget);
+      // a long press in beat 4 dragged to beat 6 (the header moved down under the pick row)
+      final box2 = tester.getRect(header);
+      expect(box2.width, box.width);
+      final g = await tester.startGesture(
+        Offset(box2.left + beatW * 3.5, box2.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await g.moveTo(Offset(box2.left + beatW * 5.5, box2.center.dy));
+      await tester.pump(const Duration(milliseconds: 50));
+      await g.up();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'pickBeats 3 5');
+      expect(
+        find.text('Bars 1.4\u20132.2 picked \u00b7 3 beats'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('beats-save')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'saveBeatSection');
+      await tester.tap(find.byKey(const Key('beats-clear')));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(be.calls.last, 'clearBarSection');
+      expect(find.byKey(const Key('beats-label')), findsNothing);
     },
   );
 

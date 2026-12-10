@@ -147,7 +147,15 @@ fn the_phone_panels_drive_the_session() {
     assert_eq!((s.bars, s.section_bars), (1, 0));
     assert!(undo().unwrap() && undo().unwrap() && undo().unwrap());
     assert_eq!(snapshot().unwrap().bars, 3);
+    // Beats 2-3 of bar 1 saved as a two-beat loop; picking bars takes their place.
+    pick_beats(2, 1).unwrap();
+    let s = snapshot().unwrap();
+    assert_eq!((s.beat_section_start, s.beat_section_beats, s.section_bars), (1, 2, 0));
+    save_beat_section().unwrap();
+    assert_eq!(snapshot().unwrap().undo_label, "saving the beats");
+    assert!(undo().unwrap());
     pick_bar(2, false).unwrap();
+    assert_eq!(snapshot().unwrap().beat_section_beats, 0);
     clear_bar_section().unwrap();
     assert_eq!(snapshot().unwrap().section_bars, 0);
     nudge_bars(-2).unwrap();
