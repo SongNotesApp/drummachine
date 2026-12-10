@@ -1559,8 +1559,9 @@ impl DrumMachine {
     /// section to it), and a clone button that puts a copy of the bar on the end (Bars grows by one, up to 16; Undo takes it back).
     fn header_row(&self, steps: u32, per_beat: u32, whole_bars: Option<u32>, cx: &mut Context<Self>) -> Div {
         let per_bar = per_beat * u32::from(drummachine_core::BEATS_PER_BAR);
-        // the step targets: built like a row of cells (the same widths, gaps and bar spacing), so a step here is the cell under it
-        let mut under = div().absolute().top_0().bottom_0().left_0().right_0().flex().flex_row().gap(px(1.0));
+        // the step targets: laid out like a row of cells (the same bar spacing) but with no gap between them, so every pixel picks a
+        // step; without the cells' 1 px gaps a target drifts from its cell by under a pixel over the whole strip
+        let mut under = div().absolute().top_0().bottom_0().left_0().right_0().flex().flex_row();
         for step in 0..steps {
             let lit = self.session.step_in_section(step);
             under = under.child(

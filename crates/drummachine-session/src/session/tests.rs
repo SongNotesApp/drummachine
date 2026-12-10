@@ -1158,8 +1158,9 @@ fn one_sixty_fourth_step_saves_and_loads_as_a_one_step_loop_that_still_takes_bar
     assert!(!r.session.pick_bar(0, false));
     assert!(r.session.pick_steps(0, 0));
     assert_eq!(r.session.step_section(), Some((0, 1)));
-    // and Bars makes it whole bars again: the step repeats through the bar
-    r.session.set_bars(1).unwrap();
+    // and + on Bars makes it the bar it reaches into: the step repeats through the bar
+    r.session.nudge_bars(1).unwrap();
+    assert_eq!(r.session.message(), Some("Loop: 1 bar (2.40 s at 100 BPM)"));
     assert_eq!((r.session.project().loop_.length, r.session.strip_steps()), (3840, 64));
 }
 

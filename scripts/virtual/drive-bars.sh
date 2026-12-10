@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs inside the virtual X server (run-app.sh with DRIVER=drive-bars.sh): growing Bars copies the last bar, and the clone button over
 # a bar puts a copy on the end (with a tooltip, undoable), the bar numbers pick a section that moves, saves to the bank and deletes, a drag
-# over the header picks beats that save as a shorter loop, and 1/64 gives 64 steps a bar. DRIVE_MODE=probe stops after the first screenshot.
+# over the header picks steps that save as a shorter loop, and 1/64 gives 64 steps a bar. DRIVE_MODE=probe stops after the first screenshot.
 # Coordinates are client-area pixels of the 1100x830 window (bars-coords.sh).
 set -uo pipefail
 out=$1 bin=$2
@@ -45,8 +45,8 @@ click $SECTION_SAVE; check "Save to bank saves the bars" expect_msg "Saved bars 
 click $SECTION_DELETE; check "Delete takes the bars out" expect_msg "Deleted bars 1–2 (the loop is 1 bar)"; away; shot 10-section-deleted
 xdotool key ctrl+z; check "Ctrl+Z brings them back" expect_msg "Undid deleting the bars"; shot 11-delete-undone
 drag() { xdotool mousemove --window "$win" $1 $2; sleep 0.15; xdotool mousedown 1; sleep 0.2; xdotool mousemove --window "$win" $3 $4; sleep 0.3; xdotool mousemove --window "$win" $5 $6; sleep 0.3; xdotool mouseup 1; sleep 0.4; }
-drag $BEAT_BAR2_2 $BEAT_BAR2_2_NUDGE $BEAT_BAR2_3; check "a drag over the header picks bar 2 beats 2-3" expect_msg "Bar 2 beats 2–3 picked (2 beats)"; away; shot 12-beats-picked
-click $BEATS_SAVE; check "Save to bank saves the beats as a shorter loop" expect_msg "Saved bar 2 beats 2–3 to the bank as \"Bar 2 beats 2–3\""; away; shot 13-beats-saved
+drag $BEAT_BAR2_2 $BEAT_BAR2_2_NUDGE $BEAT_BAR2_3; check "a drag over the header picks bar 2 beats 2-3 (its steps 5-12)" expect_msg "Bar 2 beats 2–3 (2 beats) picked"; away; shot 12-beats-picked
+click $BEATS_SAVE; check "Save to bank saves the steps as a shorter loop" expect_msg "Saved bar 2 beats 2–3 (2 beats) to the bank as \"Bar 2 beats 2–3\""; away; shot 13-beats-saved
 click $BEATS_CLEAR; click $RES_64; check "1/64 gives 64 steps a bar" expect_msg "1/64: 64 steps a bar"; away; shot 14-sixty-fourths
 grep '^message:' "$log" >>"$report"
 kill $pid 2>/dev/null; wait $pid 2>/dev/null

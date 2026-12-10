@@ -489,9 +489,12 @@ impl Session {
         u16::try_from(self.project.loop_.length.div_ceil(drummachine_core::model::BAR_TICKS)).unwrap_or(u16::MAX)
     }
 
-    /// Moves the loop's length by whole bars.
+    /// Moves the loop's length by whole bars. A loop that is not whole bars (a short loop from the bank) first goes to the bar it
+    /// reaches into: + makes a three-step loop one bar, − a bar and a half one bar.
     pub fn nudge_bars(&mut self, by: i32) -> Result<(), CoreError> {
-        let bars = (i32::from(self.bars()) + by).clamp(1, i32::from(Loop::MAX_BARS)) as u16;
+        let ceil = i32::from(self.bars());
+        let base = if self.project.loop_.whole_bars().is_none() && by > 0 { ceil - 1 } else { ceil };
+        let bars = (base + by).clamp(1, i32::from(Loop::MAX_BARS)) as u16;
         self.set_bars(bars)
     }
 
