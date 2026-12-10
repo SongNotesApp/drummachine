@@ -827,9 +827,9 @@ impl Session {
         if timeline { z.timeline } else { z.arrangement }
     }
 
-    /// Sets a lane's zoom for this project (clamped to [`crate::layout::ZOOM_RANGE`]) and saves it with the settings.
+    /// Sets a lane's zoom for this project (clamped to [`crate::layout::zoom_range`]) and saves it with the settings.
     pub fn set_lane_zoom(&mut self, timeline: bool, zoom: f32) {
-        let (lo, hi) = crate::layout::ZOOM_RANGE;
+        let (lo, hi) = crate::layout::zoom_range(timeline);
         let zoom = if zoom.is_finite() { zoom.clamp(lo, hi) } else { 1.0 };
         if (self.lane_zoom(timeline) - zoom).abs() < 1e-4 {
             return;

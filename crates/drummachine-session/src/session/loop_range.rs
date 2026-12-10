@@ -59,6 +59,22 @@ impl Session {
         if self.view == View::Arrangement && self.arrangement_division() > 1 { self.arrangement_step_ticks() } else { tpb }
     }
 
+    /// The step a drag on a loop bar snaps to. On the arrangement's bar with a division finer than whole bars (a beat, 1/16, a
+    /// triplet, down to 1/64) that is one step of the division, whether or not `fine` (Alt) is held, so a range can start and
+    /// end anywhere a clip can (no division is coarser than a beat); otherwise a bar, or a beat when `fine`. Whatever it returns,
+    /// [`Session::set_loop_range_ticks`] keeps as it is.
+    pub fn loop_range_drag_step(&self, arrangement_lane: bool, fine: bool) -> Tick {
+        let tpb = u64::from(TICKS_PER_BEAT);
+        let division = self.arrangement_division();
+        if arrangement_lane && division > 1 {
+            self.arrangement_step_ticks()
+        } else if fine {
+            tpb
+        } else {
+            BAR_TICKS
+        }
+    }
+
     /// Sets the loop range of the view showing to ticks `[start, end)`, snapped to [`Session::loop_range_step`], and turns it on (one
     /// Undo). The two may come in either order; a range is at least a step long.
     pub fn set_loop_range_ticks(&mut self, start: Tick, end: Tick) -> Result<(), CoreError> {

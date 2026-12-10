@@ -70,6 +70,15 @@ pub fn bar_of_beat(beat: f64) -> u32 {
 /// How far a lane zooms out and in (1 is the default).
 pub const ZOOM_RANGE: (f32, f32) = (0.5, 8.0);
 
+/// How far the arrangement zooms out and in: in to 64 times, where a 1/64 step is a whole bar's width over 64, 48 px on the
+/// desktop's 48 px bar (and about 44 px on the phone's), wide enough to click and drag.
+pub const ARRANGEMENT_ZOOM_RANGE: (f32, f32) = (0.5, 64.0);
+
+/// The range a lane zooms within: the arrangement's (`timeline` false) or the timeline's.
+pub fn zoom_range(timeline: bool) -> (f32, f32) {
+    if timeline { ZOOM_RANGE } else { ARRANGEMENT_ZOOM_RANGE }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -237,3 +237,18 @@ fn lengths_are_named_in_the_coarsest_grid_they_are_whole_steps_of() {
     assert_eq!(length_text(320), "1/8T");
     assert_eq!(length_text(960 + 160), "1 beat + 1/16T");
 }
+
+#[test]
+fn an_arrangement_length_reads_exactly_in_bars_and_what_is_left() {
+    use drummachine_core::model::{BAR_TICKS, bars_length_text};
+    assert_eq!(bars_length_text(0), "empty");
+    assert_eq!(bars_length_text(BAR_TICKS), "1 bar");
+    assert_eq!(bars_length_text(2 * BAR_TICKS), "2 bars");
+    assert_eq!(bars_length_text(60), "1/64");
+    assert_eq!(bars_length_text(180), "3 \u{d7} 1/64");
+    assert_eq!(bars_length_text(3 * 960), "3 beats");
+    assert_eq!(bars_length_text(2 * BAR_TICKS + 180), "2 bars + 3 \u{d7} 1/64");
+    assert_eq!(bars_length_text(BAR_TICKS + 160), "1 bar + 1/16T");
+    assert_eq!(bars_length_text(BAR_TICKS + 960 + 320), "1 bar + 1 beat + 1/8T");
+    assert_eq!(bars_length_text(3 * BAR_TICKS + 3 * 960), "3 bars + 3 beats");
+}

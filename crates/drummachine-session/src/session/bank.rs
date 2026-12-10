@@ -305,6 +305,16 @@ impl Session {
         self.project.arrangement_bars()
     }
 
+    /// The arrangement's exact length as words for its header: "2 bars", "2 bars + 3 \u{d7} 1/64", "1/16T", "empty".
+    pub fn arrangement_length_text(&self) -> String {
+        drummachine_core::model::bars_length_text(self.project.arrangement_ticks())
+    }
+
+    /// The arrangement's exact length in ticks (0 when empty).
+    pub fn arrangement_ticks(&self) -> Tick {
+        self.project.arrangement_ticks()
+    }
+
     fn after_arrangement_change(&mut self) {
         if !self.arrangement_playable() && self.view == View::Arrangement {
             self.view = View::Loop;

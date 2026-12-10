@@ -2577,6 +2577,70 @@ fn the_arrangement_loop_range_and_seek_snap_to_the_division_and_its_fields_take_
 }
 
 #[test]
+fn the_loop_range_and_clip_moves_snap_to_sixty_fourths_and_triplets_and_the_drag_step_follows() {
+    use drummachine_core::model::BAR_TICKS;
+    let mut r = four_bar_arrangement();
+    r.session.set_view(View::Arrangement).unwrap();
+    // whole bars: a drag on the arrangement's loop bar goes by bars, by beats with Alt; the other rulers the same
+    assert_eq!((r.session.loop_range_drag_step(true, false), r.session.loop_range_drag_step(true, true)), (BAR_TICKS, 960));
+    assert_eq!((r.session.loop_range_drag_step(false, false), r.session.loop_range_drag_step(false, true)), (BAR_TICKS, 960));
+    // 1/64: a step is 60 ticks, for a drag with or without Alt; other rulers keep their bars and beats
+    r.session.set_arrangement_division(64).unwrap();
+    assert_eq!((r.session.loop_range_drag_step(true, false), r.session.loop_range_drag_step(true, true)), (60, 60));
+    assert_eq!(r.session.loop_range_drag_step(false, false), BAR_TICKS);
+    r.session.set_loop_range_ticks(BAR_TICKS + 61, BAR_TICKS + 3 * 60 + 29).unwrap();
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start, range.end), (BAR_TICKS + 60, BAR_TICKS + 180));
+    assert_eq!(r.session.field_text(crate::session::Field::LoopStart).as_deref(), Some("2 + 1/64"));
+    assert_eq!(r.session.field_text(crate::session::Field::LoopEnd).as_deref(), Some("2 + 3/64"));
+    // a range is at least one step: a click's two ends meeting make one 1/64
+    r.session.set_loop_range_ticks(5 * 60, 5 * 60).unwrap();
+    assert_eq!(r.session.loop_range().map(|r| (r.start, r.end)), Some((300, 360)));
+    // triplets: 1/8T is 12 steps a bar (320 ticks), 1/16T 24 (160)
+    r.session.set_arrangement_division(12).unwrap();
+    assert_eq!(r.session.loop_range_drag_step(true, false), 320);
+    r.session.set_loop_range_ticks(BAR_TICKS + 200, 2 * BAR_TICKS - 100).unwrap();
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start, range.end), (BAR_TICKS + 320, 2 * BAR_TICKS));
+    r.session.set_arrangement_division(24).unwrap();
+    assert_eq!(r.session.loop_range_drag_step(true, false), 160);
+    r.session.set_loop_range_ticks(BAR_TICKS + 170, BAR_TICKS + 500).unwrap();
+    let range = r.session.loop_range().unwrap();
+    assert_eq!((range.start, range.end), (BAR_TICKS + 160, BAR_TICKS + 480));
+    assert!(r.session.message().unwrap().contains("bar 2 + 1/24 to bar 2 + 1/8"), "{:?}", r.session.message());
+    // clips move to the same steps (what the phone's drag sends is a raw tick), and nudge by steps of the division
+    r.session.move_clip_to(1, 2 * BAR_TICKS + 170).unwrap();
+    assert_eq!(r.session.project().arrangement.clips[1].at, 2 * BAR_TICKS + 160);
+    r.session.set_arrangement_division(64).unwrap();
+    r.session.move_clip_to(1, 2 * BAR_TICKS + 89).unwrap();
+    assert_eq!(r.session.project().arrangement.clips[1].at, 2 * BAR_TICKS + 60);
+    r.session.nudge_clip_steps(1, 3).unwrap();
+    assert_eq!(r.session.project().arrangement.clips[1].at, 2 * BAR_TICKS + 240);
+    r.session.nudge_clip_steps(1, -1000).unwrap();
+    assert_eq!(r.session.project().arrangement.clips[1].at, 0);
+}
+
+#[test]
+fn the_arrangement_header_length_is_exact() {
+    let mut r = marked_bars(1);
+    r.session.set_resolution(Grid::SixtyFourth).unwrap();
+    assert_eq!(r.session.arrangement_length_text(), "empty");
+    let bar = r.session.save_loop("Bar").unwrap();
+    assert!(r.session.pick_steps(8, 10));
+    let short = r.session.save_step_section("").unwrap();
+    r.session.arrange_saved(short).unwrap();
+    assert_eq!(r.session.arrangement_length_text(), "3 \u{d7} 1/64");
+    r.session.clear_arrangement().unwrap();
+    r.session.arrange_saved(bar).unwrap();
+    assert_eq!(r.session.arrangement_length_text(), "1 bar");
+    r.session.arrange_saved(short).unwrap();
+    assert_eq!(r.session.arrangement_length_text(), "1 bar + 3 \u{d7} 1/64");
+    assert_eq!((r.session.arrangement_bars(), r.session.arrangement_ticks()), (2, 3840 + 180));
+    r.session.arrange_saved(bar).unwrap();
+    assert_eq!(r.session.arrangement_length_text(), "2 bars + 3 \u{d7} 1/64");
+}
+
+#[test]
 fn lane_zoom_is_remembered_for_each_project() {
     let mut r = rig(false);
     assert_eq!((r.session.lane_zoom(false), r.session.lane_zoom(true)), (1.0, 1.0));
@@ -2585,6 +2649,12 @@ fn lane_zoom_is_remembered_for_each_project() {
     assert_eq!((r.session.lane_zoom(false), r.session.lane_zoom(true)), (3.0, crate::layout::ZOOM_RANGE.1));
     let z = r.session.settings().project_zoom.values().next().copied().unwrap();
     assert_eq!(z.arrangement, 3.0);
+    // the arrangement zooms in much further than the timeline (a 1/64 clip has to be big enough to grab), and out to half
+    r.session.set_lane_zoom(false, 1000.0);
+    assert_eq!(r.session.lane_zoom(false), crate::layout::ARRANGEMENT_ZOOM_RANGE.1);
+    r.session.set_lane_zoom(false, 0.0001);
+    assert_eq!(r.session.lane_zoom(false), crate::layout::ARRANGEMENT_ZOOM_RANGE.0);
+    r.session.set_lane_zoom(false, 3.0);
     let json = serde_json_free_roundtrip(r.session.settings());
     assert_eq!(json.project_zoom, r.session.settings().project_zoom);
 }

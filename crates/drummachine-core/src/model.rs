@@ -228,6 +228,23 @@ pub fn length_text(length: Tick) -> String {
     if beats == 0 { part } else { format!("{whole} + {part}") }
 }
 
+/// A length of an arrangement for headers: whole bars "2 bars" or "1 bar"; else the bars and what is left over in the words of
+/// [`length_text`]: "2 bars + 3 \u{d7} 1/64", "1 bar + 1 beat + 1/16T", and under a bar just the rest, "3 \u{d7} 1/64". 0 is "empty".
+pub fn bars_length_text(length: Tick) -> String {
+    let (bars, rest) = (length / crate::model::BAR_TICKS, length % crate::model::BAR_TICKS);
+    let whole = match bars {
+        0 => String::new(),
+        1 => "1 bar".to_string(),
+        n => format!("{n} bars"),
+    };
+    match (bars, rest) {
+        (0, 0) => "empty".to_string(),
+        (_, 0) => whole,
+        (0, r) => length_text(r),
+        (_, r) => format!("{whole} + {}", length_text(r)),
+    }
+}
+
 /// Ticks less than a beat as steps of the coarsest offered grid they are whole steps of: "3 × 1/64", "1/16", "2 × 1/16T".
 pub fn step_text(ticks: Tick) -> String {
     let grid = Grid::BY_SIZE.into_iter().find(|g| ticks.is_multiple_of(g.ticks()));
