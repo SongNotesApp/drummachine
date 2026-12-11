@@ -4,6 +4,24 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
+### Added
+
+- Bar sections on the loop strip: pick bars by their numbers over the strip (click, and Shift+click to stretch, on the desktop; tap, and long-press to stretch, on the phone), then move them earlier or later, save them to the loop bank, or delete them. Each step undoes.
+- Shorter loops: pick part of the loop on the bar-number row (drag on the desktop; tap, or long-press and drag, on the phone) and save just that part to the bank, down to a single 1/64 or 1/16T step. Picks snap to Steps per bar and work on a loop of any length.
+- 1/64 in Snap, the loop strip's Steps per bar and the arrangement grid.
+- Arrangement zoom up to 64×: − and + zoom around the middle of the view and Ctrl/Cmd+wheel around the pointer on the desktop; spread zooms in and pinch zooms out on the phone.
+- Phone arrangement: a loop range (drag along the bar strip, drag the end handles, Loop on/off and clear), a Grid menu, and clip moves that snap to the grid down to 1/64 and triplets. The desktop loop range gets a clear (×) button.
+
+### Changed
+
+- Cloning a bar puts the copy at the end of the loop.
+- Loop lengths are stored in ticks (960 per beat), so every grid divides evenly. Older files open as before; an older build rounds a sub-beat loop up to the next whole beat, and projects that use the 1/64 grid need 1.4.0 or newer.
+- The arrangement plays, loops and exports to the exact end of its last clip, and Add to arrangement places a new clip right after the last one. An older project with short clips now stops at its last clip instead of the next bar line.
+- The arrangement header shows the exact length (for example "1 bar + 11 × 1/64"), and the desktop loop range snaps to the current division.
+- On a short phone screen the arrangement and timeline lanes scroll up and down.
+
 ## [1.3.0] - 2026-12-05
 
 ### Fixed
